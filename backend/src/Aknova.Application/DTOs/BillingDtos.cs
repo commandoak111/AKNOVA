@@ -185,3 +185,26 @@ public sealed record DashboardSummaryDto(
     IReadOnlyList<InvoiceSummaryDto> RecentInvoices
 );
 
+public sealed record BulkProductImportItem(
+    [Required, MaxLength(160)] string Name,
+    [MaxLength(100)] string? CategoryName,
+    [MaxLength(60)] string? Sku,
+    [MaxLength(80)] string? Barcode,
+    [MaxLength(20)] string? HsnSacCode,
+    [MaxLength(20)] string Unit,
+    [Range(0, 10000000)] decimal CostPrice,
+    [Range(0.01, 10000000)] decimal SellingPrice,
+    [Range(0, 100)] decimal TaxRate,
+    [Range(0, 10000000)] decimal InitialStock,
+    [Range(0, 10000000)] decimal ReorderLevel
+);
+
+public sealed record BulkImportRowError(int RowNumber, string Name, string Reason);
+
+public sealed record BulkProductImportResult(
+    int ImportedCount,
+    int CategoriesCreated,
+    int SkippedCount,
+    IReadOnlyList<BulkImportRowError> Errors
+);
+

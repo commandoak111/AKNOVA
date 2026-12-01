@@ -4,6 +4,8 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   AuditLog,
+  BulkProductImportItem,
+  BulkProductImportResult,
   BusinessSettings,
   Category,
   Customer,
@@ -66,6 +68,10 @@ export class BillingApiService {
     return this.http.put<Product>(`${this.api}/products/${id}`, payload);
   }
 
+  bulkImportProducts(items: BulkProductImportItem[]): Observable<BulkProductImportResult> {
+    return this.http.post<BulkProductImportResult>(`${this.api}/products/bulk-import`, items);
+  }
+
   // Customers
   getCustomers(search = ''): Observable<Customer[]> {
     let params = new HttpParams();
@@ -97,11 +103,12 @@ export class BillingApiService {
   }
 
   // Invoices
-  getInvoices(search = '', fromDate = '', toDate = ''): Observable<InvoiceSummary[]> {
+  getInvoices(search = '', fromDate = '', toDate = '', customerId = ''): Observable<InvoiceSummary[]> {
     let params = new HttpParams();
     if (search) params = params.set('search', search);
     if (fromDate) params = params.set('fromDate', fromDate);
     if (toDate) params = params.set('toDate', toDate);
+    if (customerId) params = params.set('customerId', customerId);
     return this.http.get<InvoiceSummary[]>(`${this.api}/invoices`, { params });
   }
 

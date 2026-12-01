@@ -1,12 +1,13 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, Plus, Pencil, Search, X } from 'lucide-angular';
+import { LucideAngularModule, Plus, Pencil, Search, X, Upload, Download } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
-import { Category, Product } from '../../../../core/models/api.models';
+import { BulkProductImportItem, BulkProductImportResult, Category, Product } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
+import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-import';
 
 @Component({
   selector: 'app-products',
@@ -19,10 +20,16 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
         <p>Manage SKUs, pricing, HSN/SAC codes, tax rates, and stock reorder levels.</p>
       </div>
       @if (canEdit) {
-        <button type="button" class="btn btn-primary" (click)="openCreate()">
-          <lucide-icon [img]="Plus" [size]="16" />
-          <span>Add Product</span>
-        </button>
+        <div class="head-actions">
+          <button type="button" class="btn btn-outline" (click)="openImportModal()">
+            <lucide-icon [img]="Upload" [size]="16" />
+            <span>Import CSV</span>
+          </button>
+          <button type="button" class="btn btn-primary" (click)="openCreate()">
+            <lucide-icon [img]="Plus" [size]="16" />
+            <span>Add Product</span>
+          </button>
+        </div>
       }
     </div>
 
@@ -168,9 +175,89 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
         <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'Saving...' : 'Save Product' }}</button>
       </form>
     </app-modal>
+
+    <app-modal
+      [open]="importModalOpen()"
+      title="Bulk Import Products (CSV)"
+      subtitle="Upload a CSV spreadsheet to create products and opening stock in one batch. Missing categories are created automatically."
+      maxWidth="760px"
+      (closed)="importModalOpen.set(false)">
+      <div class="import-box">
+        <div class="import-top">
+          <input type="file" accept=".csv,text/csv" class="form-control file-in" (change)="onCsvFileSelected($event)" />
+          <button type="button" class="btn btn-outline btn-sm" (click)="downloadSampleCsv()">
+            <lucide-icon [img]="Download" [size]="14" />
+            <span>Sample CSV</span>
+          </button>
+        </div>
+
+        @if (importRows().length > 0) {
+          <p class="import-count">
+            Ready to import <strong>{{ importRows().length }}</strong> row(s)
+            @if (importRows().length > 5) { (showing first 5 below) }
+          </p>
+          <div class="table-wrapper import-preview">
+            <table class="data-table">
+              <thead>
+                <tr><th>Name</th><th>Category</th><th>SKU</th><th>Unit</th><th>Cost</th><th>Price</th><th>Stock</th></tr>
+              </thead>
+              <tbody>
+                @for (row of importRows().slice(0, 5); track $index) {
+                  <tr>
+                    <td><strong>{{ row.name || '(Missing)' }}</strong></td>
+                    <td>{{ row.categoryName || 'General' }}</td>
+                    <td>{{ row.sku || '—' }}</td>
+                    <td>{{ row.unit }}</td>
+                    <td>{{ row.costPrice | inr:true }}</td>
+                    <td>{{ row.sellingPrice | inr:true }}</td>
+                    <td>{{ row.initialStock }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+
+        @if (importResult()) {
+          <div class="import-result">
+            <strong>
+              Imported {{ importResult()!.importedCount }} product(s) • Created {{ importResult()!.categoriesCreated }} categor{{ importResult()!.categoriesCreated === 1 ? 'y' : 'ies' }} • Skipped {{ importResult()!.skippedCount }} row(s)
+            </strong>
+            @if (importResult()!.errors.length > 0) {
+              <ul>
+                @for (err of importResult()!.errors.slice(0, 8); track $index) {
+                  <li>Row {{ err.rowNumber }} ({{ err.name }}): {{ err.reason }}</li>
+                }
+              </ul>
+            }
+          </div>
+        }
+
+        <div class="import-actions">
+          <button type="button" class="btn btn-outline" (click)="importModalOpen.set(false)">Close</button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            [disabled]="importRows().length === 0 || importing()"
+            (click)="runBulkImport()">
+            {{ importing() ? 'Importing...' : 'Import ' + importRows().length + ' Product(s)' }}
+          </button>
+        </div>
+      </div>
+    </app-modal>
   `,
   styles: [`
     .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
+    .head-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+    .import-box { display: flex; flex-direction: column; gap: 0.9rem; }
+    .import-top { display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap; .file-in { flex: 1; min-width: 210px; } }
+    .import-count { margin: 0; font-size: 0.86rem; color: #334155; }
+    .import-preview { max-height: 240px; overflow: auto; }
+    .import-result {
+      padding: 0.8rem 0.95rem; border-radius: 10px; background: #f8fafc; border: 1px solid #cbd5e1; font-size: 0.85rem;
+      ul { margin: 0.5rem 0 0; padding-left: 1.2rem; color: #b91c1c; }
+    }
+    .import-actions { display: flex; justify-content: flex-end; gap: 0.65rem; }
     .filter-bar { padding: 0.9rem 1.15rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1.25rem; }
     .search-wrap { position: relative; flex: 1; min-width: 200px; .search-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.3rem; padding-right: 2.1rem; } }
     .clear-btn { position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); background: #f1f5f9; border: none; border-radius: 999px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: #475569; cursor: pointer; }
@@ -201,6 +288,11 @@ export class ProductsComponent implements OnInit {
   readonly editingId = signal<string | null>(null);
   readonly saving = signal(false);
 
+  readonly importModalOpen = signal(false);
+  readonly importRows = signal<BulkProductImportItem[]>([]);
+  readonly importing = signal(false);
+  readonly importResult = signal<BulkProductImportResult | null>(null);
+
   readonly visibleProducts = computed(() => {
     const q = this.search().trim().toLowerCase();
     const catId = this.categoryId();
@@ -221,6 +313,8 @@ export class ProductsComponent implements OnInit {
   readonly Pencil = Pencil;
   readonly Search = Search;
   readonly X = X;
+  readonly Upload = Upload;
+  readonly Download = Download;
 
   get canEdit(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
@@ -265,6 +359,60 @@ export class ProductsComponent implements OnInit {
     this.search.set('');
     this.categoryId.set('');
     this.lowStockOnly.set(false);
+  }
+
+  openImportModal(): void {
+    this.importRows.set([]);
+    this.importResult.set(null);
+    this.importModalOpen.set(true);
+  }
+
+  downloadSampleCsv(): void {
+    const blob = new Blob([SAMPLE_PRODUCT_CSV], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'aknova-products-sample.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  onCsvFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      const parsed = parseProductCsv(text);
+      this.importRows.set(parsed);
+      this.importResult.set(null);
+      if (parsed.length === 0) {
+        this.toast.error('Empty CSV', 'No product rows could be parsed from that file.');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  runBulkImport(): void {
+    const rows = this.importRows();
+    if (rows.length === 0) return;
+
+    this.importing.set(true);
+    this.api.bulkImportProducts(rows).subscribe({
+      next: (res) => {
+        this.importing.set(false);
+        this.importResult.set(res);
+        this.toast.success('Import finished', `${res.importedCount} product(s) imported.`);
+        this.api.getCategories().subscribe((cats) => this.categories.set(cats));
+        this.loadProducts();
+      },
+      error: (err) => {
+        this.importing.set(false);
+        this.toast.error('Import failed', err?.error?.detail || 'Could not import CSV rows.');
+      }
+    });
   }
 
   openCreate(): void {

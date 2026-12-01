@@ -327,3 +327,30 @@ export interface PublicSiteConfig {
   billingPlans: SubscriptionPlan[];
 }
 
+export interface BulkProductImportItem {
+  name: string;
+  categoryName?: string | null;
+  sku?: string | null;
+  barcode?: string | null;
+  hsnSacCode?: string | null;
+  unit: string;
+  costPrice: number;
+  sellingPrice: number;
+  taxRate: number;
+  initialStock: number;
+  reorderLevel: number;
+}
+
+export interface BulkImportRowError {
+  rowNumber: number;
+  name: string;
+  reason: string;
+}
+
+export interface BulkProductImportResult {
+  importedCount: number;
+  categoriesCreated: number;
+  skippedCount: number;
+  errors: BulkImportRowError[];
+}
+

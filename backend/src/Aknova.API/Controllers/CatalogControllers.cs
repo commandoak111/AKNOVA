@@ -56,6 +56,13 @@ public sealed class ProductsController(IProductService productService) : Control
     [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
     public async Task<ActionResult<ProductDto>> Update(Guid id, [FromBody] SaveProductRequest request, CancellationToken ct)
         => Ok(await productService.UpdateAsync(id, request, ct));
+
+    [HttpPost("bulk-import")]
+    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    public async Task<ActionResult<BulkProductImportResult>> BulkImport(
+        [FromBody] IReadOnlyList<BulkProductImportItem> items,
+        CancellationToken ct)
+        => Ok(await productService.BulkImportAsync(items, ct));
 }
 
 [ApiController]

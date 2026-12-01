@@ -70,6 +70,7 @@ public interface IProductService
     Task<IReadOnlyList<ProductDto>> GetAllAsync(string? search, Guid? categoryId, bool lowStockOnly, CancellationToken ct = default);
     Task<ProductDto> CreateAsync(SaveProductRequest request, CancellationToken ct = default);
     Task<ProductDto> UpdateAsync(Guid id, SaveProductRequest request, CancellationToken ct = default);
+    Task<BulkProductImportResult> BulkImportAsync(IReadOnlyList<BulkProductImportItem> items, CancellationToken ct = default);
 }
 
 public sealed class ProductService(
@@ -209,6 +210,157 @@ public sealed class ProductService(
 
         product.Category = category;
         return Map(product);
+    }
+
+    public async Task<BulkProductImportResult> BulkImportAsync(
+        IReadOnlyList<BulkProductImportItem> items,
+        CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var userId = tenantContext.RequireUserId();
+
+        if (items is null || items.Count == 0)
+            throw new DomainException("At least one product row is required for import.");
+
+        if (items.Count > 500)
+            throw new DomainException("You can import at most 500 products per batch.");
+
+        var activeSub = await db.Subscriptions
+            .Include(s => s.Plan)
+            .OrderByDescending(s => s.CreatedAt)
+            .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
+
+        var currentCount = await db.Products.CountAsync(ct);
+
+        var existingCategories = await db.Categories.ToListAsync(ct);
+        var categoryMap = new Dictionary<string, Category>(StringComparer.OrdinalIgnoreCase);
+        foreach (var cat in existingCategories)
+        {
+            categoryMap[cat.Name.Trim()] = cat;
+        }
+
+        var existingSkus = (await db.Products
+            .Where(p => p.Sku != null)
+            .Select(p => p.Sku!)
+            .ToListAsync(ct))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var errors = new List<BulkImportRowError>();
+        var importedCount = 0;
+        var categoriesCreated = 0;
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            var row = items[i];
+            var rowNum = i + 1;
+            var name = (row.Name ?? string.Empty).Trim();
+
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                errors.Add(new BulkImportRowError(rowNum, "(Blank)", "Product name is required."));
+                continue;
+            }
+
+            if (row.SellingPrice <= 0)
+            {
+                errors.Add(new BulkImportRowError(rowNum, name, "Selling price must be greater than 0."));
+                continue;
+            }
+
+            if (row.CostPrice < 0 || row.TaxRate < 0 || row.TaxRate > 100 || row.InitialStock < 0 || row.ReorderLevel < 0)
+            {
+                errors.Add(new BulkImportRowError(rowNum, name, "Numeric prices, tax rate (0-100), and stock must be valid."));
+                continue;
+            }
+
+            if (activeSub is not null && currentCount + importedCount >= activeSub.Plan.MaxProducts)
+            {
+                errors.Add(new BulkImportRowError(
+                    rowNum,
+                    name,
+                    $"Plan product limit ({activeSub.Plan.MaxProducts}) reached on {activeSub.Plan.Name} plan."));
+                continue;
+            }
+
+            var sku = string.IsNullOrWhiteSpace(row.Sku) ? null : row.Sku.Trim().ToUpperInvariant();
+            if (sku is not null && !existingSkus.Add(sku))
+            {
+                errors.Add(new BulkImportRowError(rowNum, name, $"Duplicate SKU '{sku}'."));
+                continue;
+            }
+
+            var categoryName = string.IsNullOrWhiteSpace(row.CategoryName) ? "General" : row.CategoryName.Trim();
+            if (categoryName.Length > 100)
+                categoryName = categoryName[..100];
+
+            if (!categoryMap.TryGetValue(categoryName, out var category))
+            {
+                category = new Category
+                {
+                    BusinessId = businessId,
+                    Name = categoryName,
+                    IsActive = true
+                };
+                db.Categories.Add(category);
+                categoryMap[categoryName] = category;
+                categoriesCreated++;
+            }
+
+            var unit = string.IsNullOrWhiteSpace(row.Unit) ? "PCS" : row.Unit.Trim().ToUpperInvariant();
+            if (unit.Length > 20)
+                unit = unit[..20];
+
+            var product = new Product
+            {
+                BusinessId = businessId,
+                CategoryId = category.Id,
+                Name = name.Length > 160 ? name[..160] : name,
+                Sku = sku,
+                Barcode = string.IsNullOrWhiteSpace(row.Barcode) ? null : row.Barcode.Trim(),
+                HsnSacCode = string.IsNullOrWhiteSpace(row.HsnSacCode) ? null : row.HsnSacCode.Trim(),
+                Unit = unit,
+                CostPrice = row.CostPrice,
+                SellingPrice = row.SellingPrice,
+                TaxRate = row.TaxRate,
+                CurrentStock = row.InitialStock,
+                ReorderLevel = row.ReorderLevel,
+                IsActive = true
+            };
+
+            db.Products.Add(product);
+
+            if (row.InitialStock > 0)
+            {
+                db.StockTransactions.Add(new StockTransaction
+                {
+                    BusinessId = businessId,
+                    ProductId = product.Id,
+                    CreatedByUserId = userId,
+                    TransactionType = StockTransactionType.Opening,
+                    QuantityDelta = row.InitialStock,
+                    StockAfter = row.InitialStock,
+                    ReferenceType = "BulkImport",
+                    Notes = "Opening stock via CSV bulk import"
+                });
+            }
+
+            importedCount++;
+        }
+
+        if (importedCount > 0 || categoriesCreated > 0)
+        {
+            await db.SaveChangesAsync(ct);
+            await auditService.LogAsync(
+                "ProductsBulkImported",
+                nameof(Product),
+                businessId.ToString(),
+                null,
+                new { importedCount, categoriesCreated, skippedCount = errors.Count },
+                businessId,
+                ct);
+        }
+
+        return new BulkProductImportResult(importedCount, categoriesCreated, errors.Count, errors);
     }
 
     internal static ProductDto Map(Product p) => new(

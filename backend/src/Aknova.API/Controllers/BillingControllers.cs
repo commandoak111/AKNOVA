@@ -40,8 +40,9 @@ public sealed class InvoicesController(IBillingService billingService) : Control
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate,
         [FromQuery] string? search,
+        [FromQuery] Guid? customerId,
         CancellationToken ct)
-        => Ok(await billingService.GetInvoicesAsync(fromDate, toDate, search, ct));
+        => Ok(await billingService.GetInvoicesAsync(fromDate, toDate, search, customerId, ct));
 
     [HttpGet("{id:guid}")]
     [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]

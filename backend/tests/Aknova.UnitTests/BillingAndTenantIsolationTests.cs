@@ -114,6 +114,32 @@ public sealed class BillingAndTenantIsolationTests : IDisposable
             billing.CancelInvoiceAsync(created.Id, new CancelInvoiceRequest("Duplicate cancel attempt")));
     }
 
+    [Fact]
+    public async Task BulkImport_CreatesCategoriesSkipsDuplicatesAndTracksOpeningStock()
+    {
+        var (bizId, userId) = await CreateTenantAsync("Bulk Store", "bulk@aknova.in");
+        _tenantContext.SetTenant(bizId, userId, [RoleNames.BusinessOwner]);
+
+        var audit = new AuditService(_db, _tenantContext);
+        var productService = new ProductService(_db, _tenantContext, audit);
+
+        var batch = new List<BulkProductImportItem>
+        {
+            new("Basmati Rice 5kg", "Staples", "RICE-5", "8901001", "1006", "BAG", 350m, 440m, 5m, 20m, 5m),
+            new("Duplicate SKU Item", "Staples", "RICE-5", null, null, "PCS", 10m, 20m, 0m, 5m, 1m),
+            new("Fresh Milk 1L", "Dairy", "MILK-1L", "8901002", "0401", "LTR", 48m, 60m, 0m, 15m, 3m),
+            new("Zero Price Item", "Dairy", "BAD-1", null, null, "PCS", 10m, 0m, 0m, 1m, 1m)
+        };
+
+        var res = await productService.BulkImportAsync(batch);
+
+        Assert.Equal(2, res.ImportedCount);
+        Assert.Equal(2, res.CategoriesCreated);
+        Assert.Equal(2, res.SkippedCount);
+        Assert.Equal(2, await _db.Products.CountAsync());
+        Assert.Equal(2, await _db.StockTransactions.CountAsync(t => t.ReferenceType == "BulkImport"));
+    }
+
     private async Task<(Guid BusinessId, Guid UserId)> CreateTenantAsync(string name, string email)
     {
         var audit = new AuditService(_db, _tenantContext);

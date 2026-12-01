@@ -10,7 +10,7 @@ namespace Aknova.Application.Services;
 public interface IBillingService
 {
     Task<InvoiceDetailDto> CreateInvoiceAsync(CreateInvoiceRequest request, CancellationToken ct = default);
-    Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(DateTime? fromDate, DateTime? toDate, string? search, CancellationToken ct = default);
+    Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(DateTime? fromDate, DateTime? toDate, string? search, Guid? customerId = null, CancellationToken ct = default);
     Task<InvoiceDetailDto> GetInvoiceByIdAsync(Guid id, CancellationToken ct = default);
     Task<InvoiceDetailDto> CancelInvoiceAsync(Guid id, CancelInvoiceRequest request, CancellationToken ct = default);
     Task<(byte[] Content, string FileName)> GetInvoicePdfAsync(Guid id, CancellationToken ct = default);
@@ -182,6 +182,7 @@ public sealed class BillingService(
         DateTime? fromDate,
         DateTime? toDate,
         string? search,
+        Guid? customerId = null,
         CancellationToken ct = default)
     {
         tenantContext.RequireBusinessId();
@@ -189,6 +190,11 @@ public sealed class BillingService(
             .Include(i => i.Customer)
             .Include(i => i.Payments)
             .AsQueryable();
+
+        if (customerId.HasValue)
+        {
+            query = query.Where(i => i.CustomerId == customerId.Value);
+        }
 
         if (fromDate.HasValue)
         {

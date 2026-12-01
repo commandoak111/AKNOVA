@@ -17,11 +17,13 @@ import {
   Banknote,
   Smartphone,
   CreditCard,
-  RotateCcw
+  RotateCcw,
+  Share2
 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
+import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
 import {
   BusinessSettings,
   Customer,
@@ -461,6 +463,10 @@ interface HeldBill {
           <button type="button" class="btn btn-outline btn-sm" (click)="downloadPdf()">
             <lucide-icon [img]="Download" [size]="15" />
             <span>Download PDF</span>
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="shareOnWhatsApp()">
+            <lucide-icon [img]="Share2" [size]="15" />
+            <span>WhatsApp</span>
           </button>
           <button type="button" class="btn btn-accent btn-sm" (click)="invoiceModalOpen.set(false)">
             <span>Start New Sale</span>
@@ -981,6 +987,7 @@ export class PosBillingComponent implements OnInit {
   readonly Smartphone = Smartphone;
   readonly CreditCard = CreditCard;
   readonly RotateCcw = RotateCcw;
+  readonly Share2 = Share2;
 
   readonly custForm = this.fb.nonNullable.group({
     name: ['', [Validators.required]],
@@ -1399,6 +1406,12 @@ export class PosBillingComponent implements OnInit {
 
   printInvoice(): void {
     window.print();
+  }
+
+  shareOnWhatsApp(): void {
+    const inv = this.createdInvoice();
+    if (!inv) return;
+    window.open(buildWhatsAppInvoiceUrl(inv), '_blank', 'noopener');
   }
 
   downloadPdf(): void {

@@ -26,7 +26,7 @@ export class TooltipDirective implements OnDestroy {
     const tip = document.createElement('div');
     tip.className = 'app-floating-tooltip';
     tip.textContent = label;
-    document.body.appendChild(tip);
+    document.documentElement.appendChild(tip);
     this.tooltipEl = tip;
 
     const hostRect = this.el.nativeElement.getBoundingClientRect();

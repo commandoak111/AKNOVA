@@ -92,7 +92,7 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
     </div>
   `,
   styles: [`
-    .admin-layout { min-height: 100vh; display: flex; background: #f8fafc; }
+    .admin-layout { min-height: 125vh; display: flex; background: #f8fafc; }
     .sidebar-backdrop {
       display: none;
       @media (max-width: 1023px) {
@@ -109,7 +109,7 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
       flex-direction: column;
       position: sticky;
       top: 0;
-      height: 100vh;
+      height: 125vh;
       z-index: 1200;
 
       @media (max-width: 1023px) {

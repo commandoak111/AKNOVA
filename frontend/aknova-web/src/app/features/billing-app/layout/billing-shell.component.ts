@@ -99,7 +99,7 @@ interface NavItem {
   `,
   styles: [`
     .app-layout {
-      min-height: 100vh;
+      min-height: 125vh;
       display: flex;
       background: #f8fafc;
     }
@@ -125,7 +125,7 @@ interface NavItem {
       flex-direction: column;
       position: sticky;
       top: 0;
-      height: 100vh;
+      height: 125vh;
       z-index: 1200;
 
       @media (max-width: 1023px) {

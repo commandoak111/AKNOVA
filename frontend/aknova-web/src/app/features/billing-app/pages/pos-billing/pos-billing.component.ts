@@ -709,8 +709,8 @@ interface HeldBill {
     .clear-cart-btn {
       display: inline-flex;
       align-items: center;
-      gap: 0.3rem;
-      padding: 0.3rem 0.6rem;
+      justify-content: center;
+      padding: 0;
       border-radius: 8px;
       border: 1px solid #fecaca;
       background: #fef2f2;
@@ -727,38 +727,40 @@ interface HeldBill {
     .customer-row {
       display: flex;
       align-items: flex-end;
-      gap: 0.5rem;
-      margin-bottom: 0.75rem;
+      gap: 0.45rem;
+      margin-bottom: 0.6rem;
 
       .cust-select-group { flex: 1; min-width: 0; margin-bottom: 0; }
-      .add-cust-btn { height: 28px; flex-shrink: 0; }
+      .add-cust-btn { width: 28px; height: 28px; flex-shrink: 0; }
     }
 
     .cart-lines {
       display: flex;
       flex-direction: column;
-      gap: 0.55rem;
-      max-height: 240px;
+      gap: 0.45rem;
+      max-height: 205px;
       overflow-y: auto;
       overscroll-behavior: contain;
-      padding-right: 0.3rem;
-      margin-bottom: 0.9rem;
+      padding-right: 0.1rem;
+      margin-bottom: 0.65rem;
     }
 
     .cart-item {
+      width: 100%;
+      box-sizing: border-box;
       display: grid;
-      grid-template-columns: 1fr auto auto auto;
+      grid-template-columns: minmax(0, 1fr) auto auto auto;
       align-items: center;
-      gap: 0.55rem;
-      padding: 0.6rem 0.7rem;
+      gap: 0.45rem;
+      padding: 0.5rem 0.6rem;
       background: #f8fafc;
       border: 1px solid #e2e8f0;
       border-radius: 10px;
 
       &-info {
         min-width: 0;
-        strong { display: block; font-size: 0.86rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        small { font-size: 0.74rem; color: #64748b; }
+        strong { display: block; font-size: 0.85rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        small { font-size: 0.74rem; color: #64748b; white-space: nowrap; display: block; overflow: hidden; text-overflow: ellipsis; }
       }
 
       @media (max-width: 520px) {
@@ -767,7 +769,7 @@ interface HeldBill {
         justify-content: space-between;
 
         &-info {
-          flex: 1 1 calc(100% - 36px);
+          flex: 1 1 calc(100% - 34px);
           order: 1;
         }
 
@@ -781,57 +783,125 @@ interface HeldBill {
 
         .disc-col {
           order: 4;
-          flex-direction: row;
-          gap: 0.35rem;
         }
       }
     }
 
     .qty-controls {
-      display: inline-flex; align-items: center; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff;
-      button { background: transparent; border: none; padding: 0.3rem 0.45rem; cursor: pointer; color: #0f172a; &:hover { background: #f1f5f9; } }
+      display: inline-flex;
+      align-items: center;
+      height: 28px;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      background: #fff;
+      overflow: hidden;
+      flex-shrink: 0;
+
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 100%;
+        background: transparent;
+        border: none;
+        padding: 0 0.4rem;
+        cursor: pointer;
+        color: #0f172a;
+        &:hover { background: #f1f5f9; }
+      }
+
       input {
-        width: 38px; border: none; text-align: center; font-size: 0.84rem; font-weight: 600; outline: none;
+        width: 32px;
+        border: none;
+        text-align: center;
+        font-size: 0.82rem;
+        font-weight: 600;
+        outline: none;
+        padding: 0;
+        background: transparent;
         -moz-appearance: textfield;
         &::-webkit-outer-spin-button, &::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
       }
     }
 
     .disc-col {
-      display: flex; flex-direction: column; align-items: center;
-      small { font-size: 0.66rem; color: #64748b; }
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      height: 28px;
+      padding: 0 0.4rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      background: #fff;
+      flex-shrink: 0;
+
+      small {
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: #64748b;
+        white-space: nowrap;
+      }
+
       input {
-        width: 52px; padding: 0.25rem 0.35rem; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.8rem; text-align: right;
+        width: 36px;
+        border: none;
+        padding: 0;
+        font-size: 0.8rem;
+        font-weight: 600;
+        text-align: right;
+        outline: none;
+        background: transparent;
         -moz-appearance: textfield;
         &::-webkit-outer-spin-button, &::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
       }
     }
 
-    .remove-btn { background: transparent; border: none; color: #dc2626; cursor: pointer; padding: 0.2rem; }
-    .empty-cart, .empty-catalog { padding: 1.25rem; text-align: center; color: #64748b; font-size: 0.88rem; }
+    .remove-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      background: transparent;
+      border: none;
+      color: #dc2626;
+      cursor: pointer;
+      flex-shrink: 0;
 
-    .bill-adjustments { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; @media (max-width: 480px) { grid-template-columns: 1fr; } }
+      &:hover { background: #fee2e2; }
+    }
+    .empty-cart, .empty-catalog { padding: 1.1rem; text-align: center; color: #64748b; font-size: 0.86rem; }
+
+    .bill-adjustments {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.6rem;
+      margin-bottom: 0.6rem;
+      .form-group { margin-bottom: 0; }
+      @media (max-width: 480px) { grid-template-columns: 1fr; }
+    }
 
     .payments-section {
-      padding: 0.75rem;
+      padding: 0.6rem 0.7rem;
       border: 1px solid #e2e8f0;
       border-radius: 10px;
-      margin-bottom: 0.9rem;
+      margin-bottom: 0.65rem;
       background: #ffffff;
     }
 
     .payments-head {
-      display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;
-      label { font-size: 0.82rem; font-weight: 600; color: #1e293b; }
-      .link-add { background: transparent; border: none; color: #6d28d9; font-weight: 600; font-size: 0.8rem; cursor: pointer; }
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;
+      label { font-size: 0.8rem; font-weight: 600; color: #1e293b; }
+      .link-add { background: transparent; border: none; color: #6d28d9; font-weight: 600; font-size: 0.78rem; cursor: pointer; }
     }
 
     .pay-row {
       display: grid;
-      grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1fr) auto;
-      gap: 0.45rem;
+      grid-template-columns: 88px minmax(0, 1fr) minmax(0, 1fr) auto;
+      gap: 0.4rem;
       align-items: center;
-      margin-bottom: 0.4rem;
+      margin-bottom: 0.35rem;
 
       &:not(:has(.pay-method)) {
         grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
@@ -839,8 +909,8 @@ interface HeldBill {
 
       .form-control {
         min-width: 0;
-        min-height: 36px;
-        padding: 0.35rem 0.55rem;
+        min-height: 28px;
+        padding: 0.25rem 0.5rem;
         font-size: 0.84rem;
       }
 
@@ -854,7 +924,7 @@ interface HeldBill {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 0.4rem;
-      margin-bottom: 0.55rem;
+      margin-bottom: 0.45rem;
     }
 
     .pay-tab {
@@ -862,7 +932,7 @@ interface HeldBill {
       align-items: center;
       justify-content: center;
       gap: 0.35rem;
-      padding: 0.42rem 0.5rem;
+      padding: 0.32rem 0.5rem;
       border-radius: 8px;
       border: 1px solid #cbd5e1;
       background: #f8fafc;
@@ -876,14 +946,14 @@ interface HeldBill {
     }
 
     .cash-tender-box {
-      margin-top: 0.55rem;
-      padding: 0.55rem 0.65rem;
+      margin-top: 0.45rem;
+      padding: 0.5rem 0.6rem;
       border-radius: 8px;
       background: #f8fafc;
       border: 1px dashed #cbd5e1;
       display: flex;
       flex-direction: column;
-      gap: 0.45rem;
+      gap: 0.4rem;
     }
 
     .tender-top {
@@ -903,7 +973,7 @@ interface HeldBill {
       flex-wrap: wrap;
 
       button {
-        padding: 0.16rem 0.45rem;
+        padding: 0.14rem 0.45rem;
         border-radius: 6px;
         border: 1px solid #cbd5e1;
         background: #ffffff;
@@ -919,38 +989,38 @@ interface HeldBill {
     .tender-row {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 0.45rem;
 
-      .tender-input { min-height: 34px; font-size: 0.82rem; padding: 0.3rem 0.55rem; }
+      .tender-input { min-height: 28px; font-size: 0.82rem; padding: 0.25rem 0.5rem; }
       .change-pill {
-        flex-shrink: 0; padding: 0.25rem 0.55rem; border-radius: 6px;
-        background: #dcfce7; color: #166534; font-size: 0.78rem;
+        flex-shrink: 0; padding: 0.2rem 0.5rem; border-radius: 6px;
+        background: #dcfce7; color: #166534; font-size: 0.76rem;
       }
       .short-pill {
-        flex-shrink: 0; padding: 0.25rem 0.55rem; border-radius: 6px;
-        background: #fee2e2; color: #991b1b; font-size: 0.78rem;
+        flex-shrink: 0; padding: 0.2rem 0.5rem; border-radius: 6px;
+        background: #fee2e2; color: #991b1b; font-size: 0.76rem;
       }
     }
 
     .pay-balance-warn {
       display: flex; justify-content: space-between; align-items: center;
-      font-size: 0.8rem; color: #b45309; background: #fffbeb; padding: 0.35rem 0.6rem; border-radius: 6px;
+      font-size: 0.78rem; color: #b45309; background: #fffbeb; padding: 0.3rem 0.55rem; border-radius: 6px;
       .btn-link { background: transparent; border: none; color: #1e3a8a; font-weight: 700; cursor: pointer; text-decoration: underline; }
     }
 
     .totals-summary {
-      padding: 0.85rem;
+      padding: 0.65rem 0.75rem;
       background: #f8fafc;
       border: 1px solid #e2e8f0;
       border-radius: 10px;
       display: flex;
       flex-direction: column;
-      gap: 0.35rem;
-      font-size: 0.88rem;
-      margin-bottom: 0.9rem;
+      gap: 0.25rem;
+      font-size: 0.86rem;
+      margin-bottom: 0.65rem;
 
       div { display: flex; justify-content: space-between; color: #475569; }
-      .grand { padding-top: 0.45rem; border-top: 1px solid #cbd5e1; font-size: 1.1rem; font-weight: 800; color: #1e3a8a; }
+      .grand { padding-top: 0.35rem; border-top: 1px solid #cbd5e1; font-size: 1.05rem; font-weight: 800; color: #1e3a8a; }
     }
 
     .checkout-actions {

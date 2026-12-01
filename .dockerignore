@@ -1,0 +1,12 @@
+.git/
+.vs/
+docs/
+frontend/
+backend/**/bin/
+backend/**/obj/
+backend/tests/
+**/appsettings.*.local.json
+*.log
+*.user
+*.suo
+

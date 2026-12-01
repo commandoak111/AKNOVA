@@ -1,7 +1,7 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, Search, Eye, Printer, Download, XCircle } from 'lucide-angular';
+import { LucideAngularModule, Search, Eye, Printer, Download, XCircle, X } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -24,7 +24,7 @@ import { InvoiceSheetComponent } from '../../../../shared/components/invoice-she
 
     <div class="card filter-bar no-print">
       <div class="search-wrap">
-        <lucide-icon [img]="Search" [size]="16" />
+        <lucide-icon [img]="Search" [size]="16" class="search-icon" />
         <input
           type="text"
           class="form-control"
@@ -32,11 +32,33 @@ import { InvoiceSheetComponent } from '../../../../shared/components/invoice-she
           [ngModel]="search()"
           (ngModelChange)="search.set($event)"
           (keyup.enter)="load()" />
+        @if (search()) {
+          <button type="button" class="clear-btn" (click)="search.set('')" aria-label="Clear search">
+            <lucide-icon [img]="X" [size]="14" />
+          </button>
+        }
       </div>
       <input type="date" class="form-control date-input" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)" />
       <input type="date" class="form-control date-input" [ngModel]="toDate()" (ngModelChange)="toDate.set($event)" />
-      <button type="button" class="btn btn-primary btn-sm" (click)="load()">Apply Filter</button>
+      <button type="button" class="btn btn-primary btn-sm" (click)="load()">Apply Date</button>
+      <div class="preset-row">
+        <button type="button" class="chip-btn" [class.active]="datePreset() === 'all'" (click)="applyDatePreset('all')">All</button>
+        <button type="button" class="chip-btn" [class.active]="datePreset() === 'today'" (click)="applyDatePreset('today')">Today</button>
+        <button type="button" class="chip-btn" [class.active]="datePreset() === '7d'" (click)="applyDatePreset('7d')">Last 7 Days</button>
+        <button type="button" class="chip-btn" [class.active]="datePreset() === 'month'" (click)="applyDatePreset('month')">This Month</button>
+        <span class="sep">|</span>
+        <button type="button" class="chip-btn" [class.active]="statusFilter() === 'ALL'" (click)="statusFilter.set('ALL')">All Status</button>
+        <button type="button" class="chip-btn" [class.active]="statusFilter() === 'Paid'" (click)="statusFilter.set('Paid')">Paid</button>
+        <button type="button" class="chip-btn" [class.active]="statusFilter() === 'Cancelled'" (click)="statusFilter.set('Cancelled')">Cancelled</button>
+      </div>
     </div>
+
+    @if (!loading() && !loadError()) {
+      <div class="summary-strip no-print">
+        <span>Showing <strong>{{ visibleInvoices().length }}</strong> invoice(s)</span>
+        <span>Paid Total: <strong>{{ visiblePaidTotal() | inr:true }}</strong></span>
+      </div>
+    }
 
     <div class="table-wrapper no-print">
       <table class="data-table">
@@ -52,39 +74,54 @@ import { InvoiceSheetComponent } from '../../../../shared/components/invoice-she
           </tr>
         </thead>
         <tbody>
-          @for (inv of invoices(); track inv.id) {
+          @if (loading()) {
+            @for (n of [1, 2, 3, 4]; track n) {
+              <tr>
+                <td colspan="7"><div class="skeleton skeleton-line"></div></td>
+              </tr>
+            }
+          } @else if (loadError()) {
             <tr>
-              <td><strong>{{ inv.invoiceNumber }}</strong></td>
-              <td>{{ inv.invoiceDate | date:'dd MMM yyyy, h:mm a' }}</td>
-              <td>{{ inv.customerName }}</td>
-              <td>{{ inv.paymentMethodsSummary }}</td>
-              <td>
-                <span class="badge" [class.badge-success]="inv.status === 'Paid'" [class.badge-danger]="inv.status === 'Cancelled'">
-                  {{ inv.status }}
-                </span>
-              </td>
-              <td><strong>{{ inv.grandTotal | inr:true }}</strong></td>
-              <td>
-                <div class="row-actions">
-                  <button type="button" class="btn btn-outline btn-sm" (click)="openDetail(inv.id)">
-                    <lucide-icon [img]="Eye" [size]="14" />
-                    <span>View</span>
-                  </button>
-                  <button type="button" class="btn btn-outline btn-sm" (click)="downloadPdf(inv.id, inv.invoiceNumber)">
-                    <lucide-icon [img]="Download" [size]="14" />
-                    <span>PDF</span>
-                  </button>
-                  @if (inv.status === 'Paid' && canCancel) {
-                    <button type="button" class="btn btn-danger btn-sm" (click)="openCancel(inv)">
-                      <lucide-icon [img]="XCircle" [size]="14" />
-                      <span>Cancel</span>
-                    </button>
-                  }
-                </div>
+              <td colspan="7" class="empty-row">
+                Could not load invoices.
+                <button type="button" class="btn btn-outline btn-sm" style="margin-left: 0.5rem" (click)="load()">Retry</button>
               </td>
             </tr>
-          } @empty {
-            <tr><td colspan="7" class="empty-row">No invoices found.</td></tr>
+          } @else {
+            @for (inv of visibleInvoices(); track inv.id) {
+              <tr>
+                <td><strong>{{ inv.invoiceNumber }}</strong></td>
+                <td>{{ inv.invoiceDate | date:'dd MMM yyyy, h:mm a' }}</td>
+                <td>{{ inv.customerName }}</td>
+                <td>{{ inv.paymentMethodsSummary }}</td>
+                <td>
+                  <span class="badge" [class.badge-success]="inv.status === 'Paid'" [class.badge-danger]="inv.status === 'Cancelled'">
+                    {{ inv.status }}
+                  </span>
+                </td>
+                <td><strong>{{ inv.grandTotal | inr:true }}</strong></td>
+                <td>
+                  <div class="row-actions">
+                    <button type="button" class="btn btn-outline btn-sm" (click)="openDetail(inv.id)">
+                      <lucide-icon [img]="Eye" [size]="14" />
+                      <span>View</span>
+                    </button>
+                    <button type="button" class="btn btn-outline btn-sm" (click)="downloadPdf(inv.id, inv.invoiceNumber)">
+                      <lucide-icon [img]="Download" [size]="14" />
+                      <span>PDF</span>
+                    </button>
+                    @if (inv.status === 'Paid' && canCancel) {
+                      <button type="button" class="btn btn-danger btn-sm" (click)="openCancel(inv)">
+                        <lucide-icon [img]="XCircle" [size]="14" />
+                        <span>Cancel</span>
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="7" class="empty-row">No invoices found.</td></tr>
+            }
           }
         </tbody>
       </table>
@@ -143,8 +180,13 @@ import { InvoiceSheetComponent } from '../../../../shared/components/invoice-she
   `,
   styles: [`
     .page-head { margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; color: #0f172a; } p { margin: 0; color: #64748b; } }
-    .filter-bar { padding: 0.9rem 1.15rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1.25rem; }
-    .search-wrap { position: relative; flex: 1; min-width: 200px; lucide-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.3rem; } }
+    .filter-bar { padding: 0.9rem 1.15rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 0.85rem; }
+    .search-wrap { position: relative; flex: 1; min-width: 200px; .search-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.3rem; padding-right: 2.1rem; } }
+    .clear-btn { position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); background: #f1f5f9; border: none; border-radius: 999px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: #475569; cursor: pointer; &:hover { background: #e2e8f0; color: #0f172a; } }
+    .preset-row { width: 100%; display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; padding-top: 0.2rem; }
+    .chip-btn { padding: 0.28rem 0.65rem; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #475569; font-size: 0.78rem; font-weight: 600; cursor: pointer; &.active { background: #1e3a8a; border-color: #1e3a8a; color: #fff; } }
+    .sep { color: #cbd5e1; margin-inline: 0.2rem; }
+    .summary-strip { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; font-size: 0.85rem; color: #475569; strong { color: #0f172a; } }
     .date-input { width: 165px; @media (max-width: 600px) { width: 100%; } }
     .row-actions { display: flex; gap: 0.45rem; flex-wrap: wrap; }
     .empty-row { text-align: center; padding: 2rem; color: #64748b; }
@@ -166,9 +208,33 @@ export class InvoicesComponent implements OnInit {
   private readonly toast = inject(ToastService);
 
   readonly invoices = signal<InvoiceSummary[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
   readonly search = signal('');
   readonly fromDate = signal('');
   readonly toDate = signal('');
+  readonly datePreset = signal<'all' | 'today' | '7d' | 'month'>('all');
+  readonly statusFilter = signal<'ALL' | 'Paid' | 'Cancelled'>('ALL');
+
+  readonly visibleInvoices = computed(() => {
+    const q = this.search().trim().toLowerCase();
+    const status = this.statusFilter();
+    return this.invoices().filter((inv) => {
+      if (status !== 'ALL' && inv.status !== status) return false;
+      if (!q) return true;
+      return (
+        inv.invoiceNumber.toLowerCase().includes(q) ||
+        inv.customerName.toLowerCase().includes(q) ||
+        inv.paymentMethodsSummary.toLowerCase().includes(q)
+      );
+    });
+  });
+
+  readonly visiblePaidTotal = computed(() =>
+    this.visibleInvoices()
+      .filter((inv) => inv.status === 'Paid')
+      .reduce((sum, inv) => sum + inv.grandTotal, 0)
+  );
 
   readonly detailModalOpen = signal(false);
   readonly selectedInvoice = signal<InvoiceDetail | null>(null);
@@ -184,6 +250,7 @@ export class InvoicesComponent implements OnInit {
   readonly Printer = Printer;
   readonly Download = Download;
   readonly XCircle = XCircle;
+  readonly X = X;
 
   get canCancel(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
@@ -193,8 +260,43 @@ export class InvoicesComponent implements OnInit {
     this.load();
   }
 
+  applyDatePreset(preset: 'all' | 'today' | '7d' | 'month'): void {
+    this.datePreset.set(preset);
+    const now = new Date();
+    const toIso = (d: Date) => d.toISOString().slice(0, 10);
+    if (preset === 'all') {
+      this.fromDate.set('');
+      this.toDate.set('');
+    } else if (preset === 'today') {
+      const today = toIso(now);
+      this.fromDate.set(today);
+      this.toDate.set(today);
+    } else if (preset === '7d') {
+      const start = new Date(now);
+      start.setDate(now.getDate() - 6);
+      this.fromDate.set(toIso(start));
+      this.toDate.set(toIso(now));
+    } else {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      this.fromDate.set(toIso(start));
+      this.toDate.set(toIso(now));
+    }
+    this.load();
+  }
+
   load(): void {
-    this.api.getInvoices(this.search(), this.fromDate(), this.toDate()).subscribe((res) => this.invoices.set(res));
+    this.loading.set(true);
+    this.loadError.set(false);
+    this.api.getInvoices(this.search(), this.fromDate(), this.toDate()).subscribe({
+      next: (res) => {
+        this.invoices.set(res);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
   }
 
   openDetail(id: string): void {

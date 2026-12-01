@@ -1,6 +1,24 @@
 import { Component, ElementRef, HostListener, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, Search, Plus, Minus, Trash2, Printer, Download, CheckCircle2, UserPlus, PauseCircle, PlayCircle } from 'lucide-angular';
+import {
+  LucideAngularModule,
+  Search,
+  Plus,
+  Minus,
+  Trash2,
+  Printer,
+  Download,
+  CheckCircle2,
+  UserPlus,
+  PauseCircle,
+  PlayCircle,
+  X,
+  Banknote,
+  Smartphone,
+  CreditCard,
+  RotateCcw
+} from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -45,7 +63,7 @@ interface HeldBill {
     <div class="page-head no-print">
       <div>
         <h1>POS Sales Billing</h1>
-        <p>Press <kbd>F2</kbd> to scan/search barcode, split payments, hold bills, or print A4 / 80mm thermal receipts.</p>
+        <p>Press <kbd>F2</kbd> to scan barcode/search, <kbd>Ctrl+Enter</kbd> to complete sale, or hold &amp; resume bills.</p>
       </div>
       <div class="head-badges">
         @if (heldBills().length > 0) {
@@ -65,47 +83,124 @@ interface HeldBill {
     <div class="pos-layout no-print">
       <!-- Product Catalog Picker -->
       <div class="card catalog-panel">
-        <div class="search-box">
-          <lucide-icon [img]="Search" [size]="17" />
-          <input
-            #searchInput
-            type="text"
-            class="form-control"
-            placeholder="Scan barcode or search name/SKU (Enter to quick-add)..."
-            [ngModel]="searchTerm()"
-            (ngModelChange)="searchTerm.set($event)"
-            (keydown.enter)="handleSearchEnter()" />
+        <div class="catalog-toolbar">
+          <div class="search-box">
+            <lucide-icon [img]="Search" [size]="17" class="search-icon" />
+            <input
+              #searchInput
+              type="text"
+              class="form-control"
+              placeholder="Scan barcode or search name/SKU (Enter to quick-add)..."
+              [ngModel]="searchTerm()"
+              (ngModelChange)="searchTerm.set($event)"
+              (keydown.enter)="handleSearchEnter()" />
+            @if (searchTerm()) {
+              <button type="button" class="clear-search-btn" (click)="searchTerm.set('')" aria-label="Clear search">
+                <lucide-icon [img]="X" [size]="15" />
+              </button>
+            }
+          </div>
+          <label class="stock-toggle">
+            <input type="checkbox" [ngModel]="inStockOnly()" (ngModelChange)="inStockOnly.set($event)" />
+            <span>In Stock</span>
+          </label>
         </div>
 
-        <div class="product-grid">
-          @for (p of filteredProducts(); track p.id) {
+        @if (categories().length > 0) {
+          <div class="category-pills" role="tablist" aria-label="Filter by category">
             <button
               type="button"
-              class="product-tile"
-              [disabled]="p.currentStock <= 0"
-              (click)="addToCart(p)">
-              <div class="tile-top">
-                <span class="cat">{{ p.categoryName }}</span>
-                <span class="stock" [class.low]="p.isLowStock">
-                  {{ p.currentStock }} {{ p.unit }}
-                </span>
+              class="cat-pill"
+              [class.active]="selectedCategory() === ''"
+              (click)="selectedCategory.set('')">
+              All ({{ activeProductCount() }})
+            </button>
+            @for (cat of categories(); track cat) {
+              <button
+                type="button"
+                class="cat-pill"
+                [class.active]="selectedCategory() === cat"
+                (click)="selectedCategory.set(cat)">
+                {{ cat }}
+              </button>
+            }
+          </div>
+        }
+
+        <div class="product-grid">
+          @if (catalogLoading()) {
+            @for (n of [1, 2, 3, 4, 5, 6]; track n) {
+              <div class="product-tile">
+                <div class="skeleton skeleton-line" style="width: 60%; margin-bottom: 0.4rem"></div>
+                <div class="skeleton skeleton-line" style="height: 18px; margin-bottom: 0.4rem"></div>
+                <div class="skeleton skeleton-line" style="width: 45%"></div>
               </div>
-              <strong>{{ p.name }}</strong>
-              <div class="tile-bottom">
-                <span class="price">{{ p.sellingPrice | inr:true }}</span>
-                @if (settings()?.isGstRegistered || p.taxRate > 0) {
-                  <small>{{ settings()?.isTaxInclusive ? 'incl.' : '+' }}{{ p.taxRate || settings()?.defaultTaxRate || 0 }}%</small>
+            }
+          } @else if (catalogError()) {
+            <div class="empty-catalog">
+              <p>Could not load product catalog.</p>
+              <button type="button" class="btn btn-primary btn-sm" (click)="loadData()">Retry</button>
+            </div>
+          } @else {
+            @for (p of filteredProducts(); track p.id) {
+              @let inCartQty = cartQtyMap().get(p.id) || 0;
+              <button
+                type="button"
+                class="product-tile"
+                [class.in-cart]="inCartQty > 0"
+                [disabled]="p.currentStock <= 0"
+                (click)="addToCart(p)">
+                <div class="tile-top">
+                  <span class="cat">{{ p.categoryName }}</span>
+                  @if (p.currentStock <= 0) {
+                    <span class="stock out">Out</span>
+                  } @else {
+                    <span class="stock" [class.low]="p.isLowStock">
+                      {{ p.currentStock }} {{ p.unit }}
+                    </span>
+                  }
+                </div>
+                <strong>{{ p.name }}</strong>
+                <div class="tile-meta">
+                  <span>{{ p.sku || p.barcode || 'Standard' }}</span>
+                  @if (inCartQty > 0) {
+                    <span class="in-cart-pill">{{ inCartQty }} in cart</span>
+                  }
+                </div>
+                <div class="tile-bottom">
+                  <span class="price">{{ p.sellingPrice | inr:true }}</span>
+                  @if (settings()?.isGstRegistered || p.taxRate > 0) {
+                    <small>{{ settings()?.isTaxInclusive ? 'incl.' : '+' }}{{ p.taxRate || settings()?.defaultTaxRate || 0 }}%</small>
+                  }
+                </div>
+              </button>
+            } @empty {
+              <div class="empty-catalog">
+                <p>No matching products found.</p>
+                @if (searchTerm() || selectedCategory() || inStockOnly()) {
+                  <button type="button" class="btn btn-outline btn-sm" (click)="resetCatalogFilters()">Reset Filters</button>
                 }
               </div>
-            </button>
-          } @empty {
-            <div class="empty-catalog">No matching active products found.</div>
+            }
           }
         </div>
       </div>
 
       <!-- Cart & Checkout -->
       <div class="card checkout-panel">
+        <div class="cart-head">
+          <div class="cart-title">
+            <strong>Current Bill</strong>
+            <span>{{ cart().length }} item(s) • {{ totalUnits() }} unit(s)</span>
+          </div>
+          @if (cart().length > 0) {
+            <button type="button" class="clear-cart-btn" (click)="clearCart()">
+              <lucide-icon [img]="RotateCcw" [size]="13" />
+              <span>Clear</span>
+            </button>
+          }
+        </div>
+
         <div class="customer-row">
           <div class="form-group cust-select-group">
             <label>Customer (Optional Walk-in)</label>
@@ -124,10 +219,11 @@ interface HeldBill {
 
         <div class="cart-lines">
           @for (line of cart(); track line.product.id) {
+            @let lineNet = Math.max(0, line.quantity * line.product.sellingPrice - line.discountAmount);
             <div class="cart-item">
               <div class="cart-item-info">
                 <strong>{{ line.product.name }}</strong>
-                <small>{{ line.product.sellingPrice | inr:true }} / {{ line.product.unit }}</small>
+                <small>{{ line.product.sellingPrice | inr:true }} / {{ line.product.unit }} • Line: <b class="line-total">{{ lineNet | inr:true }}</b></small>
               </div>
               <div class="qty-controls">
                 <button type="button" (click)="changeQty(line.product.id, -1)" aria-label="Decrease">
@@ -156,13 +252,13 @@ interface HeldBill {
               </button>
             </div>
           } @empty {
-            <div class="empty-cart">Click products or scan a barcode to add items.</div>
+            <div class="empty-cart">Click products on the left or scan a barcode (<kbd>F2</kbd>) to start billing.</div>
           }
         </div>
 
         <div class="bill-adjustments">
           <div class="form-group">
-            <label>Invoice Discount (₹)</label>
+            <label>Extra Discount (₹)</label>
             <input
               type="number"
               min="0"
@@ -181,21 +277,53 @@ interface HeldBill {
           </div>
         </div>
 
-        <!-- Split Payments -->
+        <!-- Payments -->
         <div class="payments-section">
           <div class="payments-head">
-            <label>Payments (Split Supported)</label>
+            <label>Payment Mode</label>
             <button type="button" class="link-add" (click)="addSplitPayment()" [disabled]="cart().length === 0">
               + Split Payment
             </button>
           </div>
+
+          @if (payments().length === 1) {
+            <div class="quick-pay-tabs" role="group" aria-label="Quick payment method">
+              <button
+                type="button"
+                class="pay-tab"
+                [class.active]="payments()[0].method === 'Cash'"
+                (click)="updatePayment(0, 'method', 'Cash')">
+                <lucide-icon [img]="Banknote" [size]="14" />
+                <span>Cash</span>
+              </button>
+              <button
+                type="button"
+                class="pay-tab"
+                [class.active]="payments()[0].method === 'UPI'"
+                (click)="updatePayment(0, 'method', 'UPI')">
+                <lucide-icon [img]="Smartphone" [size]="14" />
+                <span>UPI</span>
+              </button>
+              <button
+                type="button"
+                class="pay-tab"
+                [class.active]="payments()[0].method === 'Card'"
+                (click)="updatePayment(0, 'method', 'Card')">
+                <lucide-icon [img]="CreditCard" [size]="14" />
+                <span>Card</span>
+              </button>
+            </div>
+          }
+
           @for (pay of payments(); track $index; let i = $index) {
             <div class="pay-row">
-              <select class="form-control pay-method" [ngModel]="pay.method" (ngModelChange)="updatePayment(i, 'method', $event)">
-                <option value="Cash">Cash</option>
-                <option value="UPI">UPI</option>
-                <option value="Card">Card</option>
-              </select>
+              @if (payments().length > 1) {
+                <select class="form-control pay-method" [ngModel]="pay.method" (ngModelChange)="updatePayment(i, 'method', $event)">
+                  <option value="Cash">Cash</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Card">Card</option>
+                </select>
+              }
               <input
                 type="number"
                 step="0.01"
@@ -206,7 +334,7 @@ interface HeldBill {
               <input
                 type="text"
                 class="form-control pay-ref"
-                placeholder="Ref #"
+                [placeholder]="pay.method === 'Cash' ? 'Note (optional)' : 'UPI / Card Ref #'"
                 [ngModel]="pay.referenceNumber"
                 (ngModelChange)="updatePayment(i, 'referenceNumber', $event)" />
               @if (payments().length > 1) {
@@ -216,6 +344,36 @@ interface HeldBill {
               }
             </div>
           }
+
+          @if (cart().length > 0 && cashAmountAllocated() > 0) {
+            <div class="cash-tender-box">
+              <div class="tender-top">
+                <span>Cash Given:</span>
+                <div class="tender-chips">
+                  <button type="button" (click)="cashReceived.set(cashAmountAllocated())">Exact</button>
+                  <button type="button" (click)="cashReceived.set(100)">₹100</button>
+                  <button type="button" (click)="cashReceived.set(500)">₹500</button>
+                  <button type="button" (click)="cashReceived.set(2000)">₹2000</button>
+                </div>
+              </div>
+              <div class="tender-row">
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  class="form-control tender-input"
+                  placeholder="Enter cash received..."
+                  [ngModel]="cashReceived()"
+                  (ngModelChange)="cashReceived.set($event === null || $event === '' ? null : +$event)" />
+                @if (cashReceived() !== null && cashReceived()! >= cashAmountAllocated()) {
+                  <span class="change-pill">Return: <strong>{{ cashChange() | inr:true }}</strong></span>
+                } @else if (cashReceived() !== null && cashReceived()! < cashAmountAllocated()) {
+                  <span class="short-pill">Short: <strong>{{ (cashAmountAllocated() - cashReceived()!) | inr:true }}</strong></span>
+                }
+              </div>
+            </div>
+          }
+
           @if (cart().length > 0 && Math.abs(paymentBalance()) > 0.01) {
             <div class="pay-balance-warn">
               Remaining to allocate: <strong>{{ paymentBalance() | inr:true }}</strong>
@@ -304,6 +462,9 @@ interface HeldBill {
             <lucide-icon [img]="Download" [size]="15" />
             <span>Download PDF</span>
           </button>
+          <button type="button" class="btn btn-accent btn-sm" (click)="invoiceModalOpen.set(false)">
+            <span>Start New Sale</span>
+          </button>
         </div>
         <app-invoice-sheet [invoice]="createdInvoice()" [thermalMode]="thermalPreview()" />
       }
@@ -341,12 +502,80 @@ interface HeldBill {
       }
     }
 
+    .catalog-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 0.75rem;
+      flex-wrap: wrap;
+    }
+
     .search-box {
       position: relative;
-      margin-bottom: 1rem;
+      flex: 1;
+      min-width: 210px;
 
-      lucide-icon { position: absolute; left: 0.8rem; top: 50%; transform: translateY(-50%); color: #64748b; }
-      input { padding-left: 2.4rem; }
+      .search-icon { position: absolute; left: 0.8rem; top: 50%; transform: translateY(-50%); color: #64748b; }
+      input { padding-left: 2.4rem; padding-right: 2.2rem; }
+    }
+
+    .clear-search-btn {
+      position: absolute;
+      right: 0.55rem;
+      top: 50%;
+      transform: translateY(-50%);
+      background: #f1f5f9;
+      border: none;
+      border-radius: 999px;
+      width: 24px;
+      height: 24px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #475569;
+      cursor: pointer;
+
+      &:hover { background: #e2e8f0; color: #0f172a; }
+    }
+
+    .stock-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.45rem 0.75rem;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #f8fafc;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: #334155;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .category-pills {
+      display: flex;
+      gap: 0.4rem;
+      overflow-x: auto;
+      padding-bottom: 0.45rem;
+      margin-bottom: 0.75rem;
+      scrollbar-width: thin;
+    }
+
+    .cat-pill {
+      flex-shrink: 0;
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #475569;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+
+      &:hover { border-color: #6d28d9; color: #6d28d9; }
+      &.active { background: #1e3a8a; border-color: #1e3a8a; color: #ffffff; }
     }
 
     .product-grid {
@@ -357,6 +586,14 @@ interface HeldBill {
       overflow-y: auto;
       overscroll-behavior: contain;
       padding-right: 0.35rem;
+
+      @media (max-width: 1024px) {
+        max-height: 400px;
+      }
+
+      @media (max-width: 520px) {
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      }
     }
 
     .product-tile {
@@ -373,22 +610,68 @@ interface HeldBill {
       transition: border-color 0.15s ease, box-shadow 0.15s ease;
 
       &:hover:not(:disabled) { border-color: #6d28d9; box-shadow: 0 4px 10px rgba(109, 40, 217, 0.08); }
-      &:disabled { opacity: 0.5; cursor: not-allowed; }
+      &.in-cart { border-color: #6d28d9; background: #faf5ff; }
+      &:disabled { opacity: 0.55; cursor: not-allowed; }
 
       .tile-top {
         display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-size: 0.74rem;
         .cat { color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .stock { color: #059669; font-weight: 600; flex-shrink: 0; }
         .stock.low { color: #d97706; }
+        .stock.out { color: #dc2626; }
       }
 
       strong { font-size: 0.9rem; color: #0f172a; line-height: 1.3; }
+      .tile-meta {
+        display: flex; justify-content: space-between; align-items: center; gap: 0.35rem; font-size: 0.72rem; color: #64748b;
+        .in-cart-pill {
+          padding: 0.1rem 0.45rem;
+          border-radius: 999px;
+          background: #6d28d9;
+          color: #ffffff;
+          font-weight: 700;
+          font-size: 0.68rem;
+          flex-shrink: 0;
+        }
+      }
       .tile-bottom {
         display: flex; justify-content: space-between; align-items: baseline; margin-top: auto;
         .price { font-weight: 700; color: #1e3a8a; }
         small { font-size: 0.72rem; color: #64748b; }
       }
     }
+
+    .cart-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 0.75rem;
+      margin-bottom: 0.75rem;
+      border-bottom: 1px solid #e2e8f0;
+
+      .cart-title {
+        strong { display: block; font-size: 1rem; color: #0f172a; }
+        span { font-size: 0.78rem; color: #64748b; }
+      }
+    }
+
+    .clear-cart-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.3rem 0.6rem;
+      border-radius: 8px;
+      border: 1px solid #fecaca;
+      background: #fef2f2;
+      color: #b91c1c;
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:hover { background: #fee2e2; }
+    }
+
+    .line-total { color: #1e3a8a; font-weight: 700; }
 
     .customer-row {
       display: flex;
@@ -425,6 +708,31 @@ interface HeldBill {
         min-width: 0;
         strong { display: block; font-size: 0.86rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         small { font-size: 0.74rem; color: #64748b; }
+      }
+
+      @media (max-width: 520px) {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+
+        &-info {
+          flex: 1 1 calc(100% - 36px);
+          order: 1;
+        }
+
+        .remove-btn {
+          order: 2;
+        }
+
+        .qty-controls {
+          order: 3;
+        }
+
+        .disc-col {
+          order: 4;
+          flex-direction: row;
+          gap: 0.35rem;
+        }
       }
     }
 
@@ -474,6 +782,10 @@ interface HeldBill {
       align-items: center;
       margin-bottom: 0.4rem;
 
+      &:not(:has(.pay-method)) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+      }
+
       .form-control {
         min-width: 0;
         min-height: 36px;
@@ -484,6 +796,88 @@ interface HeldBill {
       @media (max-width: 480px) {
         grid-template-columns: 1fr 1fr;
         .pay-ref { grid-column: 1 / -1; }
+      }
+    }
+
+    .quick-pay-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.4rem;
+      margin-bottom: 0.55rem;
+    }
+
+    .pay-tab {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.42rem 0.5rem;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:hover { border-color: #1e3a8a; color: #1e3a8a; }
+      &.active { background: #1e3a8a; border-color: #1e3a8a; color: #ffffff; }
+    }
+
+    .cash-tender-box {
+      margin-top: 0.55rem;
+      padding: 0.55rem 0.65rem;
+      border-radius: 8px;
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+
+    .tender-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: #475569;
+    }
+
+    .tender-chips {
+      display: flex;
+      gap: 0.3rem;
+      flex-wrap: wrap;
+
+      button {
+        padding: 0.16rem 0.45rem;
+        border-radius: 6px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #1e3a8a;
+        font-size: 0.72rem;
+        font-weight: 700;
+        cursor: pointer;
+
+        &:hover { background: #eff6ff; border-color: #1e3a8a; }
+      }
+    }
+
+    .tender-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+
+      .tender-input { min-height: 34px; font-size: 0.82rem; padding: 0.3rem 0.55rem; }
+      .change-pill {
+        flex-shrink: 0; padding: 0.25rem 0.55rem; border-radius: 6px;
+        background: #dcfce7; color: #166534; font-size: 0.78rem;
+      }
+      .short-pill {
+        flex-shrink: 0; padding: 0.25rem 0.55rem; border-radius: 6px;
+        background: #fee2e2; color: #991b1b; font-size: 0.78rem;
       }
     }
 
@@ -538,6 +932,7 @@ interface HeldBill {
 export class PosBillingComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
 
@@ -547,13 +942,18 @@ export class PosBillingComponent implements OnInit {
   readonly products = signal<Product[]>([]);
   readonly customers = signal<Customer[]>([]);
   readonly settings = signal<BusinessSettings | null>(null);
+  readonly catalogLoading = signal(true);
+  readonly catalogError = signal(false);
   readonly cart = signal<CartLine[]>([]);
 
   readonly searchTerm = signal('');
+  readonly selectedCategory = signal('');
+  readonly inStockOnly = signal(false);
   readonly selectedCustomerId = signal('');
   readonly invoiceDiscount = signal(0);
   readonly invoiceNotes = signal('');
   readonly payments = signal<PaymentEntry[]>([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
+  readonly cashReceived = signal<number | null>(null);
   readonly submitting = signal(false);
 
   readonly heldBills = signal<HeldBill[]>([]);
@@ -576,6 +976,11 @@ export class PosBillingComponent implements OnInit {
   readonly UserPlus = UserPlus;
   readonly PauseCircle = PauseCircle;
   readonly PlayCircle = PlayCircle;
+  readonly X = X;
+  readonly Banknote = Banknote;
+  readonly Smartphone = Smartphone;
+  readonly CreditCard = CreditCard;
+  readonly RotateCcw = RotateCcw;
 
   readonly custForm = this.fb.nonNullable.group({
     name: ['', [Validators.required]],
@@ -583,10 +988,49 @@ export class PosBillingComponent implements OnInit {
     gstin: ['']
   });
 
+  readonly activeProductCount = computed(() => this.products().filter((p) => p.isActive).length);
+
+  readonly categories = computed(() => {
+    const names = new Set<string>();
+    for (const p of this.products()) {
+      if (p.isActive && p.categoryName) names.add(p.categoryName);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  });
+
+  readonly cartQtyMap = computed(() => {
+    const map = new Map<string, number>();
+    for (const line of this.cart()) {
+      map.set(line.product.id, line.quantity);
+    }
+    return map;
+  });
+
+  readonly totalUnits = computed(() =>
+    Number(this.cart().reduce((sum, l) => sum + l.quantity, 0).toFixed(2))
+  );
+
+  readonly cashAmountAllocated = computed(() =>
+    this.payments()
+      .filter((p) => p.method === 'Cash')
+      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+  );
+
+  readonly cashChange = computed(() => {
+    const received = this.cashReceived();
+    const due = this.cashAmountAllocated();
+    if (received === null || received <= due) return 0;
+    return Number((received - due).toFixed(2));
+  });
+
   readonly filteredProducts = computed(() => {
     const term = this.searchTerm().trim().toLowerCase();
+    const cat = this.selectedCategory();
+    const onlyStock = this.inStockOnly();
     return this.products().filter((p) => {
       if (!p.isActive) return false;
+      if (cat && p.categoryName !== cat) return false;
+      if (onlyStock && p.currentStock <= 0) return false;
       if (!term) return true;
       return (
         p.name.toLowerCase().includes(term) ||
@@ -642,10 +1086,17 @@ export class PosBillingComponent implements OnInit {
     if (event.key === 'F2') {
       event.preventDefault();
       this.searchInput?.nativeElement.focus();
+    } else if (event.ctrlKey && event.key === 'Enter' && this.cart().length > 0 && !this.submitting()) {
+      event.preventDefault();
+      this.submitInvoice();
     }
   }
 
   ngOnInit(): void {
+    const preselectedCustomer = this.route.snapshot.queryParamMap.get('customerId');
+    if (preselectedCustomer) {
+      this.selectedCustomerId.set(preselectedCustomer);
+    }
     this.loadData();
     this.loadHeldBills();
   }
@@ -655,9 +1106,35 @@ export class PosBillingComponent implements OnInit {
   }
 
   loadData(): void {
-    this.api.getProducts().subscribe((res) => this.products.set(res));
+    this.catalogLoading.set(true);
+    this.catalogError.set(false);
+    this.api.getProducts().subscribe({
+      next: (res) => {
+        this.products.set(res);
+        this.catalogLoading.set(false);
+      },
+      error: () => {
+        this.catalogLoading.set(false);
+        this.catalogError.set(true);
+      }
+    });
     this.api.getCustomers().subscribe((res) => this.customers.set(res));
     this.api.getBusinessSettings().subscribe((res) => this.settings.set(res));
+  }
+
+  resetCatalogFilters(): void {
+    this.searchTerm.set('');
+    this.selectedCategory.set('');
+    this.inStockOnly.set(false);
+  }
+
+  clearCart(): void {
+    this.cart.set([]);
+    this.invoiceDiscount.set(0);
+    this.invoiceNotes.set('');
+    this.cashReceived.set(null);
+    this.payments.set([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
+    this.toast.info('Cart cleared');
   }
 
   handleSearchEnter(): void {
@@ -823,6 +1300,7 @@ export class PosBillingComponent implements OnInit {
     this.selectedCustomerId.set('');
     this.invoiceDiscount.set(0);
     this.invoiceNotes.set('');
+    this.cashReceived.set(null);
     this.payments.set([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
     this.toast.success('Bill parked', 'Resume anytime from Held Bills.');
   }
@@ -907,6 +1385,7 @@ export class PosBillingComponent implements OnInit {
           this.selectedCustomerId.set('');
           this.invoiceDiscount.set(0);
           this.invoiceNotes.set('');
+          this.cashReceived.set(null);
           this.payments.set([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
           this.loadData();
           this.toast.success('Invoice created', `#${invoice.invoiceNumber}`);

@@ -1,4 +1,4 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
 import {
@@ -8,11 +8,14 @@ import {
   WebsitePackageConfig
 } from '../models/api.models';
 import { BILLING_PLANS, WEBSITE_PACKAGES } from '../../features/marketing/data/marketing.data';
+import { ServerStatusService } from './server-status.service';
 
 @Injectable({ providedIn: 'root' })
 export class SiteConfigService {
   private readonly http = inject(HttpClient);
+  private readonly serverStatus = inject(ServerStatusService);
   private readonly url = `${environment.apiUrl}/public/site-config`;
+  private loadedFromApi = false;
 
   private readonly _brand = signal<PlatformSettings>({
     brandName: environment.brand.name,
@@ -68,11 +71,18 @@ export class SiteConfigService {
 
   constructor() {
     this.refresh();
+    effect(() => {
+      const tick = this.serverStatus.recoveryTick();
+      if (tick > 0 && !this.loadedFromApi) {
+        this.refresh();
+      }
+    });
   }
 
   refresh(): void {
     this.http.get<PublicSiteConfig>(this.url).subscribe({
       next: (cfg) => {
+        this.loadedFromApi = true;
         if (cfg.brand) this._brand.set(cfg.brand);
         if (cfg.websitePackages?.length) this._websitePackages.set(cfg.websitePackages);
         if (cfg.billingPlans?.length) this._billingPlans.set(cfg.billingPlans);

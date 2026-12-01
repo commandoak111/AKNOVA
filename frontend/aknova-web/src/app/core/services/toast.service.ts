@@ -26,6 +26,10 @@ export class ToastService {
     this.show('error', title, message, 6000);
   }
 
+  info(title: string, message?: string): void {
+    this.show('info', title, message);
+  }
+
   dismiss(id: number): void {
     this.toasts.update((items) => items.filter((item) => item.id !== id));
   }

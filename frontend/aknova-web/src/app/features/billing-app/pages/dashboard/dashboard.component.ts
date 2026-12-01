@@ -1,7 +1,7 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { LucideAngularModule, ShoppingCart, AlertTriangle, TrendingUp, Receipt, Package, Users } from 'lucide-angular';
+import { LucideAngularModule, ShoppingCart, AlertTriangle, TrendingUp, Receipt, Package, Users, BarChart3, Boxes } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { DashboardSummary } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
@@ -23,8 +23,56 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
     </div>
 
     @if (loading()) {
-      <div class="card">Loading dashboard metrics...</div>
+      <div class="kpi-grid">
+        @for (n of [1, 2, 3, 4]; track n) {
+          <div class="card kpi-card">
+            <div class="skeleton skeleton-line" style="width: 48%; margin-bottom: 0.8rem"></div>
+            <div class="skeleton skeleton-title" style="margin-bottom: 0.5rem"></div>
+            <div class="skeleton skeleton-line" style="width: 65%"></div>
+          </div>
+        }
+      </div>
+      <div class="dash-grid">
+        <div class="card">
+          <div class="skeleton skeleton-line" style="width: 35%; height: 18px; margin-bottom: 1rem"></div>
+          <div class="skeleton skeleton-line" style="margin-bottom: 0.7rem"></div>
+          <div class="skeleton skeleton-line" style="margin-bottom: 0.7rem"></div>
+          <div class="skeleton skeleton-line" style="width: 80%"></div>
+        </div>
+        <div class="card">
+          <div class="skeleton skeleton-line" style="width: 50%; height: 18px; margin-bottom: 1rem"></div>
+          <div class="skeleton skeleton-line" style="height: 46px; margin-bottom: 0.65rem"></div>
+          <div class="skeleton skeleton-line" style="height: 46px"></div>
+        </div>
+      </div>
+    } @else if (loadError()) {
+      <div class="card load-error-card">
+        <div>
+          <strong>Could not load dashboard metrics</strong>
+          <small>If the cloud API was asleep, give it a few seconds and retry.</small>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" (click)="loadDashboard()">Retry</button>
+      </div>
     } @else if (summary()) {
+      <div class="quick-actions">
+        <a routerLink="/app/pos" class="quick-pill">
+          <lucide-icon [img]="ShoppingCart" [size]="15" />
+          <span>New POS Bill</span>
+        </a>
+        <a routerLink="/app/products" class="quick-pill">
+          <lucide-icon [img]="Package" [size]="15" />
+          <span>Products</span>
+        </a>
+        <a routerLink="/app/inventory" class="quick-pill">
+          <lucide-icon [img]="Boxes" [size]="15" />
+          <span>Restock &amp; Stock Ledger</span>
+        </a>
+        <a routerLink="/app/reports" class="quick-pill">
+          <lucide-icon [img]="BarChart3" [size]="15" />
+          <span>Sales Report</span>
+        </a>
+      </div>
+
       <div class="kpi-grid">
         <div class="card kpi-card">
           <div class="kpi-top">
@@ -158,6 +206,32 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
       @media (max-width: 560px) { grid-template-columns: 1fr; }
     }
 
+    .quick-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      margin-bottom: 1.15rem;
+    }
+
+    .quick-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.45rem 0.85rem;
+      border-radius: 999px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #1e293b;
+      font-size: 0.83rem;
+      font-weight: 600;
+      transition: border-color 0.14s ease, color 0.14s ease;
+
+      &:hover {
+        border-color: #6d28d9;
+        color: #6d28d9;
+      }
+    }
+
     .kpi-card {
       .kpi-top {
         display: flex;
@@ -227,6 +301,7 @@ export class DashboardComponent implements OnInit {
   private readonly api = inject(BillingApiService);
 
   readonly loading = signal(true);
+  readonly loadError = signal(false);
   readonly summary = signal<DashboardSummary | null>(null);
 
   readonly ShoppingCart = ShoppingCart;
@@ -235,14 +310,25 @@ export class DashboardComponent implements OnInit {
   readonly Receipt = Receipt;
   readonly Package = Package;
   readonly Users = Users;
+  readonly BarChart3 = BarChart3;
+  readonly Boxes = Boxes;
 
   ngOnInit(): void {
+    this.loadDashboard();
+  }
+
+  loadDashboard(): void {
+    this.loading.set(true);
+    this.loadError.set(false);
     this.api.getDashboard().subscribe({
       next: (res) => {
         this.summary.set(res);
         this.loading.set(false);
       },
-      error: () => this.loading.set(false)
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
     });
   }
 }

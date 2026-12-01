@@ -34,25 +34,38 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
           </tr>
         </thead>
         <tbody>
-          @for (cat of categories(); track cat.id) {
+          @if (loading()) {
+            @for (n of [1, 2, 3]; track n) {
+              <tr><td colspan="5"><div class="skeleton skeleton-line"></div></td></tr>
+            }
+          } @else if (loadError()) {
             <tr>
-              <td><strong>{{ cat.name }}</strong></td>
-              <td>{{ cat.description || '—' }}</td>
-              <td>{{ cat.productCount }}</td>
-              <td>
-                <span class="badge" [class.badge-success]="cat.isActive" [class.badge-neutral]="!cat.isActive">
-                  {{ cat.isActive ? 'Active' : 'Inactive' }}
-                </span>
-              </td>
-              <td>
-                <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(cat)">
-                  <lucide-icon [img]="Pencil" [size]="14" />
-                  <span>Edit</span>
-                </button>
+              <td colspan="5" class="empty-row">
+                Could not load categories.
+                <button type="button" class="btn btn-outline btn-sm" style="margin-left: 0.5rem" (click)="load()">Retry</button>
               </td>
             </tr>
-          } @empty {
-            <tr><td colspan="5" class="empty-row">No categories yet. Add your first category.</td></tr>
+          } @else {
+            @for (cat of categories(); track cat.id) {
+              <tr>
+                <td><strong>{{ cat.name }}</strong></td>
+                <td>{{ cat.description || '—' }}</td>
+                <td>{{ cat.productCount }}</td>
+                <td>
+                  <span class="badge" [class.badge-success]="cat.isActive" [class.badge-neutral]="!cat.isActive">
+                    {{ cat.isActive ? 'Active' : 'Inactive' }}
+                  </span>
+                </td>
+                <td>
+                  <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(cat)">
+                    <lucide-icon [img]="Pencil" [size]="14" />
+                    <span>Edit</span>
+                  </button>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="empty-row">No categories yet. Add your first category.</td></tr>
+            }
           }
         </tbody>
       </table>
@@ -89,6 +102,8 @@ export class CategoriesComponent implements OnInit {
   private readonly toast = inject(ToastService);
 
   readonly categories = signal<Category[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
   readonly modalOpen = signal(false);
   readonly editingId = signal<string | null>(null);
   readonly saving = signal(false);
@@ -107,7 +122,18 @@ export class CategoriesComponent implements OnInit {
   }
 
   load(): void {
-    this.api.getCategories().subscribe((res) => this.categories.set(res));
+    this.loading.set(true);
+    this.loadError.set(false);
+    this.api.getCategories().subscribe({
+      next: (res) => {
+        this.categories.set(res);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
   }
 
   openCreate(): void {

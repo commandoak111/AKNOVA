@@ -140,6 +140,8 @@ import { environment } from '../../../../environments/environment';
 
     .nav-list {
       flex: 1;
+      overflow-y: auto;
+      overscroll-behavior: contain;
       padding: 0.9rem 0.75rem;
       display: flex;
       flex-direction: column;
@@ -162,7 +164,17 @@ import { environment } from '../../../../environments/environment';
     .sidebar-foot {
       padding: 1rem;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
-      .admin-chip { margin-bottom: 0.75rem; strong { display: block; color: #fff; font-size: 0.88rem; } small { color: #94a3b8; font-size: 0.74rem; } }
+      .admin-chip {
+        margin-bottom: 0.75rem;
+        strong, small {
+          display: block;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        strong { color: #fff; font-size: 0.88rem; }
+        small { color: #94a3b8; font-size: 0.74rem; }
+      }
       .logout-btn { width: 100%; background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.14); color: #fff; }
     }
 
@@ -175,10 +187,35 @@ import { environment } from '../../../../environments/environment';
       display: flex;
       align-items: center;
       justify-content: space-between;
-      strong { color: #0f172a; }
+      gap: 0.75rem;
+      position: sticky;
+      top: 0;
+      z-index: 900;
+
+      strong {
+        color: #0f172a;
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      @media (max-width: 640px) {
+        padding: 0 0.85rem;
+      }
     }
     .menu-btn { display: none; background: transparent; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.35rem; cursor: pointer; @media (max-width: 1023px) { display: inline-flex; } }
-    .content { padding: 1.5rem; max-width: 1360px; width: 100%; margin-inline: auto; }
+    .content {
+      padding: 1.5rem;
+      max-width: 1360px;
+      width: 100%;
+      margin-inline: auto;
+
+      @media (max-width: 640px) {
+        padding: 1rem;
+      }
+    }
   `]
 })
 export class AdminShellComponent {

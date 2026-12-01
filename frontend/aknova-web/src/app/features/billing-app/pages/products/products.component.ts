@@ -1,6 +1,6 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, Plus, Pencil, Search } from 'lucide-angular';
+import { LucideAngularModule, Plus, Pencil, Search, X } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -28,26 +28,33 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
 
     <div class="card filter-bar">
       <div class="search-wrap">
-        <lucide-icon [img]="Search" [size]="16" />
+        <lucide-icon [img]="Search" [size]="16" class="search-icon" />
         <input
           type="text"
           class="form-control"
           placeholder="Search name, SKU, or barcode..."
           [ngModel]="search()"
-          (ngModelChange)="search.set($event)"
-          (keyup.enter)="loadProducts()" />
+          (ngModelChange)="search.set($event)" />
+        @if (search()) {
+          <button type="button" class="clear-btn" (click)="search.set('')" aria-label="Clear search">
+            <lucide-icon [img]="X" [size]="14" />
+          </button>
+        }
       </div>
-      <select class="form-control cat-select" [ngModel]="categoryId()" (ngModelChange)="categoryId.set($event); loadProducts()">
+      <select class="form-control cat-select" [ngModel]="categoryId()" (ngModelChange)="categoryId.set($event)">
         <option value="">All Categories</option>
         @for (c of categories(); track c.id) {
           <option [value]="c.id">{{ c.name }}</option>
         }
       </select>
       <label class="check-row">
-        <input type="checkbox" [ngModel]="lowStockOnly()" (ngModelChange)="lowStockOnly.set($event); loadProducts()" />
+        <input type="checkbox" [ngModel]="lowStockOnly()" (ngModelChange)="lowStockOnly.set($event)" />
         <span>Low Stock Only</span>
       </label>
-      <button type="button" class="btn btn-outline btn-sm" (click)="loadProducts()">Search</button>
+      @if (search() || categoryId() || lowStockOnly()) {
+        <button type="button" class="btn btn-outline btn-sm" (click)="resetFilters()">Reset</button>
+      }
+      <span class="count-hint">{{ visibleProducts().length }} product(s)</span>
     </div>
 
     <div class="table-wrapper">
@@ -65,37 +72,52 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
           </tr>
         </thead>
         <tbody>
-          @for (p of products(); track p.id) {
+          @if (loading()) {
+            @for (n of [1, 2, 3, 4]; track n) {
+              <tr>
+                <td [attr.colspan]="canEdit ? 8 : 7"><div class="skeleton skeleton-line"></div></td>
+              </tr>
+            }
+          } @else if (loadError()) {
             <tr>
-              <td>
-                <strong>{{ p.name }}</strong>
-                <div class="sub">{{ p.sku || 'No SKU' }}{{ p.hsnSacCode ? ' • HSN: ' + p.hsnSacCode : '' }}</div>
+              <td [attr.colspan]="canEdit ? 8 : 7" class="empty-row">
+                Could not load products.
+                <button type="button" class="btn btn-outline btn-sm" style="margin-left: 0.5rem" (click)="loadProducts()">Retry</button>
               </td>
-              <td>{{ p.categoryName }}</td>
-              <td>{{ p.costPrice | inr:true }}</td>
-              <td><strong>{{ p.sellingPrice | inr:true }}</strong></td>
-              <td>{{ p.taxRate }}%</td>
-              <td>
-                <span class="badge" [class.badge-warning]="p.isLowStock" [class.badge-success]="!p.isLowStock">
-                  {{ p.currentStock }} {{ p.unit }}
-                </span>
-              </td>
-              <td>
-                <span class="badge" [class.badge-navy]="p.isActive" [class.badge-neutral]="!p.isActive">
-                  {{ p.isActive ? 'Active' : 'Inactive' }}
-                </span>
-              </td>
-              @if (canEdit) {
-                <td>
-                  <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(p)">
-                    <lucide-icon [img]="Pencil" [size]="14" />
-                    <span>Edit</span>
-                  </button>
-                </td>
-              }
             </tr>
-          } @empty {
-            <tr><td colspan="8" class="empty-row">No products match your filter.</td></tr>
+          } @else {
+            @for (p of visibleProducts(); track p.id) {
+              <tr>
+                <td>
+                  <strong>{{ p.name }}</strong>
+                  <div class="sub">{{ p.sku || 'No SKU' }}{{ p.hsnSacCode ? ' • HSN: ' + p.hsnSacCode : '' }}</div>
+                </td>
+                <td>{{ p.categoryName }}</td>
+                <td>{{ p.costPrice | inr:true }}</td>
+                <td><strong>{{ p.sellingPrice | inr:true }}</strong></td>
+                <td>{{ p.taxRate }}%</td>
+                <td>
+                  <span class="badge" [class.badge-warning]="p.isLowStock" [class.badge-success]="!p.isLowStock">
+                    {{ p.currentStock }} {{ p.unit }}
+                  </span>
+                </td>
+                <td>
+                  <span class="badge" [class.badge-navy]="p.isActive" [class.badge-neutral]="!p.isActive">
+                    {{ p.isActive ? 'Active' : 'Inactive' }}
+                  </span>
+                </td>
+                @if (canEdit) {
+                  <td>
+                    <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(p)">
+                      <lucide-icon [img]="Pencil" [size]="14" />
+                      <span>Edit</span>
+                    </button>
+                  </td>
+                }
+              </tr>
+            } @empty {
+              <tr><td [attr.colspan]="canEdit ? 8 : 7" class="empty-row">No products match your filter.</td></tr>
+            }
           }
         </tbody>
       </table>
@@ -150,7 +172,9 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
   styles: [`
     .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
     .filter-bar { padding: 0.9rem 1.15rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1.25rem; }
-    .search-wrap { position: relative; flex: 1; min-width: 200px; lucide-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.3rem; } }
+    .search-wrap { position: relative; flex: 1; min-width: 200px; .search-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.3rem; padding-right: 2.1rem; } }
+    .clear-btn { position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); background: #f1f5f9; border: none; border-radius: 999px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: #475569; cursor: pointer; }
+    .count-hint { font-size: 0.84rem; color: #64748b; font-weight: 600; margin-left: auto; }
     .cat-select { width: 190px; @media (max-width: 600px) { width: 100%; } }
     .check-row { display: flex; align-items: center; gap: 0.45rem; font-size: 0.88rem; cursor: pointer; }
     .sub { font-size: 0.76rem; color: #64748b; }
@@ -167,6 +191,8 @@ export class ProductsComponent implements OnInit {
 
   readonly products = signal<Product[]>([]);
   readonly categories = signal<Category[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
   readonly search = signal('');
   readonly categoryId = signal('');
   readonly lowStockOnly = signal(false);
@@ -175,9 +201,26 @@ export class ProductsComponent implements OnInit {
   readonly editingId = signal<string | null>(null);
   readonly saving = signal(false);
 
+  readonly visibleProducts = computed(() => {
+    const q = this.search().trim().toLowerCase();
+    const catId = this.categoryId();
+    const lowOnly = this.lowStockOnly();
+    return this.products().filter((p) => {
+      if (catId && p.categoryId !== catId) return false;
+      if (lowOnly && !p.isLowStock) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.sku?.toLowerCase().includes(q) ?? false) ||
+        (p.barcode?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  });
+
   readonly Plus = Plus;
   readonly Pencil = Pencil;
   readonly Search = Search;
+  readonly X = X;
 
   get canEdit(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
@@ -204,7 +247,24 @@ export class ProductsComponent implements OnInit {
   }
 
   loadProducts(): void {
-    this.api.getProducts(this.search(), this.categoryId(), this.lowStockOnly()).subscribe((res) => this.products.set(res));
+    this.loading.set(true);
+    this.loadError.set(false);
+    this.api.getProducts().subscribe({
+      next: (res) => {
+        this.products.set(res);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
+  }
+
+  resetFilters(): void {
+    this.search.set('');
+    this.categoryId.set('');
+    this.lowStockOnly.set(false);
   }
 
   openCreate(): void {

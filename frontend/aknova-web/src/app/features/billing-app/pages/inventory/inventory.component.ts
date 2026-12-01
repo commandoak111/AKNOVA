@@ -1,7 +1,7 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, ArrowUpDown, AlertTriangle } from 'lucide-angular';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { LucideAngularModule, ArrowUpDown, AlertTriangle, PlusCircle, Search, X } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Product, StockTransaction } from '../../../../core/models/api.models';
@@ -10,7 +10,7 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
 @Component({
   selector: 'app-inventory',
   standalone: true,
-  imports: [DatePipe, ReactiveFormsModule, LucideAngularModule, ModalComponent],
+  imports: [DatePipe, FormsModule, ReactiveFormsModule, LucideAngularModule, ModalComponent],
   template: `
     <div class="page-head">
       <div>
@@ -33,16 +33,34 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
             <div class="low-pill">
               <div>
                 <strong>{{ p.name }}</strong>
-                <small>Reorder at {{ p.reorderLevel }} {{ p.unit }}</small>
+                <small>Current: {{ p.currentStock }} / Reorder: {{ p.reorderLevel }} {{ p.unit }}</small>
               </div>
-              <span class="badge badge-warning">
-                <lucide-icon [img]="AlertTriangle" [size]="13" />
-                {{ p.currentStock }} {{ p.unit }}
-              </span>
+              <button type="button" class="btn btn-primary btn-sm" (click)="openRestock(p)">
+                <lucide-icon [img]="PlusCircle" [size]="14" />
+                <span>Restock</span>
+              </button>
             </div>
           }
         </div>
       }
+    </div>
+
+    <div class="ledger-head">
+      <h2>Stock Ledger</h2>
+      <div class="ledger-search">
+        <lucide-icon [img]="Search" [size]="15" class="search-icon" />
+        <input
+          type="text"
+          class="form-control"
+          placeholder="Filter by product, type, user, or notes..."
+          [ngModel]="ledgerSearch()"
+          (ngModelChange)="ledgerSearch.set($event)" />
+        @if (ledgerSearch()) {
+          <button type="button" class="clear-btn" (click)="ledgerSearch.set('')" aria-label="Clear search">
+            <lucide-icon [img]="X" [size]="13" />
+          </button>
+        }
+      </div>
     </div>
 
     <div class="table-wrapper">
@@ -59,20 +77,33 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
           </tr>
         </thead>
         <tbody>
-          @for (tx of transactions(); track tx.id) {
+          @if (loading()) {
+            @for (n of [1, 2, 3, 4]; track n) {
+              <tr><td colspan="7"><div class="skeleton skeleton-line"></div></td></tr>
+            }
+          } @else if (loadError()) {
             <tr>
-              <td>{{ tx.createdAt | date:'dd MMM yyyy, h:mm a' }}</td>
-              <td><strong>{{ tx.productName }}</strong></td>
-              <td><span class="badge badge-navy">{{ tx.transactionType }}</span></td>
-              <td [class.pos]="tx.quantityDelta > 0" [class.neg]="tx.quantityDelta < 0">
-                <strong>{{ tx.quantityDelta > 0 ? '+' : '' }}{{ tx.quantityDelta }}</strong>
+              <td colspan="7" class="empty-row">
+                Could not load stock ledger.
+                <button type="button" class="btn btn-outline btn-sm" style="margin-left: 0.5rem" (click)="load()">Retry</button>
               </td>
-              <td>{{ tx.stockAfter }}</td>
-              <td>{{ tx.createdByName }}</td>
-              <td>{{ tx.notes || '—' }}</td>
             </tr>
-          } @empty {
-            <tr><td colspan="7" class="empty-row">No stock transactions recorded yet.</td></tr>
+          } @else {
+            @for (tx of visibleTransactions(); track tx.id) {
+              <tr>
+                <td>{{ tx.createdAt | date:'dd MMM yyyy, h:mm a' }}</td>
+                <td><strong>{{ tx.productName }}</strong></td>
+                <td><span class="badge badge-navy">{{ tx.transactionType }}</span></td>
+                <td [class.pos]="tx.quantityDelta > 0" [class.neg]="tx.quantityDelta < 0">
+                  <strong>{{ tx.quantityDelta > 0 ? '+' : '' }}{{ tx.quantityDelta }}</strong>
+                </td>
+                <td>{{ tx.stockAfter }}</td>
+                <td>{{ tx.createdByName }}</td>
+                <td>{{ tx.notes || '—' }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="7" class="empty-row">No matching stock transactions.</td></tr>
+            }
           }
         </tbody>
       </table>
@@ -115,7 +146,10 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
     .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
     .low-box { margin-bottom: 1.5rem; h2 { margin: 0 0 0.85rem; font-size: 1.05rem; } }
     .low-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.75rem; }
-    .low-pill { display: flex; justify-content: space-between; align-items: center; padding: 0.7rem 0.9rem; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; strong { display: block; font-size: 0.9rem; } small { font-size: 0.76rem; color: #78350f; } }
+    .low-pill { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.75rem 0.9rem; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; strong { display: block; font-size: 0.9rem; } small { font-size: 0.76rem; color: #78350f; } }
+    .ledger-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.75rem; h2 { margin: 0; font-size: 1.1rem; color: #0f172a; } }
+    .ledger-search { position: relative; width: min(100%, 320px); .search-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.2rem; padding-right: 2rem; min-height: 36px; } }
+    .clear-btn { position: absolute; right: 0.45rem; top: 50%; transform: translateY(-50%); background: #f1f5f9; border: none; border-radius: 999px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: #475569; cursor: pointer; }
     .empty, .empty-row { color: #64748b; text-align: center; padding: 1.5rem; }
     .pos { color: #059669; }
     .neg { color: #dc2626; }
@@ -129,11 +163,29 @@ export class InventoryComponent implements OnInit {
   readonly lowStock = signal<Product[]>([]);
   readonly products = signal<Product[]>([]);
   readonly transactions = signal<StockTransaction[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
+  readonly ledgerSearch = signal('');
   readonly adjustOpen = signal(false);
   readonly saving = signal(false);
 
+  readonly visibleTransactions = computed(() => {
+    const q = this.ledgerSearch().trim().toLowerCase();
+    if (!q) return this.transactions();
+    return this.transactions().filter(
+      (tx) =>
+        tx.productName.toLowerCase().includes(q) ||
+        tx.transactionType.toLowerCase().includes(q) ||
+        tx.createdByName.toLowerCase().includes(q) ||
+        (tx.notes?.toLowerCase().includes(q) ?? false)
+    );
+  });
+
   readonly ArrowUpDown = ArrowUpDown;
   readonly AlertTriangle = AlertTriangle;
+  readonly PlusCircle = PlusCircle;
+  readonly Search = Search;
+  readonly X = X;
 
   readonly form = this.fb.nonNullable.group({
     productId: ['', [Validators.required]],
@@ -147,13 +199,35 @@ export class InventoryComponent implements OnInit {
   }
 
   load(): void {
+    this.loading.set(true);
+    this.loadError.set(false);
     this.api.getLowStock().subscribe((res) => this.lowStock.set(res));
     this.api.getProducts().subscribe((res) => this.products.set(res));
-    this.api.getStockTransactions().subscribe((res) => this.transactions.set(res));
+    this.api.getStockTransactions().subscribe({
+      next: (res) => {
+        this.transactions.set(res);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
   }
 
   openAdjust(): void {
     this.form.reset({ productId: this.products()[0]?.id || '', transactionType: 'Purchase', quantity: 1, notes: '' });
+    this.adjustOpen.set(true);
+  }
+
+  openRestock(product: Product): void {
+    const suggested = Math.max(1, product.reorderLevel * 2 - product.currentStock);
+    this.form.reset({
+      productId: product.id,
+      transactionType: 'Purchase',
+      quantity: suggested,
+      notes: 'Low-stock restock'
+    });
     this.adjustOpen.set(true);
   }
 

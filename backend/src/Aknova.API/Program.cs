@@ -103,7 +103,7 @@ app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/api/health", () => Results.Ok(new { status = "healthy", service = "Aknova.API", utc = DateTime.UtcNow }));
+app.MapMethods("/api/health", ["GET", "HEAD"], () => Results.Ok(new { status = "healthy", service = "Aknova.API", utc = DateTime.UtcNow }));
 app.MapControllers();
 
 // Apply migrations and seed baseline roles, plans, and optional super admin

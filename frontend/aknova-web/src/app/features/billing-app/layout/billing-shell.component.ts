@@ -262,6 +262,11 @@ interface NavItem {
       position: sticky;
       top: 0;
       z-index: 900;
+
+      @media (max-width: 640px) {
+        padding: 0 0.85rem;
+        gap: 0.65rem;
+      }
     }
 
     .menu-btn {
@@ -288,6 +293,10 @@ interface NavItem {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+
+      @media (max-width: 440px) {
+        .badge { display: none; }
       }
     }
 

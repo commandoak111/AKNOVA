@@ -54,7 +54,25 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
       }
     </div>
 
-    @if (report()) {
+    @if (loading()) {
+      <div class="kpi-grid">
+        @for (n of [1, 2, 3, 4, 5]; track n) {
+          <div class="card kpi">
+            <div class="skeleton skeleton-line" style="width: 55%; margin-bottom: 0.65rem"></div>
+            <div class="skeleton skeleton-title" style="margin-bottom: 0.45rem"></div>
+            <div class="skeleton skeleton-line" style="width: 70%"></div>
+          </div>
+        }
+      </div>
+    } @else if (loadError()) {
+      <div class="card load-error-card">
+        <div>
+          <strong>Could not load sales report</strong>
+          <small>The server may be waking up. Try reloading in a moment.</small>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" (click)="loadReport()">Retry</button>
+      </div>
+    } @else if (report()) {
       <div class="kpi-grid">
         <div class="card kpi">
           <small>Net Revenue ({{ report()!.periodLabel }})</small>
@@ -149,6 +167,8 @@ export class ReportsComponent implements OnInit {
   readonly selectedYear = signal(new Date().getFullYear());
   readonly selectedMonth = signal(new Date().getMonth() + 1);
   readonly report = signal<SalesReport | null>(null);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
 
   readonly Download = Download;
   readonly BarChart3 = BarChart3;
@@ -174,12 +194,23 @@ export class ReportsComponent implements OnInit {
   }
 
   loadReport(): void {
+    this.loading.set(true);
+    this.loadError.set(false);
     const req$ =
       this.mode() === 'daily'
         ? this.api.getDailyReport(this.selectedDate())
         : this.api.getMonthlyReport(this.selectedYear(), this.selectedMonth());
 
-    req$.subscribe((res) => this.report.set(res));
+    req$.subscribe({
+      next: (res) => {
+        this.report.set(res);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
   }
 
   exportCsv(): void {

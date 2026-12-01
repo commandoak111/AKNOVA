@@ -1,6 +1,6 @@
 export const environment = {
   production: true,
-  apiUrl: '/api',
+  apiUrl: 'https://aknova-zea2.onrender.com/api',
   brand: {
     name: 'AKNOVA',
     tagline: 'Web Engineering & Cloud Billing SaaS',

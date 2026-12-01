@@ -101,7 +101,7 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
       }
     }
     .sidebar {
-      width: 256px;
+      width: 184px;
       flex-shrink: 0;
       background: #091124;
       color: #cbd5e1;
@@ -183,10 +183,10 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 
     .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .topbar {
-      height: 62px;
+      height: 42px;
       background: #ffffff;
       border-bottom: 1px solid #e2e8f0;
-      padding: 0 1.5rem;
+      padding: 0 1.1rem;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -210,7 +210,7 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
     }
     .menu-btn { display: none; background: transparent; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.35rem; cursor: pointer; @media (max-width: 1023px) { display: inline-flex; } }
     .content {
-      padding: 1.5rem;
+      padding: 1.15rem;
       max-width: 1360px;
       width: 100%;
       margin-inline: auto;

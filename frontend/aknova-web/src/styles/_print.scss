@@ -1,4 +1,8 @@
 @media print {
+  html {
+    font-size: 16px !important;
+  }
+
   .no-print {
     display: none !important;
   }
@@ -29,6 +33,15 @@
   .modal-body {
     padding: 0 !important;
     overflow: visible !important;
+  }
+
+  .table-wrapper {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .table-wrapper table.data-table thead th {
+    position: static !important;
   }
 
   .invoice-sheet {

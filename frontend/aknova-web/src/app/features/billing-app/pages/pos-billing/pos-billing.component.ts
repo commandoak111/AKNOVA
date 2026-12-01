@@ -549,7 +549,7 @@ interface HeldBill {
     .checkout-panel {
       @media (min-width: 1025px) {
         position: sticky;
-        top: 80px;
+        top: 54px;
       }
     }
 
@@ -631,9 +631,9 @@ interface HeldBill {
 
     .product-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-      gap: 0.75rem;
-      max-height: 610px;
+      grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+      gap: 0.55rem;
+      max-height: 460px;
       overflow-y: auto;
       overscroll-behavior: contain;
       padding-right: 0.35rem;
@@ -731,7 +731,7 @@ interface HeldBill {
       margin-bottom: 0.75rem;
 
       .cust-select-group { flex: 1; min-width: 0; margin-bottom: 0; }
-      .add-cust-btn { height: 40px; flex-shrink: 0; }
+      .add-cust-btn { height: 28px; flex-shrink: 0; }
     }
 
     .cart-lines {

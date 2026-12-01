@@ -110,18 +110,20 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           @if (report()!.paymentBreakdown.length === 0) {
             <p class="empty">No paid invoices in this period.</p>
           } @else {
-            <table class="data-table">
-              <thead><tr><th>Method</th><th>Transactions</th><th>Total</th></tr></thead>
-              <tbody>
-                @for (p of report()!.paymentBreakdown; track p.paymentMethod) {
-                  <tr>
-                    <td><strong>{{ p.paymentMethod }}</strong></td>
-                    <td>{{ p.count }}</td>
-                    <td><strong>{{ p.amount | inr:true }}</strong></td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead><tr><th>Method</th><th>Transactions</th><th>Total</th></tr></thead>
+                <tbody>
+                  @for (p of report()!.paymentBreakdown; track p.paymentMethod) {
+                    <tr>
+                      <td><strong>{{ p.paymentMethod }}</strong></td>
+                      <td>{{ p.count }}</td>
+                      <td><strong>{{ p.amount | inr:true }}</strong></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
           }
         </div>
 
@@ -130,18 +132,20 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           @if (report()!.topProducts.length === 0) {
             <p class="empty">No product sales in this period.</p>
           } @else {
-            <table class="data-table">
-              <thead><tr><th>Product</th><th>Qty Sold</th><th>Revenue</th></tr></thead>
-              <tbody>
-                @for (item of report()!.topProducts; track item.productId) {
-                  <tr>
-                    <td><strong>{{ item.productName }}</strong></td>
-                    <td>{{ item.quantitySold }}</td>
-                    <td><strong>{{ item.revenue | inr:true }}</strong></td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead><tr><th>Product</th><th>Qty Sold</th><th>Revenue</th></tr></thead>
+                <tbody>
+                  @for (item of report()!.topProducts; track item.productId) {
+                    <tr>
+                      <td><strong>{{ item.productName }}</strong></td>
+                      <td>{{ item.quantitySold }}</td>
+                      <td><strong>{{ item.revenue | inr:true }}</strong></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
           }
         </div>
       </div>

@@ -117,7 +117,7 @@ interface NavItem {
     }
 
     .sidebar {
-      width: 256px;
+      width: 184px;
       flex-shrink: 0;
       background: #0f172a;
       color: #cbd5e1;
@@ -153,9 +153,9 @@ interface NavItem {
       gap: 0.65rem;
 
       .brand-mark {
-        width: 34px;
-        height: 34px;
-        border-radius: 9px;
+        width: 26px;
+        height: 26px;
+        border-radius: 7px;
         background: #6d28d9;
         color: #ffffff;
         display: flex;
@@ -254,10 +254,10 @@ interface NavItem {
     }
 
     .topbar {
-      height: 62px;
+      height: 42px;
       background: #ffffff;
       border-bottom: 1px solid #e2e8f0;
-      padding: 0 1.5rem;
+      padding: 0 1.1rem;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -304,7 +304,7 @@ interface NavItem {
     }
 
     .content-area {
-      padding: 1.5rem;
+      padding: 1.15rem;
       max-width: 1360px;
       width: 100%;
       margin-inline: auto;

@@ -374,3 +374,52 @@ table.data-table {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+
+.btn-icon {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: $radius-md;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  &-sm {
+    width: 31px;
+    height: 31px;
+    padding: 0;
+    border-radius: 8px;
+  }
+
+  &-lg {
+    min-width: 46px;
+    height: 44px;
+    padding: 0 0.85rem;
+    border-radius: $radius-md;
+  }
+}
+
+.app-floating-tooltip {
+  position: fixed;
+  z-index: 3000;
+  pointer-events: none;
+  padding: 0.36rem 0.65rem;
+  border-radius: 7px;
+  background: #0f172a;
+  color: #ffffff;
+  font-family: $font-sans;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25);
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+
+  &.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

@@ -10,15 +10,17 @@ import {
   SlidersHorizontal,
   LogOut,
   Menu,
-  X
+  X,
+  ExternalLink
 } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
 import { environment } from '../../../../environments/environment';
+import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-admin-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, TooltipDirective],
   template: `
     <div class="admin-layout">
       @if (menuOpen()) {
@@ -67,20 +69,21 @@ import { environment } from '../../../../environments/environment';
             <strong>{{ auth.user()?.fullName }}</strong>
             <small>{{ auth.user()?.email }}</small>
           </div>
-          <button type="button" class="btn btn-outline btn-sm logout-btn" (click)="auth.logout(true)">
-            <lucide-icon [img]="LogOut" [size]="15" />
-            <span>Sign Out</span>
+          <button type="button" class="btn btn-outline btn-icon logout-btn" appTooltip="Sign Out" (click)="auth.logout(true)">
+            <lucide-icon [img]="LogOut" [size]="16" />
           </button>
         </div>
       </aside>
 
       <div class="main-col">
         <header class="topbar">
-          <button type="button" class="menu-btn" (click)="menuOpen.set(true)" aria-label="Open menu">
+          <button type="button" class="menu-btn" appTooltip="Open Navigation Menu" tooltipPosition="bottom" (click)="menuOpen.set(true)">
             <lucide-icon [img]="Menu" [size]="20" />
           </button>
           <strong>Platform Administration Console</strong>
-          <a routerLink="/" class="btn btn-ghost btn-sm">Public Site</a>
+          <a routerLink="/" class="btn btn-outline btn-icon" appTooltip="Open Public Site" tooltipPosition="bottom">
+            <lucide-icon [img]="ExternalLink" [size]="16" />
+          </a>
         </header>
         <main class="content">
           <router-outlet />
@@ -162,20 +165,20 @@ import { environment } from '../../../../environments/environment';
     }
 
     .sidebar-foot {
-      padding: 1rem;
+      padding: 0.9rem 1rem;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
       .admin-chip {
-        margin-bottom: 0.75rem;
-        strong, small {
-          display: block;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
+        min-width: 0;
+        flex: 1;
+        strong, small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         strong { color: #fff; font-size: 0.88rem; }
         small { color: #94a3b8; font-size: 0.74rem; }
       }
-      .logout-btn { width: 100%; background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.14); color: #fff; }
+      .logout-btn { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.14); color: #fff; }
     }
 
     .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -232,5 +235,6 @@ export class AdminShellComponent {
   readonly LogOut = LogOut;
   readonly Menu = Menu;
   readonly X = X;
+  readonly ExternalLink = ExternalLink;
 }
 

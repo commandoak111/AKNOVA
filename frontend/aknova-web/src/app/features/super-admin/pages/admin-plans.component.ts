@@ -1,27 +1,27 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, Plus, Pencil } from 'lucide-angular';
+import { LucideAngularModule, CirclePlus, Pencil } from 'lucide-angular';
 import { AdminApiService } from '../../../core/services/admin-api.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { AdminSubscription, SubscriptionPlan } from '../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../shared/components/modal/modal.component';
+import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-admin-plans',
   standalone: true,
-  imports: [DatePipe, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent],
+  imports: [DatePipe, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
       <div>
         <h1>Subscription Plans &amp; Active Subscriptions</h1>
         <p>Configure SaaS plan limits and monitor business subscriptions across the platform.</p>
       </div>
-      <button type="button" class="btn btn-primary" (click)="openCreatePlan()">
-        <lucide-icon [img]="Plus" [size]="16" />
-        <span>New Plan</span>
+      <button type="button" class="btn btn-primary btn-icon" appTooltip="Create New Subscription Plan" (click)="openCreatePlan()">
+        <lucide-icon [img]="CirclePlus" [size]="18" />
       </button>
     </div>
 
@@ -39,9 +39,8 @@ import { ModalComponent } from '../../../shared/components/modal/modal.component
           </div>
           <div class="price">{{ plan.monthlyPrice | inr }}<span>/mo</span></div>
           <p class="limits">{{ plan.maxUsers }} Users • {{ plan.maxProducts }} Products</p>
-          <button type="button" class="btn btn-outline btn-sm" (click)="openEditPlan(plan)">
-            <lucide-icon [img]="Pencil" [size]="14" />
-            <span>Edit Plan</span>
+          <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Subscription Plan" (click)="openEditPlan(plan)">
+            <lucide-icon [img]="Pencil" [size]="15" />
           </button>
         </div>
       }
@@ -126,7 +125,7 @@ export class AdminPlansComponent implements OnInit {
   readonly editingId = signal<string | null>(null);
   readonly saving = signal(false);
 
-  readonly Plus = Plus;
+  readonly CirclePlus = CirclePlus;
   readonly Pencil = Pencil;
 
   readonly form = this.fb.nonNullable.group({

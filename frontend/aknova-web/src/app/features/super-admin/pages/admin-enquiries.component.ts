@@ -1,15 +1,17 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { LucideAngularModule, Pencil } from 'lucide-angular';
 import { AdminApiService } from '../../../core/services/admin-api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { AdminEnquiry } from '../../../core/models/api.models';
 import { ModalComponent } from '../../../shared/components/modal/modal.component';
+import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-admin-enquiries',
   standalone: true,
-  imports: [DatePipe, FormsModule, ModalComponent],
+  imports: [DatePipe, FormsModule, LucideAngularModule, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
       <h1>Website, Demo &amp; Support Enquiries</h1>
@@ -53,7 +55,9 @@ import { ModalComponent } from '../../../shared/components/modal/modal.component
                 </span>
               </td>
               <td>
-                <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(e)">Update</button>
+                <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Update Enquiry Status & Notes" (click)="openEdit(e)">
+                  <lucide-icon [img]="Pencil" [size]="15" />
+                </button>
               </td>
             </tr>
           } @empty {
@@ -98,6 +102,7 @@ export class AdminEnquiriesComponent implements OnInit {
   readonly modalOpen = signal(false);
   readonly editing = signal<AdminEnquiry | null>(null);
   readonly statusInput = signal('New');
+  readonly Pencil = Pencil;
   readonly notesInput = signal('');
 
   ngOnInit(): void {

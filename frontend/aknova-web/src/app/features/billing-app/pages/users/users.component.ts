@@ -1,26 +1,26 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, UserPlus } from 'lucide-angular';
+import { LucideAngularModule, UserPlus, UserCheck, UserX } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { TenantUser } from '../../../../core/models/api.models';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
+import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-users',
   standalone: true,
-  imports: [DatePipe, ReactiveFormsModule, LucideAngularModule, ModalComponent],
+  imports: [DatePipe, ReactiveFormsModule, LucideAngularModule, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
       <div>
         <h1>Users &amp; Role Management</h1>
         <p>Create Manager and Cashier accounts within your business tenant.</p>
       </div>
-      <button type="button" class="btn btn-primary" (click)="openCreate()">
-        <lucide-icon [img]="UserPlus" [size]="16" />
-        <span>Add Staff User</span>
+      <button type="button" class="btn btn-primary btn-icon" appTooltip="Add Staff Member" (click)="openCreate()">
+        <lucide-icon [img]="UserPlus" [size]="18" />
       </button>
     </div>
 
@@ -52,8 +52,12 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
               </td>
               <td>
                 @if (u.id !== currentUserId) {
-                  <button type="button" class="btn btn-outline btn-sm" (click)="toggleStatus(u)">
-                    {{ u.isActive ? 'Deactivate' : 'Activate' }}
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-icon-sm"
+                    [appTooltip]="u.isActive ? 'Deactivate Staff User' : 'Activate Staff User'"
+                    (click)="toggleStatus(u)">
+                    <lucide-icon [img]="u.isActive ? UserX : UserCheck" [size]="15" />
                   </button>
                 } @else {
                   <span class="self-tag">Current User</span>
@@ -97,6 +101,8 @@ export class UsersComponent implements OnInit {
   readonly modalOpen = signal(false);
   readonly saving = signal(false);
   readonly UserPlus = UserPlus;
+  readonly UserCheck = UserCheck;
+  readonly UserX = UserX;
 
   get currentUserId(): string | undefined {
     return this.auth.user()?.id;

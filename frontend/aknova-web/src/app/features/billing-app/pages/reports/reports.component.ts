@@ -1,15 +1,16 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, Download, BarChart3 } from 'lucide-angular';
+import { LucideAngularModule, FileSpreadsheet, HardDriveDownload, BarChart3, RefreshCw } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { SalesReport } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
+import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-reports',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, InrCurrencyPipe],
+  imports: [FormsModule, LucideAngularModule, InrCurrencyPipe, TooltipDirective],
   template: `
     <div class="page-head">
       <div>
@@ -17,14 +18,12 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
         <p>Inspect daily and monthly revenue, profit margin, tax totals, and export CSV/JSON.</p>
       </div>
       <div class="head-actions">
-        <button type="button" class="btn btn-primary btn-sm" (click)="exportCsv()">
-          <lucide-icon [img]="Download" [size]="15" />
-          <span>Export CSV</span>
+        <button type="button" class="btn btn-primary btn-icon" appTooltip="Export Sales Report CSV" (click)="exportCsv()">
+          <lucide-icon [img]="FileSpreadsheet" [size]="17" />
         </button>
         @if (isOwner) {
-          <button type="button" class="btn btn-outline btn-sm" (click)="downloadBackup()">
-            <lucide-icon [img]="Download" [size]="15" />
-            <span>JSON Backup</span>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Download Full JSON Backup" (click)="downloadBackup()">
+            <lucide-icon [img]="HardDriveDownload" [size]="17" />
           </button>
         }
       </div>
@@ -39,7 +38,9 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
       @if (mode() === 'daily') {
         <div class="controls">
           <input type="date" class="form-control" [ngModel]="selectedDate()" (ngModelChange)="selectedDate.set($event)" />
-          <button type="button" class="btn btn-primary btn-sm" (click)="loadReport()">Load</button>
+          <button type="button" class="btn btn-primary btn-icon" appTooltip="Load Daily Report" (click)="loadReport()">
+            <lucide-icon [img]="RefreshCw" [size]="16" />
+          </button>
         </div>
       } @else {
         <div class="controls">
@@ -49,7 +50,9 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
               <option [value]="m.value">{{ m.label }}</option>
             }
           </select>
-          <button type="button" class="btn btn-primary btn-sm" (click)="loadReport()">Load</button>
+          <button type="button" class="btn btn-primary btn-icon" appTooltip="Load Monthly Report" (click)="loadReport()">
+            <lucide-icon [img]="RefreshCw" [size]="16" />
+          </button>
         </div>
       }
     </div>
@@ -170,8 +173,10 @@ export class ReportsComponent implements OnInit {
   readonly loading = signal(true);
   readonly loadError = signal(false);
 
-  readonly Download = Download;
+  readonly FileSpreadsheet = FileSpreadsheet;
+  readonly HardDriveDownload = HardDriveDownload;
   readonly BarChart3 = BarChart3;
+  readonly RefreshCw = RefreshCw;
 
   readonly months = [
     { value: 1, label: 'January' }, { value: 2, label: 'February' }, { value: 3, label: 'March' },

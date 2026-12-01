@@ -1,13 +1,15 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { LucideAngularModule, ShieldCheck, ShieldOff } from 'lucide-angular';
 import { AdminApiService } from '../../../core/services/admin-api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { AdminBusiness } from '../../../core/models/api.models';
+import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-admin-businesses',
   standalone: true,
-  imports: [DatePipe],
+  imports: [DatePipe, LucideAngularModule, TooltipDirective],
   template: `
     <div class="page-head">
       <h1>Registered Businesses</h1>
@@ -54,11 +56,12 @@ import { AdminBusiness } from '../../../core/models/api.models';
               <td>
                 <button
                   type="button"
-                  class="btn btn-sm"
+                  class="btn btn-icon-sm"
                   [class.btn-danger]="b.isActive"
                   [class.btn-primary]="!b.isActive"
+                  [appTooltip]="b.isActive ? 'Deactivate Business Access' : 'Activate Business Access'"
                   (click)="toggleBusiness(b)">
-                  {{ b.isActive ? 'Deactivate' : 'Activate' }}
+                  <lucide-icon [img]="b.isActive ? ShieldOff : ShieldCheck" [size]="15" />
                 </button>
               </td>
             </tr>
@@ -80,6 +83,8 @@ export class AdminBusinessesComponent implements OnInit {
   private readonly toast = inject(ToastService);
 
   readonly businesses = signal<AdminBusiness[]>([]);
+  readonly ShieldCheck = ShieldCheck;
+  readonly ShieldOff = ShieldOff;
 
   ngOnInit(): void {
     this.load();

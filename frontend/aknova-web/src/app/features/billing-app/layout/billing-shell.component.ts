@@ -22,6 +22,7 @@ import {
 import { AuthService } from '../../../core/services/auth.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { UserRole } from '../../../core/models/api.models';
+import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 
 interface NavItem {
   label: string;
@@ -33,7 +34,7 @@ interface NavItem {
 @Component({
   selector: 'app-billing-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, TooltipDirective],
   template: `
     <div class="app-layout">
       @if (sidebarOpen()) {
@@ -68,16 +69,15 @@ interface NavItem {
             <strong>{{ auth.user()?.fullName }}</strong>
             <small>{{ auth.primaryRole() }} • {{ auth.user()?.businessName }}</small>
           </div>
-          <button type="button" class="btn btn-outline btn-sm logout-btn" (click)="auth.logout(true)">
-            <lucide-icon [img]="LogOut" [size]="15" />
-            <span>Sign Out</span>
+          <button type="button" class="btn btn-outline btn-icon logout-btn" appTooltip="Sign Out" (click)="auth.logout(true)">
+            <lucide-icon [img]="LogOut" [size]="16" />
           </button>
         </div>
       </aside>
 
       <div class="main-column">
         <header class="topbar no-print">
-          <button type="button" class="menu-btn" (click)="sidebarOpen.set(true)" aria-label="Open menu">
+          <button type="button" class="menu-btn" appTooltip="Open Navigation Menu" tooltipPosition="bottom" (click)="sidebarOpen.set(true)">
             <lucide-icon [img]="Menu" [size]="20" />
           </button>
           <div class="topbar-biz">
@@ -85,9 +85,8 @@ interface NavItem {
             <span class="badge badge-purple">{{ auth.primaryRole() }}</span>
           </div>
           <div class="topbar-actions">
-            <a routerLink="/app/pos" class="btn btn-primary btn-sm">
-              <lucide-icon [img]="ShoppingCart" [size]="15" />
-              <span>New Bill</span>
+            <a routerLink="/app/pos" class="btn btn-primary btn-icon" appTooltip="New POS Bill (F2)" tooltipPosition="bottom">
+              <lucide-icon [img]="ShoppingCart" [size]="17" />
             </a>
           </div>
         </header>
@@ -217,11 +216,16 @@ interface NavItem {
     }
 
     .sidebar-foot {
-      padding: 1rem 1rem 1.25rem;
+      padding: 0.9rem 1rem;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
 
       .user-chip {
-        margin-bottom: 0.75rem;
+        min-width: 0;
+        flex: 1;
 
         strong, small {
           display: block;
@@ -234,7 +238,6 @@ interface NavItem {
       }
 
       .logout-btn {
-        width: 100%;
         background: rgba(255, 255, 255, 0.06);
         border-color: rgba(255, 255, 255, 0.14);
         color: #ffffff;

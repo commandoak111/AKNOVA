@@ -1,24 +1,24 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, Plus, Pencil } from 'lucide-angular';
+import { LucideAngularModule, FolderPlus, Pencil, RefreshCw } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Category } from '../../../../core/models/api.models';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
+import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-categories',
   standalone: true,
-  imports: [ReactiveFormsModule, LucideAngularModule, ModalComponent],
+  imports: [ReactiveFormsModule, LucideAngularModule, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
       <div>
         <h1>Product Categories</h1>
         <p>Group products cleanly for fast counter lookup and reporting.</p>
       </div>
-      <button type="button" class="btn btn-primary" (click)="openCreate()">
-        <lucide-icon [img]="Plus" [size]="16" />
-        <span>Add Category</span>
+      <button type="button" class="btn btn-primary btn-icon" appTooltip="Add Product Category" (click)="openCreate()">
+        <lucide-icon [img]="FolderPlus" [size]="18" />
       </button>
     </div>
 
@@ -42,7 +42,9 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
             <tr>
               <td colspan="5" class="empty-row">
                 Could not load categories.
-                <button type="button" class="btn btn-outline btn-sm" style="margin-left: 0.5rem" (click)="load()">Retry</button>
+                <button type="button" class="btn btn-outline btn-icon-sm" style="margin-left: 0.5rem" appTooltip="Retry Loading Categories" (click)="load()">
+                  <lucide-icon [img]="RefreshCw" [size]="14" />
+                </button>
               </td>
             </tr>
           } @else {
@@ -57,9 +59,8 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
                   </span>
                 </td>
                 <td>
-                  <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(cat)">
-                    <lucide-icon [img]="Pencil" [size]="14" />
-                    <span>Edit</span>
+                  <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Category" (click)="openEdit(cat)">
+                    <lucide-icon [img]="Pencil" [size]="15" />
                   </button>
                 </td>
               </tr>
@@ -108,8 +109,9 @@ export class CategoriesComponent implements OnInit {
   readonly editingId = signal<string | null>(null);
   readonly saving = signal(false);
 
-  readonly Plus = Plus;
+  readonly FolderPlus = FolderPlus;
   readonly Pencil = Pencil;
+  readonly RefreshCw = RefreshCw;
 
   readonly form = this.fb.nonNullable.group({
     name: ['', [Validators.required]],

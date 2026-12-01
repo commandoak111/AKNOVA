@@ -2,7 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, Plus, Pencil, Search, ShoppingCart, X, Receipt, Eye, Download, Printer, Share2 } from 'lucide-angular';
+import { LucideAngularModule, UserPlus, Pencil, Search, ShoppingCart, X, Receipt, Eye, FileDown, Printer, MessageCircle, ArrowLeft, FileText, ScrollText, RefreshCw } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -11,20 +11,20 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { InvoiceSheetComponent } from '../../../../shared/components/invoice-sheet/invoice-sheet.component';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
+import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-customers',
   standalone: true,
-  imports: [DatePipe, RouterLink, FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent],
+  imports: [DatePipe, RouterLink, FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective],
   template: `
     <div class="page-head">
       <div>
         <h1>Customers</h1>
         <p>Track repeat shoppers, contact details, optional GSTINs, and purchase totals.</p>
       </div>
-      <button type="button" class="btn btn-primary" (click)="openCreate()">
-        <lucide-icon [img]="Plus" [size]="16" />
-        <span>Add Customer</span>
+      <button type="button" class="btn btn-primary btn-icon" appTooltip="Add New Customer" (click)="openCreate()">
+        <lucide-icon [img]="UserPlus" [size]="18" />
       </button>
     </div>
 
@@ -69,7 +69,9 @@ import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
             <tr>
               <td colspan="7" class="empty-row">
                 Could not load customers.
-                <button type="button" class="btn btn-outline btn-sm" style="margin-left: 0.5rem" (click)="load()">Retry</button>
+                <button type="button" class="btn btn-outline btn-icon-sm" style="margin-left: 0.5rem" appTooltip="Retry Loading Customers" (click)="load()">
+                  <lucide-icon [img]="RefreshCw" [size]="14" />
+                </button>
               </td>
             </tr>
           } @else {
@@ -83,18 +85,15 @@ import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
                 <td><strong>{{ c.totalSpent | inr:true }}</strong></td>
                 <td>
                   <div class="row-actions">
-                    <a [routerLink]="['/app/pos']" [queryParams]="{ customerId: c.id }" class="btn btn-primary btn-sm">
-                      <lucide-icon [img]="ShoppingCart" [size]="14" />
-                      <span>Bill</span>
+                    <a [routerLink]="['/app/pos']" [queryParams]="{ customerId: c.id }" class="btn btn-primary btn-icon-sm" appTooltip="Start New POS Bill for Customer">
+                      <lucide-icon [img]="ShoppingCart" [size]="15" />
                     </a>
-                    <button type="button" class="btn btn-outline btn-sm" (click)="openHistory(c)">
-                      <lucide-icon [img]="Receipt" [size]="14" />
-                      <span>History</span>
+                    <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="View Purchase History" (click)="openHistory(c)">
+                      <lucide-icon [img]="Receipt" [size]="15" />
                     </button>
                     @if (canEdit) {
-                      <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(c)">
-                        <lucide-icon [img]="Pencil" [size]="14" />
-                        <span>Edit</span>
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Customer" (click)="openEdit(c)">
+                        <lucide-icon [img]="Pencil" [size]="15" />
                       </button>
                     }
                   </div>
@@ -131,22 +130,25 @@ import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
         <div class="skeleton skeleton-line" style="width: 75%"></div>
       } @else if (selectedInvoice()) {
         <div class="modal-actions no-print">
-          <button type="button" class="btn btn-outline btn-sm" (click)="selectedInvoice.set(null)">&larr; Back to History</button>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Back to Purchase History" (click)="selectedInvoice.set(null)">
+            <lucide-icon [img]="ArrowLeft" [size]="16" />
+          </button>
           <div class="format-toggle">
-            <button type="button" [class.active]="!thermalPreview()" (click)="thermalPreview.set(false)">A4 Invoice</button>
-            <button type="button" [class.active]="thermalPreview()" (click)="thermalPreview.set(true)">80mm Thermal</button>
+            <button type="button" [class.active]="!thermalPreview()" appTooltip="A4 Full Invoice Format" (click)="thermalPreview.set(false)">
+              <lucide-icon [img]="FileText" [size]="15" />
+            </button>
+            <button type="button" [class.active]="thermalPreview()" appTooltip="80mm Thermal Receipt Format" (click)="thermalPreview.set(true)">
+              <lucide-icon [img]="ScrollText" [size]="15" />
+            </button>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" (click)="printSheet()">
-            <lucide-icon [img]="Printer" [size]="15" />
-            <span>Print</span>
+          <button type="button" class="btn btn-primary btn-icon" appTooltip="Print Invoice" (click)="printSheet()">
+            <lucide-icon [img]="Printer" [size]="16" />
           </button>
-          <button type="button" class="btn btn-outline btn-sm" (click)="downloadPdf(selectedInvoice()!.id, selectedInvoice()!.invoiceNumber)">
-            <lucide-icon [img]="Download" [size]="15" />
-            <span>PDF</span>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Download PDF" (click)="downloadPdf(selectedInvoice()!.id, selectedInvoice()!.invoiceNumber)">
+            <lucide-icon [img]="FileDown" [size]="16" />
           </button>
-          <button type="button" class="btn btn-outline btn-sm" (click)="shareOnWhatsApp(selectedInvoice()!)">
-            <lucide-icon [img]="Share2" [size]="15" />
-            <span>WhatsApp</span>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Share Bill on WhatsApp" (click)="shareOnWhatsApp(selectedInvoice()!)">
+            <lucide-icon [img]="MessageCircle" [size]="16" />
           </button>
         </div>
         <app-invoice-sheet [invoice]="selectedInvoice()" [thermalMode]="thermalPreview()" />
@@ -177,13 +179,11 @@ import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
                   <td><strong>{{ inv.grandTotal | inr:true }}</strong></td>
                   <td>
                     <div class="row-actions">
-                      <button type="button" class="btn btn-outline btn-sm" (click)="viewInvoice(inv.id)">
-                        <lucide-icon [img]="Eye" [size]="14" />
-                        <span>View</span>
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="View & Print Invoice" (click)="viewInvoice(inv.id)">
+                        <lucide-icon [img]="Eye" [size]="15" />
                       </button>
-                      <button type="button" class="btn btn-outline btn-sm" (click)="downloadPdf(inv.id, inv.invoiceNumber)">
-                        <lucide-icon [img]="Download" [size]="14" />
-                        <span>PDF</span>
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Download PDF" (click)="downloadPdf(inv.id, inv.invoiceNumber)">
+                        <lucide-icon [img]="FileDown" [size]="15" />
                       </button>
                     </div>
                   </td>
@@ -247,16 +247,20 @@ export class CustomersComponent implements OnInit {
     );
   });
 
-  readonly Plus = Plus;
+  readonly UserPlus = UserPlus;
   readonly Pencil = Pencil;
   readonly Search = Search;
   readonly ShoppingCart = ShoppingCart;
   readonly X = X;
   readonly Receipt = Receipt;
   readonly Eye = Eye;
-  readonly Download = Download;
+  readonly FileDown = FileDown;
   readonly Printer = Printer;
-  readonly Share2 = Share2;
+  readonly MessageCircle = MessageCircle;
+  readonly ArrowLeft = ArrowLeft;
+  readonly FileText = FileText;
+  readonly ScrollText = ScrollText;
+  readonly RefreshCw = RefreshCw;
 
   get canEdit(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);

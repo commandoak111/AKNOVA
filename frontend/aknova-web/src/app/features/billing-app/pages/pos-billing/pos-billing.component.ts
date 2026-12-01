@@ -8,17 +8,24 @@ import {
   Minus,
   Trash2,
   Printer,
-  Download,
+  FileDown,
   CheckCircle2,
   UserPlus,
   PauseCircle,
   PlayCircle,
   X,
   Banknote,
-  Smartphone,
+  QrCode,
   CreditCard,
   RotateCcw,
-  Share2
+  MessageCircle,
+  Clock,
+  Split,
+  RefreshCw,
+  FileText,
+  ScrollText,
+  CirclePlus,
+  Loader2
 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
@@ -34,6 +41,7 @@ import {
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { InvoiceSheetComponent } from '../../../../shared/components/invoice-sheet/invoice-sheet.component';
+import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
 interface CartLine {
   product: Product;
@@ -60,7 +68,7 @@ interface HeldBill {
 @Component({
   selector: 'app-pos-billing',
   standalone: true,
-  imports: [FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent],
+  imports: [FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective],
   template: `
     <div class="page-head no-print">
       <div>
@@ -69,9 +77,14 @@ interface HeldBill {
       </div>
       <div class="head-badges">
         @if (heldBills().length > 0) {
-          <button type="button" class="btn btn-outline btn-sm" (click)="heldModalOpen.set(true)">
-            <lucide-icon [img]="PlayCircle" [size]="15" />
-            <span>Held Bills ({{ heldBills().length }})</span>
+          <button
+            type="button"
+            class="btn btn-outline btn-icon badge-host"
+            appTooltip="View Held / Parked Bills"
+            tooltipPosition="bottom"
+            (click)="heldModalOpen.set(true)">
+            <lucide-icon [img]="Clock" [size]="17" />
+            <span class="mini-count">{{ heldBills().length }}</span>
           </button>
         }
         @if (settings()) {
@@ -97,7 +110,7 @@ interface HeldBill {
               (ngModelChange)="searchTerm.set($event)"
               (keydown.enter)="handleSearchEnter()" />
             @if (searchTerm()) {
-              <button type="button" class="clear-search-btn" (click)="searchTerm.set('')" aria-label="Clear search">
+              <button type="button" class="clear-search-btn" appTooltip="Clear Search" (click)="searchTerm.set('')">
                 <lucide-icon [img]="X" [size]="15" />
               </button>
             }
@@ -141,7 +154,9 @@ interface HeldBill {
           } @else if (catalogError()) {
             <div class="empty-catalog">
               <p>Could not load product catalog.</p>
-              <button type="button" class="btn btn-primary btn-sm" (click)="loadData()">Retry</button>
+              <button type="button" class="btn btn-primary btn-icon" appTooltip="Retry Loading Catalog" (click)="loadData()">
+                <lucide-icon [img]="RefreshCw" [size]="16" />
+              </button>
             </div>
           } @else {
             @for (p of filteredProducts(); track p.id) {
@@ -180,7 +195,9 @@ interface HeldBill {
               <div class="empty-catalog">
                 <p>No matching products found.</p>
                 @if (searchTerm() || selectedCategory() || inStockOnly()) {
-                  <button type="button" class="btn btn-outline btn-sm" (click)="resetCatalogFilters()">Reset Filters</button>
+                  <button type="button" class="btn btn-outline btn-icon" appTooltip="Reset Catalog Filters" (click)="resetCatalogFilters()">
+                    <lucide-icon [img]="RotateCcw" [size]="15" />
+                  </button>
                 }
               </div>
             }
@@ -196,9 +213,8 @@ interface HeldBill {
             <span>{{ cart().length }} item(s) • {{ totalUnits() }} unit(s)</span>
           </div>
           @if (cart().length > 0) {
-            <button type="button" class="clear-cart-btn" (click)="clearCart()">
-              <lucide-icon [img]="RotateCcw" [size]="13" />
-              <span>Clear</span>
+            <button type="button" class="clear-cart-btn btn-icon-sm" appTooltip="Clear Current Cart" (click)="clearCart()">
+              <lucide-icon [img]="RotateCcw" [size]="14" />
             </button>
           }
         </div>
@@ -213,9 +229,8 @@ interface HeldBill {
               }
             </select>
           </div>
-          <button type="button" class="btn btn-outline btn-sm add-cust-btn" (click)="openQuickCustomer()">
-            <lucide-icon [img]="UserPlus" [size]="15" />
-            <span>New</span>
+          <button type="button" class="btn btn-outline btn-icon add-cust-btn" appTooltip="Add New Customer" (click)="openQuickCustomer()">
+            <lucide-icon [img]="UserPlus" [size]="17" />
           </button>
         </div>
 
@@ -228,7 +243,7 @@ interface HeldBill {
                 <small>{{ line.product.sellingPrice | inr:true }} / {{ line.product.unit }} • Line: <b class="line-total">{{ lineNet | inr:true }}</b></small>
               </div>
               <div class="qty-controls">
-                <button type="button" (click)="changeQty(line.product.id, -1)" aria-label="Decrease">
+                <button type="button" appTooltip="Decrease Quantity" (click)="changeQty(line.product.id, -1)">
                   <lucide-icon [img]="Minus" [size]="14" />
                 </button>
                 <input
@@ -237,7 +252,7 @@ interface HeldBill {
                   [max]="line.product.currentStock"
                   [ngModel]="line.quantity"
                   (ngModelChange)="setQty(line.product.id, $event)" />
-                <button type="button" (click)="changeQty(line.product.id, 1)" aria-label="Increase">
+                <button type="button" appTooltip="Increase Quantity" (click)="changeQty(line.product.id, 1)">
                   <lucide-icon [img]="Plus" [size]="14" />
                 </button>
               </div>
@@ -249,7 +264,7 @@ interface HeldBill {
                   [ngModel]="line.discountAmount"
                   (ngModelChange)="setItemDiscount(line.product.id, $event)" />
               </div>
-              <button type="button" class="remove-btn" (click)="removeLine(line.product.id)" aria-label="Remove">
+              <button type="button" class="remove-btn" appTooltip="Remove Item from Cart" (click)="removeLine(line.product.id)">
                 <lucide-icon [img]="Trash2" [size]="15" />
               </button>
             </div>
@@ -283,8 +298,13 @@ interface HeldBill {
         <div class="payments-section">
           <div class="payments-head">
             <label>Payment Mode</label>
-            <button type="button" class="link-add" (click)="addSplitPayment()" [disabled]="cart().length === 0">
-              + Split Payment
+            <button
+              type="button"
+              class="btn btn-outline btn-icon-sm"
+              appTooltip="Add Split Payment"
+              [disabled]="cart().length === 0"
+              (click)="addSplitPayment()">
+              <lucide-icon [img]="Split" [size]="14" />
             </button>
           </div>
 
@@ -294,25 +314,25 @@ interface HeldBill {
                 type="button"
                 class="pay-tab"
                 [class.active]="payments()[0].method === 'Cash'"
+                appTooltip="Pay by Cash"
                 (click)="updatePayment(0, 'method', 'Cash')">
-                <lucide-icon [img]="Banknote" [size]="14" />
-                <span>Cash</span>
+                <lucide-icon [img]="Banknote" [size]="18" />
               </button>
               <button
                 type="button"
                 class="pay-tab"
                 [class.active]="payments()[0].method === 'UPI'"
+                appTooltip="Pay by UPI / QR"
                 (click)="updatePayment(0, 'method', 'UPI')">
-                <lucide-icon [img]="Smartphone" [size]="14" />
-                <span>UPI</span>
+                <lucide-icon [img]="QrCode" [size]="18" />
               </button>
               <button
                 type="button"
                 class="pay-tab"
                 [class.active]="payments()[0].method === 'Card'"
+                appTooltip="Pay by Card"
                 (click)="updatePayment(0, 'method', 'Card')">
-                <lucide-icon [img]="CreditCard" [size]="14" />
-                <span>Card</span>
+                <lucide-icon [img]="CreditCard" [size]="18" />
               </button>
             </div>
           }
@@ -340,7 +360,7 @@ interface HeldBill {
                 [ngModel]="pay.referenceNumber"
                 (ngModelChange)="updatePayment(i, 'referenceNumber', $event)" />
               @if (payments().length > 1) {
-                <button type="button" class="remove-btn" (click)="removePayment(i)" aria-label="Remove payment">
+                <button type="button" class="remove-btn" appTooltip="Remove Payment Row" (click)="removePayment(i)">
                   <lucide-icon [img]="Trash2" [size]="14" />
                 </button>
               }
@@ -379,7 +399,9 @@ interface HeldBill {
           @if (cart().length > 0 && Math.abs(paymentBalance()) > 0.01) {
             <div class="pay-balance-warn">
               Remaining to allocate: <strong>{{ paymentBalance() | inr:true }}</strong>
-              <button type="button" class="btn-link" (click)="autoBalancePayments()">Auto-fill</button>
+              <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Auto-Fill Remaining Balance" (click)="autoBalancePayments()">
+                <lucide-icon [img]="RefreshCw" [size]="13" />
+              </button>
             </div>
           }
         </div>
@@ -397,19 +419,23 @@ interface HeldBill {
         <div class="checkout-actions">
           <button
             type="button"
-            class="btn btn-outline"
+            class="btn btn-outline btn-icon-lg"
+            appTooltip="Hold / Park Current Bill"
             [disabled]="cart().length === 0"
             (click)="holdCurrentBill()">
-            <lucide-icon [img]="PauseCircle" [size]="16" />
-            <span>Hold</span>
+            <lucide-icon [img]="PauseCircle" [size]="20" />
           </button>
           <button
             type="button"
-            class="btn btn-accent btn-lg complete-btn"
+            class="btn btn-accent btn-icon-lg complete-btn"
+            appTooltip="Complete Sale & Generate Bill (Ctrl+Enter)"
             [disabled]="cart().length === 0 || submitting()"
             (click)="submitInvoice()">
-            <lucide-icon [img]="CheckCircle2" [size]="18" />
-            <span>{{ submitting() ? 'Generating...' : 'Complete Sale' }}</span>
+            @if (submitting()) {
+              <lucide-icon [img]="Loader2" [size]="20" class="spin-icon" />
+            } @else {
+              <lucide-icon [img]="CheckCircle2" [size]="22" />
+            }
           </button>
         </div>
       </div>
@@ -421,7 +447,13 @@ interface HeldBill {
         <div class="form-group"><label>Name *</label><input type="text" class="form-control" formControlName="name" /></div>
         <div class="form-group"><label>Phone *</label><input type="tel" class="form-control" formControlName="phone" /></div>
         <div class="form-group"><label>GSTIN (Optional)</label><input type="text" class="form-control" formControlName="gstin" /></div>
-        <button type="submit" class="btn btn-primary" [disabled]="savingCust()">{{ savingCust() ? 'Saving...' : 'Add & Select Customer' }}</button>
+        <button type="submit" class="btn btn-primary btn-icon-lg" appTooltip="Save & Select Customer" [disabled]="savingCust()">
+          @if (savingCust()) {
+            <lucide-icon [img]="Loader2" [size]="18" class="spin-icon" />
+          } @else {
+            <lucide-icon [img]="UserPlus" [size]="18" />
+          }
+        </button>
       </form>
     </app-modal>
 
@@ -434,8 +466,12 @@ interface HeldBill {
             <small>{{ hb.lines.length }} item(s) • Saved {{ hb.savedAt }}</small>
           </div>
           <div class="held-actions">
-            <button type="button" class="btn btn-primary btn-sm" (click)="resumeHeldBill(hb)">Resume</button>
-            <button type="button" class="btn btn-outline btn-sm" (click)="discardHeldBill(hb.id)">Discard</button>
+            <button type="button" class="btn btn-primary btn-icon-sm" appTooltip="Resume This Bill" (click)="resumeHeldBill(hb)">
+              <lucide-icon [img]="PlayCircle" [size]="15" />
+            </button>
+            <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Discard Held Bill" (click)="discardHeldBill(hb.id)">
+              <lucide-icon [img]="Trash2" [size]="15" />
+            </button>
           </div>
         </div>
       } @empty {
@@ -447,29 +483,30 @@ interface HeldBill {
     <app-modal
       [open]="invoiceModalOpen()"
       title="Invoice Generated"
-      subtitle="Switch between A4 and 80mm thermal receipt or download PDF."
+      subtitle="Switch between A4 and 80mm thermal receipt, print, download PDF, or share on WhatsApp."
       maxWidth="840px"
       (closed)="invoiceModalOpen.set(false)">
       @if (createdInvoice()) {
         <div class="modal-actions no-print">
           <div class="format-toggle">
-            <button type="button" [class.active]="!thermalPreview()" (click)="thermalPreview.set(false)">A4 Invoice</button>
-            <button type="button" [class.active]="thermalPreview()" (click)="thermalPreview.set(true)">80mm Thermal</button>
+            <button type="button" [class.active]="!thermalPreview()" appTooltip="A4 Full Invoice Format" (click)="thermalPreview.set(false)">
+              <lucide-icon [img]="FileText" [size]="15" />
+            </button>
+            <button type="button" [class.active]="thermalPreview()" appTooltip="80mm Thermal Receipt Format" (click)="thermalPreview.set(true)">
+              <lucide-icon [img]="ScrollText" [size]="15" />
+            </button>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" (click)="printInvoice()">
-            <lucide-icon [img]="Printer" [size]="15" />
-            <span>Print</span>
+          <button type="button" class="btn btn-primary btn-icon" appTooltip="Print Invoice" (click)="printInvoice()">
+            <lucide-icon [img]="Printer" [size]="16" />
           </button>
-          <button type="button" class="btn btn-outline btn-sm" (click)="downloadPdf()">
-            <lucide-icon [img]="Download" [size]="15" />
-            <span>Download PDF</span>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Download PDF" (click)="downloadPdf()">
+            <lucide-icon [img]="FileDown" [size]="16" />
           </button>
-          <button type="button" class="btn btn-outline btn-sm" (click)="shareOnWhatsApp()">
-            <lucide-icon [img]="Share2" [size]="15" />
-            <span>WhatsApp</span>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Share Bill on WhatsApp" (click)="shareOnWhatsApp()">
+            <lucide-icon [img]="MessageCircle" [size]="16" />
           </button>
-          <button type="button" class="btn btn-accent btn-sm" (click)="invoiceModalOpen.set(false)">
-            <span>Start New Sale</span>
+          <button type="button" class="btn btn-accent btn-icon" appTooltip="Start New Sale" (click)="invoiceModalOpen.set(false)">
+            <lucide-icon [img]="CirclePlus" [size]="17" />
           </button>
         </div>
         <app-invoice-sheet [invoice]="createdInvoice()" [thermalMode]="thermalPreview()" />
@@ -491,6 +528,14 @@ interface HeldBill {
     }
 
     .head-badges { display: flex; align-items: center; gap: 0.65rem; }
+    .badge-host { position: relative; }
+    .mini-count {
+      position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px;
+      padding: 0 4px; border-radius: 999px; background: #6d28d9; color: #fff;
+      font-size: 0.68rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .spin-icon { animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
 
     .pos-layout {
       display: grid;
@@ -977,17 +1022,24 @@ export class PosBillingComponent implements OnInit {
   readonly Minus = Minus;
   readonly Trash2 = Trash2;
   readonly Printer = Printer;
-  readonly Download = Download;
+  readonly FileDown = FileDown;
   readonly CheckCircle2 = CheckCircle2;
   readonly UserPlus = UserPlus;
   readonly PauseCircle = PauseCircle;
   readonly PlayCircle = PlayCircle;
   readonly X = X;
   readonly Banknote = Banknote;
-  readonly Smartphone = Smartphone;
+  readonly QrCode = QrCode;
   readonly CreditCard = CreditCard;
   readonly RotateCcw = RotateCcw;
-  readonly Share2 = Share2;
+  readonly MessageCircle = MessageCircle;
+  readonly Clock = Clock;
+  readonly Split = Split;
+  readonly RefreshCw = RefreshCw;
+  readonly FileText = FileText;
+  readonly ScrollText = ScrollText;
+  readonly CirclePlus = CirclePlus;
+  readonly Loader2 = Loader2;
 
   readonly custForm = this.fb.nonNullable.group({
     name: ['', [Validators.required]],

@@ -1,25 +1,25 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, ArrowUpDown, AlertTriangle, PlusCircle, Search, X } from 'lucide-angular';
+import { LucideAngularModule, ArrowUpDown, AlertTriangle, PackagePlus, Search, X, RefreshCw } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Product, StockTransaction } from '../../../../core/models/api.models';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
+import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-inventory',
   standalone: true,
-  imports: [DatePipe, FormsModule, ReactiveFormsModule, LucideAngularModule, ModalComponent],
+  imports: [DatePipe, FormsModule, ReactiveFormsModule, LucideAngularModule, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
       <div>
         <h1>Inventory Management</h1>
         <p>Monitor low-stock alerts, record purchase inward, and review the full stock ledger.</p>
       </div>
-      <button type="button" class="btn btn-primary" (click)="openAdjust()">
-        <lucide-icon [img]="ArrowUpDown" [size]="16" />
-        <span>Adjust Stock</span>
+      <button type="button" class="btn btn-primary btn-icon" appTooltip="Manual Stock Adjustment" (click)="openAdjust()">
+        <lucide-icon [img]="ArrowUpDown" [size]="17" />
       </button>
     </div>
 
@@ -35,9 +35,8 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
                 <strong>{{ p.name }}</strong>
                 <small>Current: {{ p.currentStock }} / Reorder: {{ p.reorderLevel }} {{ p.unit }}</small>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" (click)="openRestock(p)">
-                <lucide-icon [img]="PlusCircle" [size]="14" />
-                <span>Restock</span>
+              <button type="button" class="btn btn-primary btn-icon-sm" appTooltip="Restock This Product" (click)="openRestock(p)">
+                <lucide-icon [img]="PackagePlus" [size]="15" />
               </button>
             </div>
           }
@@ -85,7 +84,9 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
             <tr>
               <td colspan="7" class="empty-row">
                 Could not load stock ledger.
-                <button type="button" class="btn btn-outline btn-sm" style="margin-left: 0.5rem" (click)="load()">Retry</button>
+                <button type="button" class="btn btn-outline btn-icon-sm" style="margin-left: 0.5rem" appTooltip="Retry Loading Stock Ledger" (click)="load()">
+                  <lucide-icon [img]="RefreshCw" [size]="14" />
+                </button>
               </td>
             </tr>
           } @else {
@@ -183,9 +184,10 @@ export class InventoryComponent implements OnInit {
 
   readonly ArrowUpDown = ArrowUpDown;
   readonly AlertTriangle = AlertTriangle;
-  readonly PlusCircle = PlusCircle;
+  readonly PackagePlus = PackagePlus;
   readonly Search = Search;
   readonly X = X;
+  readonly RefreshCw = RefreshCw;
 
   readonly form = this.fb.nonNullable.group({
     productId: ['', [Validators.required]],

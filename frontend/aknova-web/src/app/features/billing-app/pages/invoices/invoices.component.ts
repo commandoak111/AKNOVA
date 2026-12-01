@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, Search, Eye, Printer, Download, XCircle, X, Share2 } from 'lucide-angular';
+import { LucideAngularModule, Search, Eye, Printer, FileDown, Ban, X, MessageCircle, CalendarCheck, FileText, ScrollText, RefreshCw } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -10,11 +10,12 @@ import { InvoiceDetail, InvoiceSummary } from '../../../../core/models/api.model
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { InvoiceSheetComponent } from '../../../../shared/components/invoice-sheet/invoice-sheet.component';
+import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-invoices',
   standalone: true,
-  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent],
+  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective],
   template: `
     <div class="page-head no-print">
       <div>
@@ -41,7 +42,9 @@ import { InvoiceSheetComponent } from '../../../../shared/components/invoice-she
       </div>
       <input type="date" class="form-control date-input" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)" />
       <input type="date" class="form-control date-input" [ngModel]="toDate()" (ngModelChange)="toDate.set($event)" />
-      <button type="button" class="btn btn-primary btn-sm" (click)="load()">Apply Date</button>
+      <button type="button" class="btn btn-primary btn-icon" appTooltip="Apply Date Filter" (click)="load()">
+        <lucide-icon [img]="CalendarCheck" [size]="16" />
+      </button>
       <div class="preset-row">
         <button type="button" class="chip-btn" [class.active]="datePreset() === 'all'" (click)="applyDatePreset('all')">All</button>
         <button type="button" class="chip-btn" [class.active]="datePreset() === 'today'" (click)="applyDatePreset('today')">Today</button>
@@ -85,7 +88,9 @@ import { InvoiceSheetComponent } from '../../../../shared/components/invoice-she
             <tr>
               <td colspan="7" class="empty-row">
                 Could not load invoices.
-                <button type="button" class="btn btn-outline btn-sm" style="margin-left: 0.5rem" (click)="load()">Retry</button>
+                <button type="button" class="btn btn-outline btn-icon-sm" style="margin-left: 0.5rem" appTooltip="Retry Loading Invoices" (click)="load()">
+                  <lucide-icon [img]="RefreshCw" [size]="14" />
+                </button>
               </td>
             </tr>
           } @else {
@@ -103,18 +108,15 @@ import { InvoiceSheetComponent } from '../../../../shared/components/invoice-she
                 <td><strong>{{ inv.grandTotal | inr:true }}</strong></td>
                 <td>
                   <div class="row-actions">
-                    <button type="button" class="btn btn-outline btn-sm" (click)="openDetail(inv.id)">
-                      <lucide-icon [img]="Eye" [size]="14" />
-                      <span>View</span>
+                    <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="View & Print Invoice" (click)="openDetail(inv.id)">
+                      <lucide-icon [img]="Eye" [size]="15" />
                     </button>
-                    <button type="button" class="btn btn-outline btn-sm" (click)="downloadPdf(inv.id, inv.invoiceNumber)">
-                      <lucide-icon [img]="Download" [size]="14" />
-                      <span>PDF</span>
+                    <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Download PDF" (click)="downloadPdf(inv.id, inv.invoiceNumber)">
+                      <lucide-icon [img]="FileDown" [size]="15" />
                     </button>
                     @if (inv.status === 'Paid' && canCancel) {
-                      <button type="button" class="btn btn-danger btn-sm" (click)="openCancel(inv)">
-                        <lucide-icon [img]="XCircle" [size]="14" />
-                        <span>Cancel</span>
+                      <button type="button" class="btn btn-danger btn-icon-sm" appTooltip="Cancel Invoice & Restore Stock" (click)="openCancel(inv)">
+                        <lucide-icon [img]="Ban" [size]="15" />
                       </button>
                     }
                   </div>
@@ -136,20 +138,21 @@ import { InvoiceSheetComponent } from '../../../../shared/components/invoice-she
       @if (selectedInvoice()) {
         <div class="modal-actions no-print">
           <div class="format-toggle">
-            <button type="button" [class.active]="!thermalPreview()" (click)="thermalPreview.set(false)">A4 Invoice</button>
-            <button type="button" [class.active]="thermalPreview()" (click)="thermalPreview.set(true)">80mm Thermal</button>
+            <button type="button" [class.active]="!thermalPreview()" appTooltip="A4 Full Invoice Format" (click)="thermalPreview.set(false)">
+              <lucide-icon [img]="FileText" [size]="15" />
+            </button>
+            <button type="button" [class.active]="thermalPreview()" appTooltip="80mm Thermal Receipt Format" (click)="thermalPreview.set(true)">
+              <lucide-icon [img]="ScrollText" [size]="15" />
+            </button>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" (click)="printSheet()">
-            <lucide-icon [img]="Printer" [size]="15" />
-            <span>Print</span>
+          <button type="button" class="btn btn-primary btn-icon" appTooltip="Print Invoice" (click)="printSheet()">
+            <lucide-icon [img]="Printer" [size]="16" />
           </button>
-          <button type="button" class="btn btn-outline btn-sm" (click)="downloadPdf(selectedInvoice()!.id, selectedInvoice()!.invoiceNumber)">
-            <lucide-icon [img]="Download" [size]="15" />
-            <span>Download PDF</span>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Download PDF" (click)="downloadPdf(selectedInvoice()!.id, selectedInvoice()!.invoiceNumber)">
+            <lucide-icon [img]="FileDown" [size]="16" />
           </button>
-          <button type="button" class="btn btn-outline btn-sm" (click)="shareOnWhatsApp()">
-            <lucide-icon [img]="Share2" [size]="15" />
-            <span>WhatsApp</span>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Share Bill on WhatsApp" (click)="shareOnWhatsApp()">
+            <lucide-icon [img]="MessageCircle" [size]="16" />
           </button>
         </div>
         <app-invoice-sheet [invoice]="selectedInvoice()" [thermalMode]="thermalPreview()" />
@@ -253,10 +256,14 @@ export class InvoicesComponent implements OnInit {
   readonly Search = Search;
   readonly Eye = Eye;
   readonly Printer = Printer;
-  readonly Download = Download;
-  readonly XCircle = XCircle;
+  readonly FileDown = FileDown;
+  readonly Ban = Ban;
   readonly X = X;
-  readonly Share2 = Share2;
+  readonly MessageCircle = MessageCircle;
+  readonly CalendarCheck = CalendarCheck;
+  readonly FileText = FileText;
+  readonly ScrollText = ScrollText;
+  readonly RefreshCw = RefreshCw;
 
   get canCancel(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);

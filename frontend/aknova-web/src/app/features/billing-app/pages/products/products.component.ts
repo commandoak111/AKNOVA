@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, Plus, Pencil, Search, X, Upload, Download } from 'lucide-angular';
+import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, RotateCcw, RefreshCw } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -8,11 +8,12 @@ import { BulkProductImportItem, BulkProductImportResult, Category, Product } fro
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-import';
+import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-products',
   standalone: true,
-  imports: [FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent],
+  imports: [FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
       <div>
@@ -21,13 +22,11 @@ import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-
       </div>
       @if (canEdit) {
         <div class="head-actions">
-          <button type="button" class="btn btn-outline" (click)="openImportModal()">
-            <lucide-icon [img]="Upload" [size]="16" />
-            <span>Import CSV</span>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Import Products from CSV" (click)="openImportModal()">
+            <lucide-icon [img]="FileUp" [size]="17" />
           </button>
-          <button type="button" class="btn btn-primary" (click)="openCreate()">
-            <lucide-icon [img]="Plus" [size]="16" />
-            <span>Add Product</span>
+          <button type="button" class="btn btn-primary btn-icon" appTooltip="Add New Product" (click)="openCreate()">
+            <lucide-icon [img]="PackagePlus" [size]="17" />
           </button>
         </div>
       }
@@ -59,7 +58,9 @@ import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-
         <span>Low Stock Only</span>
       </label>
       @if (search() || categoryId() || lowStockOnly()) {
-        <button type="button" class="btn btn-outline btn-sm" (click)="resetFilters()">Reset</button>
+        <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Reset Filters" (click)="resetFilters()">
+          <lucide-icon [img]="RotateCcw" [size]="14" />
+        </button>
       }
       <span class="count-hint">{{ visibleProducts().length }} product(s)</span>
     </div>
@@ -89,7 +90,9 @@ import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-
             <tr>
               <td [attr.colspan]="canEdit ? 8 : 7" class="empty-row">
                 Could not load products.
-                <button type="button" class="btn btn-outline btn-sm" style="margin-left: 0.5rem" (click)="loadProducts()">Retry</button>
+                <button type="button" class="btn btn-outline btn-icon-sm" style="margin-left: 0.5rem" appTooltip="Retry Loading Products" (click)="loadProducts()">
+                  <lucide-icon [img]="RefreshCw" [size]="14" />
+                </button>
               </td>
             </tr>
           } @else {
@@ -115,9 +118,8 @@ import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-
                 </td>
                 @if (canEdit) {
                   <td>
-                    <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(p)">
-                      <lucide-icon [img]="Pencil" [size]="14" />
-                      <span>Edit</span>
+                    <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Product" (click)="openEdit(p)">
+                      <lucide-icon [img]="Pencil" [size]="15" />
                     </button>
                   </td>
                 }
@@ -185,9 +187,8 @@ import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-
       <div class="import-box">
         <div class="import-top">
           <input type="file" accept=".csv,text/csv" class="form-control file-in" (change)="onCsvFileSelected($event)" />
-          <button type="button" class="btn btn-outline btn-sm" (click)="downloadSampleCsv()">
-            <lucide-icon [img]="Download" [size]="14" />
-            <span>Sample CSV</span>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Download Sample CSV Template" (click)="downloadSampleCsv()">
+            <lucide-icon [img]="FileDown" [size]="16" />
           </button>
         </div>
 
@@ -309,12 +310,14 @@ export class ProductsComponent implements OnInit {
     });
   });
 
-  readonly Plus = Plus;
+  readonly PackagePlus = PackagePlus;
   readonly Pencil = Pencil;
   readonly Search = Search;
   readonly X = X;
-  readonly Upload = Upload;
-  readonly Download = Download;
+  readonly FileUp = FileUp;
+  readonly FileDown = FileDown;
+  readonly RotateCcw = RotateCcw;
+  readonly RefreshCw = RefreshCw;
 
   get canEdit(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);

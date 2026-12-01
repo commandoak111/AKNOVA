@@ -1,27 +1,27 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, Save, Plus, Pencil, Trash2, CreditCard } from 'lucide-angular';
+import { LucideAngularModule, Save, PackagePlus, Pencil, Trash2, CreditCard } from 'lucide-angular';
 import { AdminApiService } from '../../../core/services/admin-api.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { WebsitePackageConfig } from '../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../shared/components/modal/modal.component';
+import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-admin-config',
   standalone: true,
-  imports: [RouterLink, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent],
+  imports: [RouterLink, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
       <div>
         <h1>Site Configuration, Contact Details &amp; Packages</h1>
         <p>Manage public company contact info, announcement banner, and website packages dynamically.</p>
       </div>
-      <a routerLink="/admin/plans" class="btn btn-outline btn-sm">
-        <lucide-icon [img]="CreditCard" [size]="15" />
-        <span>Configure Billing SaaS Plans</span>
+      <a routerLink="/admin/plans" class="btn btn-outline btn-icon" appTooltip="Configure Billing SaaS Plans">
+        <lucide-icon [img]="CreditCard" [size]="17" />
       </a>
     </div>
 
@@ -50,9 +50,8 @@ import { ModalComponent } from '../../../shared/components/modal/modal.component
           <input type="text" class="form-control" formControlName="announcementText" />
         </div>
 
-        <button type="submit" class="btn btn-primary" [disabled]="savingBrand()">
-          <lucide-icon [img]="Save" [size]="16" />
-          <span>{{ savingBrand() ? 'Saving...' : 'Save Brand & Contact Settings' }}</span>
+        <button type="submit" class="btn btn-primary btn-icon" appTooltip="Save Brand & Contact Settings" [disabled]="savingBrand()">
+          <lucide-icon [img]="Save" [size]="17" />
         </button>
       </form>
     </div>
@@ -63,9 +62,8 @@ import { ModalComponent } from '../../../shared/components/modal/modal.component
         <h2>Website Development Packages</h2>
         <p>Displayed on Home, Website Services, Pricing, and the Interactive Quote Estimator.</p>
       </div>
-      <button type="button" class="btn btn-primary btn-sm" (click)="openCreatePkg()">
-        <lucide-icon [img]="Plus" [size]="15" />
-        <span>Add Website Package</span>
+      <button type="button" class="btn btn-primary btn-icon" appTooltip="Add Website Package" (click)="openCreatePkg()">
+        <lucide-icon [img]="PackagePlus" [size]="17" />
       </button>
     </div>
 
@@ -91,13 +89,11 @@ import { ModalComponent } from '../../../shared/components/modal/modal.component
           <p class="pkg-tag">{{ pkg.tagline }}</p>
 
           <div class="pkg-actions">
-            <button type="button" class="btn btn-outline btn-sm" (click)="openEditPkg(pkg)">
-              <lucide-icon [img]="Pencil" [size]="14" />
-              <span>Edit</span>
+            <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Website Package" (click)="openEditPkg(pkg)">
+              <lucide-icon [img]="Pencil" [size]="15" />
             </button>
-            <button type="button" class="btn btn-danger btn-sm" (click)="deletePkg(pkg)">
-              <lucide-icon [img]="Trash2" [size]="14" />
-              <span>Delete</span>
+            <button type="button" class="btn btn-danger btn-icon-sm" appTooltip="Delete Website Package" (click)="deletePkg(pkg)">
+              <lucide-icon [img]="Trash2" [size]="15" />
             </button>
           </div>
         </div>
@@ -168,7 +164,7 @@ export class AdminConfigComponent implements OnInit {
   readonly savingPkg = signal(false);
 
   readonly Save = Save;
-  readonly Plus = Plus;
+  readonly PackagePlus = PackagePlus;
   readonly Pencil = Pencil;
   readonly Trash2 = Trash2;
   readonly CreditCard = CreditCard;

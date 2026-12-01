@@ -1,0 +1,429 @@
+using System.Text;
+using System.Text.Json;
+using Aknova.Application.Common;
+using Aknova.Application.DTOs;
+using Aknova.Domain.Entities;
+using Aknova.Domain.Enums;
+using Aknova.Domain.Exceptions;
+using Microsoft.EntityFrameworkCore;
+
+namespace Aknova.Application.Services;
+
+public interface IReportService
+{
+    Task<SalesReportDto> GetDailyReportAsync(DateOnly date, CancellationToken ct = default);
+    Task<SalesReportDto> GetMonthlyReportAsync(int year, int month, CancellationToken ct = default);
+    Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default);
+    Task<IReadOnlyList<AuditLogDto>> GetAuditLogsAsync(CancellationToken ct = default);
+    Task<byte[]> ExportTenantBackupJsonAsync(CancellationToken ct = default);
+}
+
+public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext) : IReportService
+{
+    private async Task<TimeZoneInfo> GetBusinessTimeZoneAsync(CancellationToken ct)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var tzId = await db.BusinessSettings
+            .Where(s => s.BusinessId == businessId)
+            .Select(s => s.TimeZoneId)
+            .FirstOrDefaultAsync(ct);
+        return TimeZoneHelper.Resolve(tzId);
+    }
+
+    public async Task<SalesReportDto> GetDailyReportAsync(DateOnly date, CancellationToken ct = default)
+    {
+        var tz = await GetBusinessTimeZoneAsync(ct);
+        var (start, end) = TimeZoneHelper.GetLocalDayRangeUtc(date, tz);
+        return await BuildReportAsync(date.ToString("dd MMM yyyy"), start, end, tz, ct);
+    }
+
+    public async Task<SalesReportDto> GetMonthlyReportAsync(int year, int month, CancellationToken ct = default)
+    {
+        if (month < 1 || month > 12 || year < 2000 || year > 2100)
+            throw new DomainException("Invalid year or month specified.");
+
+        var tz = await GetBusinessTimeZoneAsync(ct);
+        var (start, end) = TimeZoneHelper.GetLocalMonthRangeUtc(year, month, tz);
+        var label = new DateTime(year, month, 1).ToString("MMMM yyyy");
+        return await BuildReportAsync(label, start, end, tz, ct);
+    }
+
+    public async Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default)
+    {
+        var tz = await GetBusinessTimeZoneAsync(ct);
+        DateTime startUtc;
+        DateTime endUtc;
+
+        if (date.HasValue)
+        {
+            (startUtc, endUtc) = TimeZoneHelper.GetLocalDayRangeUtc(date.Value, tz);
+        }
+        else
+        {
+            var localToday = TimeZoneHelper.GetLocalToday(tz);
+            (startUtc, endUtc) = TimeZoneHelper.GetLocalMonthRangeUtc(year ?? localToday.Year, month ?? localToday.Month, tz);
+        }
+
+        var invoices = await db.Invoices
+            .Include(i => i.Customer)
+            .Include(i => i.Payments)
+            .Where(i => i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc)
+            .OrderByDescending(i => i.InvoiceDate)
+            .ToListAsync(ct);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("InvoiceNumber,LocalDateTime,Status,Customer,Phone,PaymentMethods,Subtotal,Discount,Tax,GrandTotal");
+
+        foreach (var inv in invoices)
+        {
+            var localDt = TimeZoneInfo.ConvertTimeFromUtc(inv.InvoiceDate, tz);
+            var custName = CsvEscape(inv.Customer?.Name ?? "Walk-in Customer");
+            var phone = CsvEscape(inv.Customer?.Phone ?? "");
+            var methods = CsvEscape(string.Join(" / ", inv.Payments.Select(p => p.PaymentMethod.ToString()).Distinct()));
+            sb.AppendLine(
+                $"{CsvEscape(inv.InvoiceNumber)},{localDt:yyyy-MM-dd HH:mm:ss},{inv.Status},{custName},{phone},{methods},{inv.Subtotal:F2},{inv.DiscountAmount:F2},{inv.TaxAmount:F2},{inv.GrandTotal:F2}");
+        }
+
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    public async Task<IReadOnlyList<AuditLogDto>> GetAuditLogsAsync(CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+
+        var logs = await db.AuditLogs
+            .Where(a => a.BusinessId == businessId)
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(150)
+            .ToListAsync(ct);
+
+        var userIds = logs.Where(l => l.UserId.HasValue).Select(l => l.UserId!.Value).Distinct().ToList();
+        var userNames = await db.Users
+            .Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+
+        return logs.Select(l => new AuditLogDto(
+            l.Id,
+            l.Action,
+            l.EntityName,
+            l.EntityId,
+            l.OldValuesJson,
+            l.NewValuesJson,
+            l.IpAddress,
+            l.UserId.HasValue ? userNames.GetValueOrDefault(l.UserId.Value, "Staff") : "System",
+            l.CreatedAt)).ToList();
+    }
+
+    private static string CsvEscape(string value)
+    {
+        if (value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
+        {
+            return $"\"{value.Replace("\"", "\"\"")}\"";
+        }
+        return value;
+    }
+
+    public async Task<byte[]> ExportTenantBackupJsonAsync(CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+
+        var settings = await db.BusinessSettings.AsNoTracking().FirstOrDefaultAsync(s => s.BusinessId == businessId, ct);
+        var categories = await db.Categories.AsNoTracking().ToListAsync(ct);
+        var products = await db.Products.AsNoTracking().ToListAsync(ct);
+        var customers = await db.Customers.AsNoTracking().ToListAsync(ct);
+        var invoices = await db.Invoices
+            .AsNoTracking()
+            .Include(i => i.Items)
+            .Include(i => i.Payments)
+            .ToListAsync(ct);
+
+        var payload = new
+        {
+            ExportedAtUtc = DateTime.UtcNow,
+            BusinessId = businessId,
+            Settings = settings,
+            Categories = categories.Select(c => new { c.Id, c.Name, c.Description, c.IsActive }),
+            Products = products.Select(p => new { p.Id, p.CategoryId, p.Name, p.Sku, p.Unit, p.CostPrice, p.SellingPrice, p.TaxRate, p.CurrentStock, p.ReorderLevel, p.IsActive }),
+            Customers = customers.Select(c => new { c.Id, c.Name, c.Phone, c.Email, c.Address, c.Gstin }),
+            Invoices = invoices.Select(i => new
+            {
+                i.Id, i.InvoiceNumber, i.InvoiceDate, Status = i.Status.ToString(),
+                i.Subtotal, i.DiscountAmount, i.TaxAmount, i.GrandTotal,
+                Items = i.Items.Select(it => new { it.ProductId, it.ProductNameSnapshot, it.Quantity, it.UnitPrice, it.DiscountAmount, it.TaxAmount, it.LineTotal }),
+                Payments = i.Payments.Select(pm => new { Method = pm.PaymentMethod.ToString(), pm.Amount, pm.ReferenceNumber })
+            })
+        };
+
+        var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+        return Encoding.UTF8.GetBytes(json);
+    }
+
+    private async Task<SalesReportDto> BuildReportAsync(
+        string label,
+        DateTime startUtc,
+        DateTime endUtc,
+        TimeZoneInfo tz,
+        CancellationToken ct)
+    {
+        tenantContext.RequireBusinessId();
+
+        var invoices = await db.Invoices
+            .Include(i => i.Items)
+            .Include(i => i.Payments)
+            .Where(i => i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc)
+            .ToListAsync(ct);
+
+        var paid = invoices.Where(i => i.Status == InvoiceStatus.Paid).ToList();
+        var cancelledCount = invoices.Count(i => i.Status == InvoiceStatus.Cancelled);
+
+        var soldProductIds = paid.SelectMany(i => i.Items).Select(it => it.ProductId).Distinct().ToList();
+        var costLookup = await db.Products
+            .Where(p => soldProductIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.CostPrice, ct);
+
+        var cogs = Math.Round(
+            paid.SelectMany(i => i.Items)
+                .Sum(it => it.Quantity * costLookup.GetValueOrDefault(it.ProductId, 0m)),
+            2,
+            MidpointRounding.AwayFromZero);
+
+        var netRevenue = paid.Sum(i => i.GrandTotal);
+        var totalTax = paid.Sum(i => i.TaxAmount);
+        var estimatedProfit = Math.Round((netRevenue - totalTax) - cogs, 2, MidpointRounding.AwayFromZero);
+
+        var paymentBreakdown = paid
+            .SelectMany(i => i.Payments)
+            .GroupBy(p => p.PaymentMethod.ToString())
+            .Select(g => new PaymentBreakdownDto(g.Key, g.Sum(x => x.Amount), g.Count()))
+            .OrderByDescending(x => x.Amount)
+            .ToList();
+
+        var topProducts = paid
+            .SelectMany(i => i.Items)
+            .GroupBy(it => new { it.ProductId, it.ProductNameSnapshot })
+            .Select(g => new TopProductSalesDto(
+                g.Key.ProductId,
+                g.Key.ProductNameSnapshot,
+                g.Sum(x => x.Quantity),
+                g.Sum(x => x.LineTotal)))
+            .OrderByDescending(x => x.Revenue)
+            .Take(10)
+            .ToList();
+
+        var dailySeries = paid
+            .GroupBy(i => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(i.InvoiceDate, tz)))
+            .Select(g => new DailySalesBucketDto(g.Key, g.Count(), g.Sum(x => x.GrandTotal)))
+            .OrderBy(x => x.Date)
+            .ToList();
+
+        return new SalesReportDto(
+            label,
+            paid.Count,
+            cancelledCount,
+            paid.Sum(i => i.Subtotal),
+            paid.Sum(i => i.DiscountAmount),
+            totalTax,
+            netRevenue,
+            cogs,
+            estimatedProfit,
+            paymentBreakdown,
+            topProducts,
+            dailySeries);
+    }
+}
+
+public interface ISuperAdminService
+{
+    Task<PlatformStatsDto> GetStatsAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<AdminBusinessDto>> GetBusinessesAsync(CancellationToken ct = default);
+    Task<AdminBusinessDto> UpdateBusinessStatusAsync(Guid businessId, UpdateBusinessStatusRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<AdminSubscriptionDto>> GetSubscriptionsAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<SubscriptionPlanDto>> GetPlansAsync(CancellationToken ct = default);
+    Task<SubscriptionPlanDto> CreatePlanAsync(SaveSubscriptionPlanRequest request, CancellationToken ct = default);
+    Task<SubscriptionPlanDto> UpdatePlanAsync(Guid planId, SaveSubscriptionPlanRequest request, CancellationToken ct = default);
+}
+
+public sealed class SuperAdminService(
+    IAppDbContext db,
+    ITenantContext tenantContext,
+    IAuditService auditService) : ISuperAdminService
+{
+    private void EnsureSuperAdmin()
+    {
+        if (!tenantContext.IsSuperAdmin)
+            throw new ForbiddenAppException("SuperAdmin privileges are required.");
+    }
+
+    public async Task<PlatformStatsDto> GetStatsAsync(CancellationToken ct = default)
+    {
+        EnsureSuperAdmin();
+
+        var totalBusinesses = await db.Businesses.CountAsync(ct);
+        var activeBusinesses = await db.Businesses.CountAsync(b => b.IsActive, ct);
+        var activeSubs = await db.Subscriptions.IgnoreQueryFilters()
+            .CountAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
+        var totalUsers = await db.Users.CountAsync(ct);
+        var totalInvoices = await db.Invoices.IgnoreQueryFilters().CountAsync(ct);
+        var billedVolume = await db.Invoices.IgnoreQueryFilters()
+            .Where(i => i.Status == InvoiceStatus.Paid)
+            .SumAsync(i => (decimal?)i.GrandTotal, ct) ?? 0m;
+        var totalEnquiries = await db.Enquiries.CountAsync(ct);
+        var openEnquiries = await db.Enquiries.CountAsync(e => e.Status != EnquiryStatus.Resolved, ct);
+
+        return new PlatformStatsDto(
+            totalBusinesses,
+            activeBusinesses,
+            activeSubs,
+            totalUsers,
+            totalInvoices,
+            billedVolume,
+            totalEnquiries,
+            openEnquiries);
+    }
+
+    public async Task<IReadOnlyList<AdminBusinessDto>> GetBusinessesAsync(CancellationToken ct = default)
+    {
+        EnsureSuperAdmin();
+
+        var businesses = await db.Businesses
+            .Include(b => b.Users)
+            .Include(b => b.Subscriptions)
+                .ThenInclude(s => s.Plan)
+            .OrderByDescending(b => b.CreatedAt)
+            .ToListAsync(ct);
+
+        var invoiceCounts = await db.Invoices
+            .IgnoreQueryFilters()
+            .GroupBy(i => i.BusinessId)
+            .Select(g => new { BusinessId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.BusinessId, x => x.Count, ct);
+
+        return businesses.Select(b =>
+        {
+            var latestSub = b.Subscriptions.OrderByDescending(s => s.CreatedAt).FirstOrDefault();
+            return new AdminBusinessDto(
+                b.Id,
+                b.Name,
+                b.OwnerName,
+                b.Email,
+                b.Phone,
+                b.City,
+                b.State,
+                b.IsActive,
+                latestSub?.Plan.Name,
+                latestSub?.Status.ToString(),
+                b.Users.Count,
+                invoiceCounts.GetValueOrDefault(b.Id, 0),
+                b.CreatedAt);
+        }).ToList();
+    }
+
+    public async Task<AdminBusinessDto> UpdateBusinessStatusAsync(Guid businessId, UpdateBusinessStatusRequest request, CancellationToken ct = default)
+    {
+        EnsureSuperAdmin();
+
+        var business = await db.Businesses
+            .Include(b => b.Users)
+            .Include(b => b.Subscriptions)
+                .ThenInclude(s => s.Plan)
+            .FirstOrDefaultAsync(b => b.Id == businessId, ct)
+            ?? throw new NotFoundException("Business not found.");
+
+        business.IsActive = request.IsActive;
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync("BusinessStatusUpdated", nameof(Business), business.Id.ToString(),
+            null, new { business.Name, business.IsActive }, business.Id, ct);
+
+        var latestSub = business.Subscriptions.OrderByDescending(s => s.CreatedAt).FirstOrDefault();
+        var invoiceCount = await db.Invoices.IgnoreQueryFilters().CountAsync(i => i.BusinessId == business.Id, ct);
+
+        return new AdminBusinessDto(
+            business.Id,
+            business.Name,
+            business.OwnerName,
+            business.Email,
+            business.Phone,
+            business.City,
+            business.State,
+            business.IsActive,
+            latestSub?.Plan.Name,
+            latestSub?.Status.ToString(),
+            business.Users.Count,
+            invoiceCount,
+            business.CreatedAt);
+    }
+
+    public async Task<IReadOnlyList<AdminSubscriptionDto>> GetSubscriptionsAsync(CancellationToken ct = default)
+    {
+        EnsureSuperAdmin();
+
+        return await db.Subscriptions
+            .IgnoreQueryFilters()
+            .Include(s => s.Business)
+            .Include(s => s.Plan)
+            .OrderByDescending(s => s.CreatedAt)
+            .Select(s => new AdminSubscriptionDto(
+                s.Id,
+                s.BusinessId,
+                s.Business.Name,
+                s.Plan.Name,
+                s.Plan.Code,
+                s.Plan.MonthlyPrice,
+                s.Status.ToString(),
+                s.StartDate,
+                s.EndDate))
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<SubscriptionPlanDto>> GetPlansAsync(CancellationToken ct = default)
+    {
+        EnsureSuperAdmin();
+        var plans = await db.SubscriptionPlans.OrderBy(p => p.MonthlyPrice).ToListAsync(ct);
+        return plans.Select(TenantSubscriptionService.MapPlan).ToList();
+    }
+
+    public async Task<SubscriptionPlanDto> CreatePlanAsync(SaveSubscriptionPlanRequest request, CancellationToken ct = default)
+    {
+        EnsureSuperAdmin();
+        var code = request.Code.Trim().ToUpperInvariant();
+        if (await db.SubscriptionPlans.AnyAsync(p => p.Code == code, ct))
+            throw new ConflictException($"Plan code '{code}' already exists.");
+
+        var plan = new SubscriptionPlan
+        {
+            Code = code,
+            Name = request.Name.Trim(),
+            MonthlyPrice = request.MonthlyPrice,
+            MaxUsers = request.MaxUsers,
+            MaxProducts = request.MaxProducts,
+            FeaturesJson = JsonSerializer.Serialize(request.Features),
+            IsActive = request.IsActive
+        };
+
+        db.SubscriptionPlans.Add(plan);
+        await db.SaveChangesAsync(ct);
+        return TenantSubscriptionService.MapPlan(plan);
+    }
+
+    public async Task<SubscriptionPlanDto> UpdatePlanAsync(Guid planId, SaveSubscriptionPlanRequest request, CancellationToken ct = default)
+    {
+        EnsureSuperAdmin();
+        var plan = await db.SubscriptionPlans.FirstOrDefaultAsync(p => p.Id == planId, ct)
+            ?? throw new NotFoundException("Subscription plan not found.");
+
+        plan.Name = request.Name.Trim();
+        plan.MonthlyPrice = request.MonthlyPrice;
+        plan.MaxUsers = request.MaxUsers;
+        plan.MaxProducts = request.MaxProducts;
+        plan.FeaturesJson = JsonSerializer.Serialize(request.Features);
+        plan.IsActive = request.IsActive;
+
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("SubscriptionPlanUpdated", nameof(SubscriptionPlan), plan.Id.ToString(),
+            null, new { plan.Code, plan.MonthlyPrice, plan.MaxUsers, plan.MaxProducts, plan.IsActive }, null, ct);
+
+        return TenantSubscriptionService.MapPlan(plan);
+    }
+}
+

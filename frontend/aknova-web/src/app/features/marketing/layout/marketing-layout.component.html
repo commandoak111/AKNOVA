@@ -1,0 +1,138 @@
+<div class="scroll-progress-track no-print">
+  <div class="scroll-progress-bar" [style.width.%]="scrollProgress()"></div>
+</div>
+
+<div class="top-announcement no-print">
+  <div class="container top-announcement-inner">
+    <span class="ann-text">
+      <lucide-icon [img]="Sparkles" [size]="14" />
+      <span>{{ brand().announcementText || 'Websites & Cloud Billing SaaS' }}</span>
+    </span>
+    <div class="ann-links">
+      <a [href]="whatsappUrl" target="_blank" rel="noopener noreferrer">WhatsApp Us</a>
+      <a routerLink="/billing-software" class="ann-cta">Book Free Demo &rarr;</a>
+    </div>
+  </div>
+</div>
+
+<header class="site-header no-print">
+  <div class="container header-inner">
+    <a routerLink="/" class="brand-logo" (click)="closeMobileMenu()">
+      <span class="brand-mark">
+        <lucide-icon [img]="Layers" [size]="20" />
+      </span>
+      <span class="brand-text">
+        <strong>{{ brand().brandName }}</strong>
+        <small>Web &amp; Billing SaaS</small>
+      </span>
+    </a>
+
+    <nav class="desktop-nav" aria-label="Primary Navigation">
+      @for (link of navLinks; track link.path) {
+      <a [routerLink]="link.path" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: link.exact }">
+        {{ link.label }}
+      </a>
+      }
+    </nav>
+
+    <div class="header-actions">
+      <a routerLink="/auth/login" class="btn btn-ghost btn-sm">Login</a>
+      <a routerLink="/auth/register" class="btn btn-accent btn-sm">
+        <span>Start Free Trial</span>
+        <lucide-icon [img]="ArrowRight" [size]="15" />
+      </a>
+      <button type="button" class="mobile-toggle" (click)="toggleMobileMenu()" aria-label="Toggle navigation menu">
+        <lucide-icon [img]="mobileMenuOpen() ? X : Menu" [size]="22" />
+      </button>
+    </div>
+  </div>
+
+  @if (mobileMenuOpen()) {
+  <div class="mobile-drawer">
+    <div class="container mobile-drawer-inner">
+      @for (link of navLinks; track link.path) {
+      <a [routerLink]="link.path" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: link.exact }"
+        (click)="closeMobileMenu()">
+        {{ link.label }}
+      </a>
+      }
+      <div class="mobile-drawer-actions">
+        <a routerLink="/auth/login" class="btn btn-outline" (click)="closeMobileMenu()">Login to App</a>
+        <a routerLink="/auth/register" class="btn btn-accent" (click)="closeMobileMenu()">Start Free Trial</a>
+      </div>
+    </div>
+  </div>
+  }
+</header>
+
+<main class="marketing-main">
+  <router-outlet />
+</main>
+
+<footer class="site-footer no-print">
+  <div class="container footer-grid">
+    <div class="footer-brand">
+      <a routerLink="/" class="brand-logo brand-logo-light">
+        <span class="brand-mark">
+          <lucide-icon [img]="Layers" [size]="20" />
+        </span>
+        <span class="brand-text">
+          <strong>{{ brand().brandName }}</strong>
+          <small>{{ brand().tagline }}</small>
+        </span>
+      </a>
+      <p>
+        Helping small and medium businesses establish a high-converting web presence and run
+        fast, multi-tenant retail billing and inventory operations.
+      </p>
+      <a [href]="whatsappUrl" target="_blank" rel="noopener noreferrer" class="whatsapp-pill">
+        <lucide-icon [img]="MessageCircle" [size]="16" />
+        <span>Chat on WhatsApp</span>
+      </a>
+    </div>
+
+    <div class="footer-col">
+      <h4>Company</h4>
+      <a routerLink="/about">About {{ brand().brandName }}</a>
+      <a routerLink="/portfolio">Portfolio</a>
+      <a routerLink="/pricing">Pricing</a>
+      <a routerLink="/contact">Contact Us</a>
+    </div>
+
+    <div class="footer-col">
+      <h4>Solutions</h4>
+      <a routerLink="/website-services">Website Development</a>
+      <a routerLink="/billing-software">Billing Software</a>
+      <a routerLink="/auth/register">Register Business</a>
+      <a routerLink="/auth/login">Customer Login</a>
+    </div>
+
+    <div class="footer-col">
+      <h4>Reach Us</h4>
+      <div class="footer-contact-item">
+        <lucide-icon [img]="Mail" [size]="15" />
+        <a [href]="'mailto:' + brand().email">{{ brand().email }}</a>
+      </div>
+      <div class="footer-contact-item">
+        <lucide-icon [img]="Phone" [size]="15" />
+        <span>{{ brand().phone }}</span>
+      </div>
+      <div class="footer-contact-item">
+        <lucide-icon [img]="MapPin" [size]="15" />
+        <span>{{ brand().location }}</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-bottom">
+    <div class="container footer-bottom-inner">
+      <span>&copy; {{ currentYear }} {{ brand().brandName }}. All rights reserved.</span>
+      <div class="footer-bottom-links">
+        <a routerLink="/auth/login">Billing Portal</a>
+        <a routerLink="/admin">Admin Portal</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<app-chat-widget />

@@ -1,0 +1,255 @@
+using Aknova.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace Aknova.Infrastructure.Persistence;
+
+internal static class EntityConfigurations
+{
+    public static void Configure(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Business>(b =>
+        {
+            b.Property(x => x.Name).HasMaxLength(150).IsRequired();
+            b.Property(x => x.OwnerName).HasMaxLength(120).IsRequired();
+            b.Property(x => x.Email).HasMaxLength(180).IsRequired();
+            b.Property(x => x.Phone).HasMaxLength(25).IsRequired();
+            b.Property(x => x.City).HasMaxLength(80).IsRequired();
+            b.Property(x => x.State).HasMaxLength(80).IsRequired();
+            b.HasIndex(x => x.Email).IsUnique();
+            b.HasIndex(x => x.IsActive);
+        });
+
+        modelBuilder.Entity<BusinessSettings>(b =>
+        {
+            b.Property(x => x.BusinessDisplayName).HasMaxLength(150).IsRequired();
+            b.Property(x => x.Address).HasMaxLength(350).IsRequired();
+            b.Property(x => x.Phone).HasMaxLength(25).IsRequired();
+            b.Property(x => x.Email).HasMaxLength(180).IsRequired();
+            b.Property(x => x.LogoUrl).HasMaxLength(500);
+            b.Property(x => x.Gstin).HasMaxLength(20);
+            b.Property(x => x.TaxLabel).HasMaxLength(30).IsRequired();
+            b.Property(x => x.DefaultTaxRate).HasPrecision(5, 2);
+            b.Property(x => x.InvoicePrefix).HasMaxLength(12).IsRequired();
+            b.Property(x => x.InvoiceFooterNote).HasMaxLength(400);
+            b.Property(x => x.CurrencyCode).HasMaxLength(10).IsRequired();
+            b.Property(x => x.TimeZoneId).HasMaxLength(64).IsRequired();
+            b.HasIndex(x => x.BusinessId).IsUnique();
+            b.HasOne(x => x.Business)
+                .WithOne(x => x.Settings)
+                .HasForeignKey<BusinessSettings>(x => x.BusinessId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<User>(b =>
+        {
+            b.Property(x => x.FullName).HasMaxLength(120).IsRequired();
+            b.Property(x => x.Email).HasMaxLength(180).IsRequired();
+            b.Property(x => x.Phone).HasMaxLength(25).IsRequired();
+            b.Property(x => x.PasswordHash).HasMaxLength(500).IsRequired();
+            b.HasIndex(x => x.Email).IsUnique();
+            b.HasIndex(x => x.BusinessId);
+            b.HasOne(x => x.Business)
+                .WithMany(x => x.Users)
+                .HasForeignKey(x => x.BusinessId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Role>(b =>
+        {
+            b.Property(x => x.Name).HasMaxLength(50).IsRequired();
+            b.Property(x => x.Description).HasMaxLength(250);
+            b.HasIndex(x => x.Name).IsUnique();
+        });
+
+        modelBuilder.Entity<UserRole>(b =>
+        {
+            b.HasKey(x => new { x.UserId, x.RoleId });
+            b.HasOne(x => x.User)
+                .WithMany(x => x.UserRoles)
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Role)
+                .WithMany(x => x.UserRoles)
+                .HasForeignKey(x => x.RoleId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<SubscriptionPlan>(b =>
+        {
+            b.Property(x => x.Code).HasMaxLength(30).IsRequired();
+            b.Property(x => x.Name).HasMaxLength(80).IsRequired();
+            b.Property(x => x.MonthlyPrice).HasPrecision(18, 2);
+            b.HasIndex(x => x.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<Subscription>(b =>
+        {
+            b.Property(x => x.AmountPaid).HasPrecision(18, 2);
+            b.HasIndex(x => new { x.BusinessId, x.Status });
+            b.HasOne(x => x.Business)
+                .WithMany(x => x.Subscriptions)
+                .HasForeignKey(x => x.BusinessId)
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Plan)
+                .WithMany(x => x.Subscriptions)
+                .HasForeignKey(x => x.PlanId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Category>(b =>
+        {
+            b.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            b.Property(x => x.Description).HasMaxLength(300);
+            b.HasIndex(x => new { x.BusinessId, x.Name }).IsUnique();
+        });
+
+        modelBuilder.Entity<Product>(b =>
+        {
+            b.Property(x => x.Name).HasMaxLength(160).IsRequired();
+            b.Property(x => x.Sku).HasMaxLength(60);
+            b.Property(x => x.Barcode).HasMaxLength(80);
+            b.Property(x => x.HsnSacCode).HasMaxLength(20);
+            b.Property(x => x.Unit).HasMaxLength(20).IsRequired();
+            b.Property(x => x.CostPrice).HasPrecision(18, 2);
+            b.Property(x => x.SellingPrice).HasPrecision(18, 2);
+            b.Property(x => x.TaxRate).HasPrecision(5, 2);
+            b.Property(x => x.CurrentStock).HasPrecision(18, 3);
+            b.Property(x => x.ReorderLevel).HasPrecision(18, 3);
+            b.HasIndex(x => new { x.BusinessId, x.Sku }).IsUnique().HasFilter("\"Sku\" IS NOT NULL");
+            b.HasIndex(x => new { x.BusinessId, x.CurrentStock });
+            b.HasOne(x => x.Category)
+                .WithMany(x => x.Products)
+                .HasForeignKey(x => x.CategoryId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Customer>(b =>
+        {
+            b.Property(x => x.Name).HasMaxLength(140).IsRequired();
+            b.Property(x => x.Phone).HasMaxLength(25).IsRequired();
+            b.Property(x => x.Email).HasMaxLength(180);
+            b.Property(x => x.Address).HasMaxLength(350);
+            b.Property(x => x.Gstin).HasMaxLength(20);
+            b.HasIndex(x => new { x.BusinessId, x.Phone });
+        });
+
+        modelBuilder.Entity<Invoice>(b =>
+        {
+            b.Property(x => x.InvoiceNumber).HasMaxLength(40).IsRequired();
+            b.Property(x => x.Subtotal).HasPrecision(18, 2);
+            b.Property(x => x.DiscountAmount).HasPrecision(18, 2);
+            b.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            b.Property(x => x.GrandTotal).HasPrecision(18, 2);
+            b.Property(x => x.Notes).HasMaxLength(500);
+            b.Property(x => x.CancellationReason).HasMaxLength(400);
+            b.HasIndex(x => new { x.BusinessId, x.InvoiceNumber }).IsUnique();
+            b.HasIndex(x => new { x.BusinessId, x.InvoiceDate });
+            b.HasOne(x => x.Customer)
+                .WithMany(x => x.Invoices)
+                .HasForeignKey(x => x.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<InvoiceItem>(b =>
+        {
+            b.Property(x => x.ProductNameSnapshot).HasMaxLength(160).IsRequired();
+            b.Property(x => x.HsnSacSnapshot).HasMaxLength(20);
+            b.Property(x => x.Quantity).HasPrecision(18, 3);
+            b.Property(x => x.UnitPrice).HasPrecision(18, 2);
+            b.Property(x => x.DiscountAmount).HasPrecision(18, 2);
+            b.Property(x => x.TaxRate).HasPrecision(5, 2);
+            b.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            b.Property(x => x.LineTotal).HasPrecision(18, 2);
+            b.HasIndex(x => x.InvoiceId);
+            b.HasIndex(x => new { x.BusinessId, x.ProductId });
+            b.HasOne(x => x.Invoice)
+                .WithMany(x => x.Items)
+                .HasForeignKey(x => x.InvoiceId)
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Product)
+                .WithMany()
+                .HasForeignKey(x => x.ProductId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Payment>(b =>
+        {
+            b.Property(x => x.Amount).HasPrecision(18, 2);
+            b.Property(x => x.ReferenceNumber).HasMaxLength(100);
+            b.HasIndex(x => new { x.BusinessId, x.PaidAt });
+            b.HasIndex(x => x.InvoiceId);
+            b.HasOne(x => x.Invoice)
+                .WithMany(x => x.Payments)
+                .HasForeignKey(x => x.InvoiceId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<StockTransaction>(b =>
+        {
+            b.Property(x => x.QuantityDelta).HasPrecision(18, 3);
+            b.Property(x => x.StockAfter).HasPrecision(18, 3);
+            b.Property(x => x.ReferenceType).HasMaxLength(50);
+            b.Property(x => x.Notes).HasMaxLength(350);
+            b.HasIndex(x => new { x.BusinessId, x.ProductId, x.CreatedAt });
+            b.HasOne(x => x.Product)
+                .WithMany(x => x.StockTransactions)
+                .HasForeignKey(x => x.ProductId)
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AuditLog>(b =>
+        {
+            b.Property(x => x.Action).HasMaxLength(100).IsRequired();
+            b.Property(x => x.EntityName).HasMaxLength(80).IsRequired();
+            b.Property(x => x.EntityId).HasMaxLength(80).IsRequired();
+            b.Property(x => x.IpAddress).HasMaxLength(64);
+            b.HasIndex(x => new { x.BusinessId, x.CreatedAt });
+        });
+
+        modelBuilder.Entity<Enquiry>(b =>
+        {
+            b.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            b.Property(x => x.Email).HasMaxLength(180).IsRequired();
+            b.Property(x => x.Phone).HasMaxLength(25).IsRequired();
+            b.Property(x => x.CompanyName).HasMaxLength(150);
+            b.Property(x => x.SelectedPackage).HasMaxLength(120);
+            b.Property(x => x.Message).HasMaxLength(2000).IsRequired();
+            b.Property(x => x.AdminNotes).HasMaxLength(1000);
+            b.HasIndex(x => new { x.Status, x.CreatedAt });
+        });
+
+        modelBuilder.Entity<PlatformSettings>(b =>
+        {
+            b.Property(x => x.BrandName).HasMaxLength(100).IsRequired();
+            b.Property(x => x.Tagline).HasMaxLength(200).IsRequired();
+            b.Property(x => x.Email).HasMaxLength(180).IsRequired();
+            b.Property(x => x.Phone).HasMaxLength(30).IsRequired();
+            b.Property(x => x.WhatsAppNumber).HasMaxLength(25).IsRequired();
+            b.Property(x => x.Location).HasMaxLength(150).IsRequired();
+            b.Property(x => x.BusinessHours).HasMaxLength(150).IsRequired();
+            b.Property(x => x.AnnouncementText).HasMaxLength(300).IsRequired();
+        });
+
+        modelBuilder.Entity<WebsitePackage>(b =>
+        {
+            b.Property(x => x.Code).HasMaxLength(40).IsRequired();
+            b.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            b.Property(x => x.Price).HasPrecision(18, 2);
+            b.Property(x => x.PricePrefix).HasMaxLength(30);
+            b.Property(x => x.Tagline).HasMaxLength(300).IsRequired();
+            b.Property(x => x.AudienceLabel).HasMaxLength(120).IsRequired();
+            b.Property(x => x.DeliveryEstimate).HasMaxLength(60).IsRequired();
+            b.HasIndex(x => x.Code).IsUnique();
+            b.HasIndex(x => x.DisplayOrder);
+        });
+    }
+}
+

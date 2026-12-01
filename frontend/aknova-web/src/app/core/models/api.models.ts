@@ -1,0 +1,329 @@
+export type UserRole = 'SuperAdmin' | 'BusinessOwner' | 'Manager' | 'Cashier';
+
+export interface UserProfile {
+  id: string;
+  businessId: string | null;
+  businessName: string | null;
+  fullName: string;
+  email: string;
+  phone: string;
+  roles: UserRole[];
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  user: UserProfile;
+}
+
+export interface RegisterBusinessPayload {
+  businessName: string;
+  ownerName: string;
+  email: string;
+  phone: string;
+  city: string;
+  state: string;
+  password: string;
+  isGstRegistered: boolean;
+  gstin?: string;
+  planCode?: string;
+}
+
+export interface BusinessSettings {
+  businessId: string;
+  businessDisplayName: string;
+  address: string;
+  phone: string;
+  email: string;
+  logoUrl?: string | null;
+  isGstRegistered: boolean;
+  isTaxInclusive: boolean;
+  gstin?: string | null;
+  taxLabel: string;
+  defaultTaxRate: number;
+  invoicePrefix: string;
+  nextInvoiceSequence: number;
+  invoiceFooterNote: string;
+  currencyCode: string;
+  timeZoneId: string;
+  city: string;
+  state: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  description?: string | null;
+  isActive: boolean;
+  productCount: number;
+}
+
+export interface Product {
+  id: string;
+  categoryId: string;
+  categoryName: string;
+  name: string;
+  sku?: string | null;
+  barcode?: string | null;
+  hsnSacCode?: string | null;
+  unit: string;
+  costPrice: number;
+  sellingPrice: number;
+  taxRate: number;
+  currentStock: number;
+  reorderLevel: number;
+  isActive: boolean;
+  isLowStock: boolean;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string;
+  email?: string | null;
+  address?: string | null;
+  gstin?: string | null;
+  isActive: boolean;
+  invoiceCount: number;
+  totalSpent: number;
+}
+
+export interface StockTransaction {
+  id: string;
+  productId: string;
+  productName: string;
+  transactionType: string;
+  quantityDelta: number;
+  stockAfter: number;
+  referenceType?: string | null;
+  notes?: string | null;
+  createdByName: string;
+  createdAt: string;
+}
+
+export type PaymentMethod = 'Cash' | 'UPI' | 'Card';
+
+export interface InvoiceSummary {
+  id: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  status: 'Paid' | 'Cancelled';
+  customerName: string;
+  customerPhone?: string | null;
+  subtotal: number;
+  discountAmount: number;
+  taxAmount: number;
+  grandTotal: number;
+  paymentMethodsSummary: string;
+}
+
+export interface InvoiceItem {
+  id: string;
+  productId: string;
+  productName: string;
+  hsnSac?: string | null;
+  quantity: number;
+  unitPrice: number;
+  discountAmount: number;
+  taxRate: number;
+  taxAmount: number;
+  lineTotal: number;
+}
+
+export interface InvoicePayment {
+  id: string;
+  paymentMethod: PaymentMethod;
+  amount: number;
+  referenceNumber?: string | null;
+  paidAt: string;
+}
+
+export interface InvoiceDetail {
+  id: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  status: 'Paid' | 'Cancelled';
+  isGstInvoice: boolean;
+  businessName: string;
+  businessAddress: string;
+  businessPhone: string;
+  businessEmail: string;
+  businessLogoUrl?: string | null;
+  businessGstin?: string | null;
+  taxLabel: string;
+  invoiceFooterNote: string;
+  customerId?: string | null;
+  customerName: string;
+  customerPhone?: string | null;
+  customerGstin?: string | null;
+  subtotal: number;
+  discountAmount: number;
+  taxAmount: number;
+  grandTotal: number;
+  notes?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  items: InvoiceItem[];
+  payments: InvoicePayment[];
+}
+
+export interface DashboardSummary {
+  todaySales: number;
+  todayInvoices: number;
+  monthSales: number;
+  monthInvoices: number;
+  totalProducts: number;
+  lowStockCount: number;
+  totalCustomers: number;
+  lowStockProducts: Product[];
+  recentInvoices: InvoiceSummary[];
+}
+
+export interface TenantUser {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  isActive: boolean;
+  lastLoginAt?: string | null;
+  createdAt: string;
+}
+
+export interface SubscriptionPlan {
+  id: string;
+  code: string;
+  name: string;
+  monthlyPrice: number;
+  maxUsers: number;
+  maxProducts: number;
+  features: string[];
+  isActive: boolean;
+}
+
+export interface TenantSubscription {
+  subscriptionId: string;
+  planCode: string;
+  planName: string;
+  monthlyPrice: number;
+  maxUsers: number;
+  maxProducts: number;
+  status: string;
+  startDate: string;
+  endDate: string;
+  autoRenew: boolean;
+  currentUsers: number;
+  currentProducts: number;
+}
+
+export interface SalesReport {
+  periodLabel: string;
+  paidInvoiceCount: number;
+  cancelledInvoiceCount: number;
+  grossSales: number;
+  totalDiscounts: number;
+  totalTax: number;
+  netRevenue: number;
+  costOfGoodsSold: number;
+  estimatedProfit: number;
+  paymentBreakdown: { paymentMethod: string; amount: number; count: number }[];
+  topProducts: { productId: string; productName: string; quantitySold: number; revenue: number }[];
+  dailySeries: { date: string; invoiceCount: number; totalSales: number }[];
+}
+
+export interface AuditLog {
+  id: string;
+  action: string;
+  entityName: string;
+  entityId: string;
+  oldValuesJson?: string | null;
+  newValuesJson?: string | null;
+  ipAddress?: string | null;
+  performedByName?: string | null;
+  createdAt: string;
+}
+
+export interface PlatformStats {
+  totalBusinesses: number;
+  activeBusinesses: number;
+  activeSubscriptions: number;
+  totalUsers: number;
+  totalInvoices: number;
+  platformBilledVolume: number;
+  totalEnquiries: number;
+  openEnquiries: number;
+}
+
+export interface AdminBusiness {
+  id: string;
+  name: string;
+  ownerName: string;
+  email: string;
+  phone: string;
+  city: string;
+  state: string;
+  isActive: boolean;
+  planName?: string | null;
+  subscriptionStatus?: string | null;
+  userCount: number;
+  invoiceCount: number;
+  createdAt: string;
+}
+
+export interface AdminSubscription {
+  id: string;
+  businessId: string;
+  businessName: string;
+  planName: string;
+  planCode: string;
+  monthlyPrice: number;
+  status: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface AdminEnquiry {
+  id: string;
+  enquiryType: string;
+  name: string;
+  email: string;
+  phone: string;
+  companyName?: string | null;
+  selectedPackage?: string | null;
+  message: string;
+  status: 'New' | 'InProgress' | 'Resolved';
+  adminNotes?: string | null;
+  createdAt: string;
+}
+
+export interface PlatformSettings {
+  brandName: string;
+  tagline: string;
+  email: string;
+  phone: string;
+  whatsAppNumber: string;
+  location: string;
+  businessHours: string;
+  announcementText: string;
+}
+
+export interface WebsitePackageConfig {
+  id: string;
+  code: string;
+  name: string;
+  price: number;
+  pricePrefix?: string | null;
+  tagline: string;
+  audienceLabel: string;
+  deliveryEstimate: string;
+  features: string[];
+  isPopular: boolean;
+  displayOrder: number;
+  isActive: boolean;
+}
+
+export interface PublicSiteConfig {
+  brand: PlatformSettings;
+  websitePackages: WebsitePackageConfig[];
+  billingPlans: SubscriptionPlan[];
+}
+

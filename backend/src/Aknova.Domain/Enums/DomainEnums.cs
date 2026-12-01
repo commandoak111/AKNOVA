@@ -1,0 +1,58 @@
+namespace Aknova.Domain.Enums;
+
+public static class RoleNames
+{
+    public const string SuperAdmin = "SuperAdmin";
+    public const string BusinessOwner = "BusinessOwner";
+    public const string Manager = "Manager";
+    public const string Cashier = "Cashier";
+
+    public static readonly string[] All = [SuperAdmin, BusinessOwner, Manager, Cashier];
+}
+
+public enum SubscriptionStatus
+{
+    Trial = 1,
+    Active = 2,
+    PastDue = 3,
+    Cancelled = 4,
+    Expired = 5
+}
+
+public enum InvoiceStatus
+{
+    Paid = 1,
+    Cancelled = 2
+}
+
+public enum PaymentMethod
+{
+    Cash = 1,
+    UPI = 2,
+    Card = 3
+}
+
+public enum StockTransactionType
+{
+    Opening = 1,
+    Purchase = 2,
+    Sale = 3,
+    SaleCancellation = 4,
+    Adjustment = 5,
+    Return = 6
+}
+
+public enum EnquiryType
+{
+    WebsiteProject = 1,
+    BillingDemo = 2,
+    ContactSupport = 3
+}
+
+public enum EnquiryStatus
+{
+    New = 1,
+    InProgress = 2,
+    Resolved = 3
+}
+

@@ -1,0 +1,37 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Aknova.Application.DTOs;
+
+public sealed record RegisterBusinessRequest(
+    [Required, MaxLength(150)] string BusinessName,
+    [Required, MaxLength(120)] string OwnerName,
+    [Required, EmailAddress, MaxLength(180)] string Email,
+    [Required, MaxLength(25)] string Phone,
+    [Required, MaxLength(80)] string City,
+    [Required, MaxLength(80)] string State,
+    [Required, MinLength(8), MaxLength(100)] string Password,
+    bool IsGstRegistered = false,
+    [MaxLength(20)] string? Gstin = null,
+    [MaxLength(30)] string? PlanCode = "STARTER"
+);
+
+public sealed record LoginRequest(
+    [Required, EmailAddress] string Email,
+    [Required] string Password
+);
+
+public sealed record AuthResponse(
+    string AccessToken,
+    UserProfileDto User
+);
+
+public sealed record UserProfileDto(
+    Guid Id,
+    Guid? BusinessId,
+    string? BusinessName,
+    string FullName,
+    string Email,
+    string Phone,
+    IReadOnlyList<string> Roles
+);
+

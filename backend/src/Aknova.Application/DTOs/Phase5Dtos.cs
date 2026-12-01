@@ -1,0 +1,194 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Aknova.Application.DTOs;
+
+public sealed record TenantUserDto(
+    Guid Id,
+    string FullName,
+    string Email,
+    string Phone,
+    string Role,
+    bool IsActive,
+    DateTime? LastLoginAt,
+    DateTime CreatedAt
+);
+
+public sealed record CreateTenantUserRequest(
+    [Required, MaxLength(120)] string FullName,
+    [Required, EmailAddress, MaxLength(180)] string Email,
+    [Required, MaxLength(25)] string Phone,
+    [Required] string Role,
+    [Required, MinLength(8), MaxLength(100)] string Password
+);
+
+public sealed record UpdateUserStatusRequest(bool IsActive);
+
+public sealed record SubscriptionPlanDto(
+    Guid Id,
+    string Code,
+    string Name,
+    decimal MonthlyPrice,
+    int MaxUsers,
+    int MaxProducts,
+    IReadOnlyList<string> Features,
+    bool IsActive
+);
+
+public sealed record SaveSubscriptionPlanRequest(
+    [Required, MaxLength(30)] string Code,
+    [Required, MaxLength(80)] string Name,
+    [Range(0, 1000000)] decimal MonthlyPrice,
+    [Range(1, 10000)] int MaxUsers,
+    [Range(1, 10000000)] int MaxProducts,
+    [Required] IReadOnlyList<string> Features,
+    bool IsActive = true
+);
+
+public sealed record TenantSubscriptionDto(
+    Guid SubscriptionId,
+    string PlanCode,
+    string PlanName,
+    decimal MonthlyPrice,
+    int MaxUsers,
+    int MaxProducts,
+    string Status,
+    DateTime StartDate,
+    DateTime EndDate,
+    bool AutoRenew,
+    int CurrentUsers,
+    int CurrentProducts
+);
+
+public sealed record ChangePlanRequest([Required] string PlanCode);
+
+public sealed record PaymentBreakdownDto(string PaymentMethod, decimal Amount, int Count);
+
+public sealed record TopProductSalesDto(Guid ProductId, string ProductName, decimal QuantitySold, decimal Revenue);
+
+public sealed record DailySalesBucketDto(DateOnly Date, int InvoiceCount, decimal TotalSales);
+
+public sealed record SalesReportDto(
+    string PeriodLabel,
+    int PaidInvoiceCount,
+    int CancelledInvoiceCount,
+    decimal GrossSales,
+    decimal TotalDiscounts,
+    decimal TotalTax,
+    decimal NetRevenue,
+    decimal CostOfGoodsSold,
+    decimal EstimatedProfit,
+    IReadOnlyList<PaymentBreakdownDto> PaymentBreakdown,
+    IReadOnlyList<TopProductSalesDto> TopProducts,
+    IReadOnlyList<DailySalesBucketDto> DailySeries
+);
+
+public sealed record AuditLogDto(
+    Guid Id,
+    string Action,
+    string EntityName,
+    string EntityId,
+    string? OldValuesJson,
+    string? NewValuesJson,
+    string? IpAddress,
+    string? PerformedByName,
+    DateTime CreatedAt
+);
+
+public sealed record PlatformStatsDto(
+    int TotalBusinesses,
+    int ActiveBusinesses,
+    int ActiveSubscriptions,
+    int TotalUsers,
+    int TotalInvoices,
+    decimal PlatformBilledVolume,
+    int TotalEnquiries,
+    int OpenEnquiries
+);
+
+public sealed record AdminBusinessDto(
+    Guid Id,
+    string Name,
+    string OwnerName,
+    string Email,
+    string Phone,
+    string City,
+    string State,
+    bool IsActive,
+    string? PlanName,
+    string? SubscriptionStatus,
+    int UserCount,
+    int InvoiceCount,
+    DateTime CreatedAt
+);
+
+public sealed record AdminSubscriptionDto(
+    Guid Id,
+    Guid BusinessId,
+    string BusinessName,
+    string PlanName,
+    string PlanCode,
+    decimal MonthlyPrice,
+    string Status,
+    DateTime StartDate,
+    DateTime EndDate
+);
+
+public sealed record UpdateBusinessStatusRequest(bool IsActive);
+
+public sealed record PlatformSettingsDto(
+    string BrandName,
+    string Tagline,
+    string Email,
+    string Phone,
+    string WhatsAppNumber,
+    string Location,
+    string BusinessHours,
+    string AnnouncementText
+);
+
+public sealed record UpdatePlatformSettingsRequest(
+    [Required, MaxLength(100)] string BrandName,
+    [Required, MaxLength(200)] string Tagline,
+    [Required, EmailAddress, MaxLength(180)] string Email,
+    [Required, MaxLength(30)] string Phone,
+    [Required, MaxLength(25)] string WhatsAppNumber,
+    [Required, MaxLength(150)] string Location,
+    [Required, MaxLength(150)] string BusinessHours,
+    [MaxLength(300)] string AnnouncementText
+);
+
+public sealed record WebsitePackageDto(
+    Guid Id,
+    string Code,
+    string Name,
+    decimal Price,
+    string? PricePrefix,
+    string Tagline,
+    string AudienceLabel,
+    string DeliveryEstimate,
+    IReadOnlyList<string> Features,
+    bool IsPopular,
+    int DisplayOrder,
+    bool IsActive
+);
+
+public sealed record SaveWebsitePackageRequest(
+    [Required, MaxLength(40)] string Code,
+    [Required, MaxLength(120)] string Name,
+    [Range(0, 10000000)] decimal Price,
+    [MaxLength(30)] string? PricePrefix,
+    [Required, MaxLength(300)] string Tagline,
+    [Required, MaxLength(120)] string AudienceLabel,
+    [Required, MaxLength(60)] string DeliveryEstimate,
+    [Required] IReadOnlyList<string> Features,
+    bool IsPopular,
+    int DisplayOrder,
+    bool IsActive = true
+);
+
+public sealed record PublicSiteConfigDto(
+    PlatformSettingsDto Brand,
+    IReadOnlyList<WebsitePackageDto> WebsitePackages,
+    IReadOnlyList<SubscriptionPlanDto> BillingPlans
+);
+

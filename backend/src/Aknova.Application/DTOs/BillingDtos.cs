@@ -1,0 +1,187 @@
+using System.ComponentModel.DataAnnotations;
+using Aknova.Domain.Enums;
+
+namespace Aknova.Application.DTOs;
+
+public sealed record CategoryDto(Guid Id, string Name, string? Description, bool IsActive, int ProductCount);
+
+public sealed record SaveCategoryRequest(
+    [Required, MaxLength(100)] string Name,
+    [MaxLength(300)] string? Description,
+    bool IsActive = true
+);
+
+public sealed record ProductDto(
+    Guid Id,
+    Guid CategoryId,
+    string CategoryName,
+    string Name,
+    string? Sku,
+    string? Barcode,
+    string? HsnSacCode,
+    string Unit,
+    decimal CostPrice,
+    decimal SellingPrice,
+    decimal TaxRate,
+    decimal CurrentStock,
+    decimal ReorderLevel,
+    bool IsActive,
+    bool IsLowStock
+);
+
+public sealed record SaveProductRequest(
+    [Required] Guid CategoryId,
+    [Required, MaxLength(160)] string Name,
+    [MaxLength(60)] string? Sku,
+    [MaxLength(80)] string? Barcode,
+    [MaxLength(20)] string? HsnSacCode,
+    [Required, MaxLength(20)] string Unit,
+    [Range(0, 10000000)] decimal CostPrice,
+    [Range(0.01, 10000000)] decimal SellingPrice,
+    [Range(0, 100)] decimal TaxRate,
+    [Range(0, 10000000)] decimal InitialStock,
+    [Range(0, 10000000)] decimal ReorderLevel,
+    bool IsActive = true
+);
+
+public sealed record CustomerDto(
+    Guid Id,
+    string Name,
+    string Phone,
+    string? Email,
+    string? Address,
+    string? Gstin,
+    bool IsActive,
+    int InvoiceCount,
+    decimal TotalSpent
+);
+
+public sealed record SaveCustomerRequest(
+    [Required, MaxLength(140)] string Name,
+    [Required, MaxLength(25)] string Phone,
+    [EmailAddress, MaxLength(180)] string? Email,
+    [MaxLength(350)] string? Address,
+    [MaxLength(20)] string? Gstin,
+    bool IsActive = true
+);
+
+public sealed record StockAdjustmentRequest(
+    [Required] Guid ProductId,
+    [Required] StockTransactionType TransactionType,
+    [Range(0.001, 1000000)] decimal Quantity,
+    [MaxLength(350)] string? Notes
+);
+
+public sealed record StockTransactionDto(
+    Guid Id,
+    Guid ProductId,
+    string ProductName,
+    string TransactionType,
+    decimal QuantityDelta,
+    decimal StockAfter,
+    string? ReferenceType,
+    string? Notes,
+    string CreatedByName,
+    DateTime CreatedAt
+);
+
+public sealed record CreateInvoiceItemRequest(
+    [Required] Guid ProductId,
+    [Range(0.001, 100000)] decimal Quantity,
+    [Range(0, 10000000)] decimal DiscountAmount = 0
+);
+
+public sealed record CreateInvoicePaymentRequest(
+    [Required] PaymentMethod PaymentMethod,
+    [Range(0.01, 100000000)] decimal Amount,
+    [MaxLength(100)] string? ReferenceNumber = null
+);
+
+public sealed record CreateInvoiceRequest(
+    Guid? CustomerId,
+    [Range(0, 10000000)] decimal InvoiceDiscountAmount,
+    [MaxLength(500)] string? Notes,
+    [Required, MinLength(1)] IReadOnlyList<CreateInvoiceItemRequest> Items,
+    [Required, MinLength(1)] IReadOnlyList<CreateInvoicePaymentRequest> Payments
+);
+
+public sealed record CancelInvoiceRequest(
+    [Required, MinLength(3), MaxLength(400)] string Reason
+);
+
+public sealed record InvoiceItemDto(
+    Guid Id,
+    Guid ProductId,
+    string ProductName,
+    string? HsnSac,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal DiscountAmount,
+    decimal TaxRate,
+    decimal TaxAmount,
+    decimal LineTotal
+);
+
+public sealed record InvoicePaymentDto(
+    Guid Id,
+    string PaymentMethod,
+    decimal Amount,
+    string? ReferenceNumber,
+    DateTime PaidAt
+);
+
+public sealed record InvoiceSummaryDto(
+    Guid Id,
+    string InvoiceNumber,
+    DateTime InvoiceDate,
+    string Status,
+    string CustomerName,
+    string? CustomerPhone,
+    decimal Subtotal,
+    decimal DiscountAmount,
+    decimal TaxAmount,
+    decimal GrandTotal,
+    string PaymentMethodsSummary
+);
+
+public sealed record InvoiceDetailDto(
+    Guid Id,
+    string InvoiceNumber,
+    DateTime InvoiceDate,
+    string Status,
+    bool IsGstInvoice,
+    string BusinessName,
+    string BusinessAddress,
+    string BusinessPhone,
+    string BusinessEmail,
+    string? BusinessLogoUrl,
+    string? BusinessGstin,
+    string TaxLabel,
+    string InvoiceFooterNote,
+    Guid? CustomerId,
+    string CustomerName,
+    string? CustomerPhone,
+    string? CustomerGstin,
+    decimal Subtotal,
+    decimal DiscountAmount,
+    decimal TaxAmount,
+    decimal GrandTotal,
+    string? Notes,
+    DateTime? CancelledAt,
+    string? CancellationReason,
+    IReadOnlyList<InvoiceItemDto> Items,
+    IReadOnlyList<InvoicePaymentDto> Payments
+);
+
+public sealed record DashboardSummaryDto(
+    decimal TodaySales,
+    int TodayInvoices,
+    decimal MonthSales,
+    int MonthInvoices,
+    int TotalProducts,
+    int LowStockCount,
+    int TotalCustomers,
+    IReadOnlyList<ProductDto> LowStockProducts,
+    IReadOnlyList<InvoiceSummaryDto> RecentInvoices
+);
+

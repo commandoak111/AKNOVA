@@ -1,0 +1,80 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import {
+  AdminBusiness,
+  AdminEnquiry,
+  AdminSubscription,
+  PlatformSettings,
+  PlatformStats,
+  SubscriptionPlan,
+  WebsitePackageConfig
+} from '../models/api.models';
+
+@Injectable({ providedIn: 'root' })
+export class AdminApiService {
+  private readonly http = inject(HttpClient);
+  private readonly api = environment.apiUrl;
+
+  getStats(): Observable<PlatformStats> {
+    return this.http.get<PlatformStats>(`${this.api}/admin/stats`);
+  }
+
+  getBusinesses(): Observable<AdminBusiness[]> {
+    return this.http.get<AdminBusiness[]>(`${this.api}/admin/businesses`);
+  }
+
+  updateBusinessStatus(id: string, isActive: boolean): Observable<AdminBusiness> {
+    return this.http.patch<AdminBusiness>(`${this.api}/admin/businesses/${id}/status`, { isActive });
+  }
+
+  getSubscriptions(): Observable<AdminSubscription[]> {
+    return this.http.get<AdminSubscription[]>(`${this.api}/admin/subscriptions`);
+  }
+
+  getPlans(): Observable<SubscriptionPlan[]> {
+    return this.http.get<SubscriptionPlan[]>(`${this.api}/admin/plans`);
+  }
+
+  createPlan(payload: Record<string, unknown>): Observable<SubscriptionPlan> {
+    return this.http.post<SubscriptionPlan>(`${this.api}/admin/plans`, payload);
+  }
+
+  updatePlan(id: string, payload: Record<string, unknown>): Observable<SubscriptionPlan> {
+    return this.http.put<SubscriptionPlan>(`${this.api}/admin/plans/${id}`, payload);
+  }
+
+  getEnquiries(): Observable<AdminEnquiry[]> {
+    return this.http.get<AdminEnquiry[]>(`${this.api}/enquiries`);
+  }
+
+  updateEnquiryStatus(id: string, status: string, adminNotes?: string): Observable<AdminEnquiry> {
+    return this.http.patch<AdminEnquiry>(`${this.api}/enquiries/${id}`, { status, adminNotes });
+  }
+
+  getPlatformConfig(): Observable<PlatformSettings> {
+    return this.http.get<PlatformSettings>(`${this.api}/admin/config`);
+  }
+
+  updatePlatformConfig(payload: PlatformSettings): Observable<PlatformSettings> {
+    return this.http.put<PlatformSettings>(`${this.api}/admin/config`, payload);
+  }
+
+  getWebsitePackages(): Observable<WebsitePackageConfig[]> {
+    return this.http.get<WebsitePackageConfig[]>(`${this.api}/admin/website-packages`);
+  }
+
+  createWebsitePackage(payload: Record<string, unknown>): Observable<WebsitePackageConfig> {
+    return this.http.post<WebsitePackageConfig>(`${this.api}/admin/website-packages`, payload);
+  }
+
+  updateWebsitePackage(id: string, payload: Record<string, unknown>): Observable<WebsitePackageConfig> {
+    return this.http.put<WebsitePackageConfig>(`${this.api}/admin/website-packages/${id}`, payload);
+  }
+
+  deleteWebsitePackage(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.api}/admin/website-packages/${id}`);
+  }
+}
+

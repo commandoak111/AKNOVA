@@ -1,0 +1,272 @@
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { LucideAngularModule, Plus, Pencil, Search } from 'lucide-angular';
+import { BillingApiService } from '../../../../core/services/billing-api.service';
+import { AuthService } from '../../../../core/services/auth.service';
+import { ToastService } from '../../../../core/services/toast.service';
+import { Category, Product } from '../../../../core/models/api.models';
+import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
+import { ModalComponent } from '../../../../shared/components/modal/modal.component';
+
+@Component({
+  selector: 'app-products',
+  standalone: true,
+  imports: [FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent],
+  template: `
+    <div class="page-head">
+      <div>
+        <h1>Products</h1>
+        <p>Manage SKUs, pricing, HSN/SAC codes, tax rates, and stock reorder levels.</p>
+      </div>
+      @if (canEdit) {
+        <button type="button" class="btn btn-primary" (click)="openCreate()">
+          <lucide-icon [img]="Plus" [size]="16" />
+          <span>Add Product</span>
+        </button>
+      }
+    </div>
+
+    <div class="card filter-bar">
+      <div class="search-wrap">
+        <lucide-icon [img]="Search" [size]="16" />
+        <input
+          type="text"
+          class="form-control"
+          placeholder="Search name, SKU, or barcode..."
+          [ngModel]="search()"
+          (ngModelChange)="search.set($event)"
+          (keyup.enter)="loadProducts()" />
+      </div>
+      <select class="form-control cat-select" [ngModel]="categoryId()" (ngModelChange)="categoryId.set($event); loadProducts()">
+        <option value="">All Categories</option>
+        @for (c of categories(); track c.id) {
+          <option [value]="c.id">{{ c.name }}</option>
+        }
+      </select>
+      <label class="check-row">
+        <input type="checkbox" [ngModel]="lowStockOnly()" (ngModelChange)="lowStockOnly.set($event); loadProducts()" />
+        <span>Low Stock Only</span>
+      </label>
+      <button type="button" class="btn btn-outline btn-sm" (click)="loadProducts()">Search</button>
+    </div>
+
+    <div class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>Category</th>
+            <th>Cost</th>
+            <th>Selling Price</th>
+            <th>Tax %</th>
+            <th>Stock</th>
+            <th>Status</th>
+            @if (canEdit) { <th>Actions</th> }
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of products(); track p.id) {
+            <tr>
+              <td>
+                <strong>{{ p.name }}</strong>
+                <div class="sub">{{ p.sku || 'No SKU' }}{{ p.hsnSacCode ? ' • HSN: ' + p.hsnSacCode : '' }}</div>
+              </td>
+              <td>{{ p.categoryName }}</td>
+              <td>{{ p.costPrice | inr:true }}</td>
+              <td><strong>{{ p.sellingPrice | inr:true }}</strong></td>
+              <td>{{ p.taxRate }}%</td>
+              <td>
+                <span class="badge" [class.badge-warning]="p.isLowStock" [class.badge-success]="!p.isLowStock">
+                  {{ p.currentStock }} {{ p.unit }}
+                </span>
+              </td>
+              <td>
+                <span class="badge" [class.badge-navy]="p.isActive" [class.badge-neutral]="!p.isActive">
+                  {{ p.isActive ? 'Active' : 'Inactive' }}
+                </span>
+              </td>
+              @if (canEdit) {
+                <td>
+                  <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(p)">
+                    <lucide-icon [img]="Pencil" [size]="14" />
+                    <span>Edit</span>
+                  </button>
+                </td>
+              }
+            </tr>
+          } @empty {
+            <tr><td colspan="8" class="empty-row">No products match your filter.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <app-modal [open]="modalOpen()" [title]="editingId() ? 'Edit Product' : 'Add Product'" maxWidth="640px" (closed)="modalOpen.set(false)">
+      <form [formGroup]="form" (ngSubmit)="save()">
+        <div class="grid-2">
+          <div class="form-group">
+            <label>Category *</label>
+            <select class="form-control" formControlName="categoryId">
+              <option value="">Select category</option>
+              @for (c of categories(); track c.id) {
+                <option [value]="c.id">{{ c.name }}</option>
+              }
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Product Name *</label>
+            <input type="text" class="form-control" formControlName="name" />
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="form-group"><label>SKU</label><input type="text" class="form-control" formControlName="sku" /></div>
+          <div class="form-group"><label>Barcode</label><input type="text" class="form-control" formControlName="barcode" /></div>
+          <div class="form-group"><label>HSN/SAC</label><input type="text" class="form-control" formControlName="hsnSacCode" /></div>
+        </div>
+
+        <div class="grid-3">
+          <div class="form-group"><label>Unit *</label><input type="text" class="form-control" formControlName="unit" placeholder="PCS / KG" /></div>
+          <div class="form-group"><label>Cost Price *</label><input type="number" step="0.01" class="form-control" formControlName="costPrice" /></div>
+          <div class="form-group"><label>Selling Price *</label><input type="number" step="0.01" class="form-control" formControlName="sellingPrice" /></div>
+        </div>
+
+        <div class="grid-3">
+          <div class="form-group"><label>Tax Rate (%)</label><input type="number" step="0.01" class="form-control" formControlName="taxRate" /></div>
+          @if (!editingId()) {
+            <div class="form-group"><label>Opening Stock</label><input type="number" step="0.01" class="form-control" formControlName="initialStock" /></div>
+          }
+          <div class="form-group"><label>Reorder Level</label><input type="number" step="0.01" class="form-control" formControlName="reorderLevel" /></div>
+        </div>
+
+        <div class="form-group">
+          <label class="check-row"><input type="checkbox" formControlName="isActive" /> Active Product</label>
+        </div>
+
+        <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'Saving...' : 'Save Product' }}</button>
+      </form>
+    </app-modal>
+  `,
+  styles: [`
+    .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
+    .filter-bar { padding: 0.9rem 1.15rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1.25rem; }
+    .search-wrap { position: relative; flex: 1; min-width: 200px; lucide-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.3rem; } }
+    .cat-select { width: 190px; @media (max-width: 600px) { width: 100%; } }
+    .check-row { display: flex; align-items: center; gap: 0.45rem; font-size: 0.88rem; cursor: pointer; }
+    .sub { font-size: 0.76rem; color: #64748b; }
+    .empty-row { text-align: center; padding: 2rem; color: #64748b; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; @media (max-width: 600px) { grid-template-columns: 1fr; } }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.85rem; @media (max-width: 640px) { grid-template-columns: 1fr; } }
+  `]
+})
+export class ProductsComponent implements OnInit {
+  private readonly api = inject(BillingApiService);
+  private readonly auth = inject(AuthService);
+  private readonly fb = inject(FormBuilder);
+  private readonly toast = inject(ToastService);
+
+  readonly products = signal<Product[]>([]);
+  readonly categories = signal<Category[]>([]);
+  readonly search = signal('');
+  readonly categoryId = signal('');
+  readonly lowStockOnly = signal(false);
+
+  readonly modalOpen = signal(false);
+  readonly editingId = signal<string | null>(null);
+  readonly saving = signal(false);
+
+  readonly Plus = Plus;
+  readonly Pencil = Pencil;
+  readonly Search = Search;
+
+  get canEdit(): boolean {
+    return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
+  }
+
+  readonly form = this.fb.nonNullable.group({
+    categoryId: ['', [Validators.required]],
+    name: ['', [Validators.required]],
+    sku: [''],
+    barcode: [''],
+    hsnSacCode: [''],
+    unit: ['PCS', [Validators.required]],
+    costPrice: [0, [Validators.min(0)]],
+    sellingPrice: [0, [Validators.min(0.01)]],
+    taxRate: [0, [Validators.min(0)]],
+    initialStock: [0, [Validators.min(0)]],
+    reorderLevel: [5, [Validators.min(0)]],
+    isActive: [true]
+  });
+
+  ngOnInit(): void {
+    this.api.getCategories().subscribe((res) => this.categories.set(res));
+    this.loadProducts();
+  }
+
+  loadProducts(): void {
+    this.api.getProducts(this.search(), this.categoryId(), this.lowStockOnly()).subscribe((res) => this.products.set(res));
+  }
+
+  openCreate(): void {
+    this.editingId.set(null);
+    this.form.reset({
+      categoryId: this.categories()[0]?.id || '',
+      name: '',
+      sku: '',
+      barcode: '',
+      hsnSacCode: '',
+      unit: 'PCS',
+      costPrice: 0,
+      sellingPrice: 0,
+      taxRate: 0,
+      initialStock: 0,
+      reorderLevel: 5,
+      isActive: true
+    });
+    this.modalOpen.set(true);
+  }
+
+  openEdit(p: Product): void {
+    this.editingId.set(p.id);
+    this.form.reset({
+      categoryId: p.categoryId,
+      name: p.name,
+      sku: p.sku || '',
+      barcode: p.barcode || '',
+      hsnSacCode: p.hsnSacCode || '',
+      unit: p.unit,
+      costPrice: p.costPrice,
+      sellingPrice: p.sellingPrice,
+      taxRate: p.taxRate,
+      initialStock: p.currentStock,
+      reorderLevel: p.reorderLevel,
+      isActive: p.isActive
+    });
+    this.modalOpen.set(true);
+  }
+
+  save(): void {
+    if (this.form.invalid) {
+      this.form.markAllAsTouched();
+      return;
+    }
+    this.saving.set(true);
+    const val = this.form.getRawValue();
+    const id = this.editingId();
+    const req$ = id ? this.api.updateProduct(id, val) : this.api.createProduct(val);
+
+    req$.subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.modalOpen.set(false);
+        this.toast.success('Product saved');
+        this.loadProducts();
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.toast.error('Save failed', err?.error?.detail || 'Could not save product.');
+      }
+    });
+  }
+}
+

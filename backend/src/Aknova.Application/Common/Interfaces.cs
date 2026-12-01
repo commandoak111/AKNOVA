@@ -1,0 +1,108 @@
+using Aknova.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+
+namespace Aknova.Application.Common;
+
+public interface ITenantContext
+{
+    Guid? BusinessId { get; }
+    Guid? UserId { get; }
+    string? Email { get; }
+    string? IpAddress { get; }
+    IReadOnlyCollection<string> Roles { get; }
+    bool IsSuperAdmin { get; }
+    bool IsAuthenticated { get; }
+    Guid RequireBusinessId();
+    Guid RequireUserId();
+}
+
+public interface IAppDbContext
+{
+    DbSet<Business> Businesses { get; }
+    DbSet<BusinessSettings> BusinessSettings { get; }
+    DbSet<User> Users { get; }
+    DbSet<Role> Roles { get; }
+    DbSet<UserRole> UserRoles { get; }
+    DbSet<SubscriptionPlan> SubscriptionPlans { get; }
+    DbSet<Subscription> Subscriptions { get; }
+    DbSet<Category> Categories { get; }
+    DbSet<Product> Products { get; }
+    DbSet<Customer> Customers { get; }
+    DbSet<Invoice> Invoices { get; }
+    DbSet<InvoiceItem> InvoiceItems { get; }
+    DbSet<Payment> Payments { get; }
+    DbSet<StockTransaction> StockTransactions { get; }
+    DbSet<AuditLog> AuditLogs { get; }
+    DbSet<Enquiry> Enquiries { get; }
+    DbSet<PlatformSettings> PlatformSettings { get; }
+    DbSet<WebsitePackage> WebsitePackages { get; }
+
+    DatabaseFacade Database { get; }
+    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+}
+
+public interface IJwtTokenService
+{
+    string GenerateToken(User user, IEnumerable<string> roles);
+}
+
+public interface IPasswordService
+{
+    string HashPassword(User user, string password);
+    bool VerifyPassword(User user, string passwordHash, string providedPassword);
+}
+
+public interface IAuditService
+{
+    Task LogAsync(
+        string action,
+        string entityName,
+        string entityId,
+        object? oldValues = null,
+        object? newValues = null,
+        Guid? businessIdOverride = null,
+        CancellationToken cancellationToken = default);
+}
+
+public record InvoicePdfLineItem(
+    string ProductName,
+    string? HsnSac,
+    decimal Quantity,
+    string Unit,
+    decimal UnitPrice,
+    decimal DiscountAmount,
+    decimal TaxRate,
+    decimal TaxAmount,
+    decimal LineTotal);
+
+public record InvoicePdfPayment(string Method, decimal Amount, string? ReferenceNumber);
+
+public record InvoicePdfData(
+    string BusinessName,
+    string Address,
+    string Phone,
+    string Email,
+    string? LogoUrl,
+    bool IsGstRegistered,
+    string? Gstin,
+    string TaxLabel,
+    string InvoiceFooterNote,
+    string InvoiceNumber,
+    DateTime InvoiceDate,
+    string Status,
+    string CustomerName,
+    string? CustomerPhone,
+    string? CustomerGstin,
+    decimal Subtotal,
+    decimal DiscountAmount,
+    decimal TaxAmount,
+    decimal GrandTotal,
+    IReadOnlyList<InvoicePdfLineItem> Items,
+    IReadOnlyList<InvoicePdfPayment> Payments);
+
+public interface IInvoicePdfService
+{
+    byte[] GenerateInvoicePdf(InvoicePdfData data);
+}
+

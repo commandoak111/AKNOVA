@@ -1,0 +1,332 @@
+@use 'styles/variables' as *;
+@use 'styles/mixins' as *;
+@use 'styles/print';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Clean Thin Scrollbars Across App */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: $color-border-strong transparent;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: $color-border-strong;
+  border-radius: 999px;
+  border: 1px solid transparent;
+
+  &:hover {
+    background-color: $color-text-muted;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: $font-sans;
+  font-size: 16px;
+  line-height: 1.6;
+  color: $color-text-primary;
+  background-color: $color-bg-page;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
+
+.container {
+  width: 100%;
+  max-width: $container-max;
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+}
+
+.section {
+  padding-block: 4.5rem;
+
+  @include respond-below($bp-md) {
+    padding-block: 3rem;
+  }
+}
+
+.section-subtle {
+  background-color: $color-bg-subtle;
+  border-top: 1px solid $color-border;
+  border-bottom: 1px solid $color-border;
+}
+
+.section-header {
+  max-width: 680px;
+  margin-inline: auto;
+  text-align: center;
+  margin-bottom: 3rem;
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 999px;
+    background: $color-purple-50;
+    color: $color-purple-700;
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    margin-bottom: 0.75rem;
+  }
+
+  h2 {
+    margin: 0 0 0.75rem;
+    font-size: clamp(1.75rem, 3vw, 2.35rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: $color-navy-900;
+    line-height: 1.2;
+  }
+
+  p {
+    margin: 0;
+    color: $color-text-secondary;
+    font-size: 1.05rem;
+  }
+}
+
+.card {
+  @include card-surface;
+  padding: 1.5rem;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1.25rem;
+  border-radius: $radius-md;
+  font-size: 0.925rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  white-space: nowrap;
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  &-sm {
+    padding: 0.45rem 0.85rem;
+    font-size: 0.825rem;
+  }
+
+  &-lg {
+    padding: 0.85rem 1.6rem;
+    font-size: 1rem;
+  }
+
+  &-primary {
+    background: $color-navy-700;
+    color: #ffffff;
+    box-shadow: $shadow-xs;
+
+    &:hover:not(:disabled) {
+      background: $color-navy-900;
+    }
+  }
+
+  &-accent {
+    background: $color-purple-600;
+    color: #ffffff;
+    box-shadow: $shadow-xs;
+
+    &:hover:not(:disabled) {
+      background: $color-purple-700;
+    }
+  }
+
+  &-outline {
+    background: #ffffff;
+    color: $color-navy-900;
+    border-color: $color-border-strong;
+
+    &:hover:not(:disabled) {
+      background: $color-bg-subtle;
+      border-color: $color-navy-700;
+    }
+  }
+
+  &-ghost {
+    background: transparent;
+    color: $color-text-secondary;
+
+    &:hover:not(:disabled) {
+      background: $color-bg-muted;
+      color: $color-navy-900;
+    }
+  }
+
+  &-danger {
+    background: $color-danger;
+    color: #ffffff;
+
+    &:hover:not(:disabled) {
+      background: #b91c1c;
+    }
+  }
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+
+  &-navy {
+    background: #EFF6FF;
+    color: $color-navy-700;
+  }
+
+  &-purple {
+    background: $color-purple-50;
+    color: $color-purple-700;
+  }
+
+  &-success {
+    background: $color-success-bg;
+    color: $color-success;
+  }
+
+  &-warning {
+    background: $color-warning-bg;
+    color: $color-warning;
+  }
+
+  &-danger {
+    background: $color-danger-bg;
+    color: $color-danger;
+  }
+
+  &-neutral {
+    background: $color-bg-muted;
+    color: $color-text-secondary;
+  }
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-bottom: 1rem;
+
+  label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: $color-navy-800;
+  }
+}
+
+.form-control {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.55rem 0.85rem;
+  font-size: 0.9rem;
+  color: $color-text-primary;
+  background: #ffffff;
+  border: 1px solid $color-border-strong;
+  border-radius: $radius-md;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+  &:focus {
+    @include focus-ring;
+  }
+
+  &.is-invalid {
+    border-color: $color-danger;
+  }
+}
+
+textarea.form-control {
+  min-height: 84px;
+}
+
+.field-error {
+  font-size: 0.78rem;
+  color: $color-danger;
+}
+
+.table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid $color-border;
+  border-radius: $radius-lg;
+  background: #ffffff;
+  box-shadow: $shadow-xs;
+  overscroll-behavior-x: contain;
+}
+
+table.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+
+  th {
+    text-align: left;
+    padding: 0.75rem 1rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: $color-text-muted;
+    background: $color-bg-subtle;
+    border-bottom: 1px solid $color-border;
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid $color-border;
+    color: $color-text-primary;
+    vertical-align: middle;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  tbody tr:hover {
+    background: #FAFBFF;
+  }
+}

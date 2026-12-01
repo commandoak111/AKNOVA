@@ -1,0 +1,27 @@
+@use 'variables' as *;
+
+@mixin respond-below($bp) {
+  @media (max-width: ($bp - 1px)) {
+    @content;
+  }
+}
+
+@mixin respond-above($bp) {
+  @media (min-width: $bp) {
+    @content;
+  }
+}
+
+@mixin card-surface {
+  background: $color-bg-page;
+  border: 1px solid $color-border;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-sm;
+}
+
+@mixin focus-ring {
+  outline: none;
+  border-color: $color-purple-600;
+  box-shadow: 0 0 0 3px rgba($color-purple-600, 0.14);
+}
+

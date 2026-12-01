@@ -1,0 +1,149 @@
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { LucideAngularModule, Plus, Pencil } from 'lucide-angular';
+import { BillingApiService } from '../../../../core/services/billing-api.service';
+import { ToastService } from '../../../../core/services/toast.service';
+import { Category } from '../../../../core/models/api.models';
+import { ModalComponent } from '../../../../shared/components/modal/modal.component';
+
+@Component({
+  selector: 'app-categories',
+  standalone: true,
+  imports: [ReactiveFormsModule, LucideAngularModule, ModalComponent],
+  template: `
+    <div class="page-head">
+      <div>
+        <h1>Product Categories</h1>
+        <p>Group products cleanly for fast counter lookup and reporting.</p>
+      </div>
+      <button type="button" class="btn btn-primary" (click)="openCreate()">
+        <lucide-icon [img]="Plus" [size]="16" />
+        <span>Add Category</span>
+      </button>
+    </div>
+
+    <div class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Category Name</th>
+            <th>Description</th>
+            <th>Products</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (cat of categories(); track cat.id) {
+            <tr>
+              <td><strong>{{ cat.name }}</strong></td>
+              <td>{{ cat.description || '—' }}</td>
+              <td>{{ cat.productCount }}</td>
+              <td>
+                <span class="badge" [class.badge-success]="cat.isActive" [class.badge-neutral]="!cat.isActive">
+                  {{ cat.isActive ? 'Active' : 'Inactive' }}
+                </span>
+              </td>
+              <td>
+                <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(cat)">
+                  <lucide-icon [img]="Pencil" [size]="14" />
+                  <span>Edit</span>
+                </button>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="empty-row">No categories yet. Add your first category.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <app-modal [open]="modalOpen()" [title]="editingId() ? 'Edit Category' : 'Add Category'" (closed)="modalOpen.set(false)">
+      <form [formGroup]="form" (ngSubmit)="save()">
+        <div class="form-group">
+          <label>Name *</label>
+          <input type="text" class="form-control" formControlName="name" placeholder="e.g. Beverages" />
+        </div>
+        <div class="form-group">
+          <label>Description</label>
+          <textarea rows="3" class="form-control" formControlName="description" placeholder="Optional category notes"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="check-row"><input type="checkbox" formControlName="isActive" /> Active</label>
+        </div>
+        <button type="submit" class="btn btn-primary" [disabled]="saving()">
+          {{ saving() ? 'Saving...' : 'Save Category' }}
+        </button>
+      </form>
+    </app-modal>
+  `,
+  styles: [`
+    .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
+    .empty-row { text-align: center; padding: 2rem; color: #64748b; }
+    .check-row { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+  `]
+})
+export class CategoriesComponent implements OnInit {
+  private readonly api = inject(BillingApiService);
+  private readonly fb = inject(FormBuilder);
+  private readonly toast = inject(ToastService);
+
+  readonly categories = signal<Category[]>([]);
+  readonly modalOpen = signal(false);
+  readonly editingId = signal<string | null>(null);
+  readonly saving = signal(false);
+
+  readonly Plus = Plus;
+  readonly Pencil = Pencil;
+
+  readonly form = this.fb.nonNullable.group({
+    name: ['', [Validators.required]],
+    description: [''],
+    isActive: [true]
+  });
+
+  ngOnInit(): void {
+    this.load();
+  }
+
+  load(): void {
+    this.api.getCategories().subscribe((res) => this.categories.set(res));
+  }
+
+  openCreate(): void {
+    this.editingId.set(null);
+    this.form.reset({ name: '', description: '', isActive: true });
+    this.modalOpen.set(true);
+  }
+
+  openEdit(cat: Category): void {
+    this.editingId.set(cat.id);
+    this.form.reset({ name: cat.name, description: cat.description || '', isActive: cat.isActive });
+    this.modalOpen.set(true);
+  }
+
+  save(): void {
+    if (this.form.invalid) {
+      this.form.markAllAsTouched();
+      return;
+    }
+    this.saving.set(true);
+    const val = this.form.getRawValue();
+    const id = this.editingId();
+    const req$ = id ? this.api.updateCategory(id, val) : this.api.createCategory(val);
+
+    req$.subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.modalOpen.set(false);
+        this.toast.success('Category saved');
+        this.load();
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.toast.error('Save failed', err?.error?.detail || 'Could not save category.');
+      }
+    });
+  }
+}
+

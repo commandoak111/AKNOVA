@@ -1,0 +1,167 @@
+using Aknova.Application.Common;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using QuestPDF.Infrastructure;
+
+namespace Aknova.Infrastructure.Documents;
+
+public sealed class QuestPdfInvoiceService : IInvoicePdfService
+{
+    static QuestPdfInvoiceService()
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+    }
+
+    public byte[] GenerateInvoicePdf(InvoicePdfData data)
+    {
+        var document = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(28);
+                page.DefaultTextStyle(x => x.FontSize(10).FontColor("#0F172A"));
+
+                page.Header().Column(col =>
+                {
+                    col.Item().Row(row =>
+                    {
+                        row.RelativeItem().Column(left =>
+                        {
+                            left.Item().Text(data.BusinessName).Bold().FontSize(16).FontColor("#1E3A8A");
+                            left.Item().Text(data.Address).FontSize(9).FontColor("#475569");
+                            left.Item().Text($"Phone: {data.Phone}  |  Email: {data.Email}").FontSize(9).FontColor("#475569");
+                            if (data.IsGstRegistered && !string.IsNullOrWhiteSpace(data.Gstin))
+                            {
+                                left.Item().Text($"GSTIN: {data.Gstin}").SemiBold().FontSize(9);
+                            }
+                        });
+
+                        row.ConstantItem(180).AlignRight().Column(right =>
+                        {
+                            right.Item().Text(data.IsGstRegistered ? "TAX INVOICE" : "RETAIL INVOICE")
+                                .Bold().FontSize(14).FontColor("#6D28D9");
+                            right.Item().Text($"Invoice #: {data.InvoiceNumber}").SemiBold();
+                            right.Item().Text($"Date: {data.InvoiceDate:dd MMM yyyy HH:mm}").FontSize(9).FontColor("#475569");
+                            right.Item().Text($"Status: {data.Status}").FontSize(9).Bold()
+                                .FontColor(data.Status == "Cancelled" ? "#DC2626" : "#059669");
+                        });
+                    });
+
+                    col.Item().PaddingTop(10).LineHorizontal(1).LineColor("#E2E8F0");
+                });
+
+                page.Content().PaddingVertical(14).Column(col =>
+                {
+                    col.Item().PaddingBottom(10).Column(cust =>
+                    {
+                        cust.Item().Text("Billed To:").SemiBold().FontSize(9).FontColor("#64748B");
+                        cust.Item().Text(data.CustomerName).SemiBold();
+                        if (!string.IsNullOrWhiteSpace(data.CustomerPhone))
+                            cust.Item().Text($"Phone: {data.CustomerPhone}").FontSize(9);
+                        if (data.IsGstRegistered && !string.IsNullOrWhiteSpace(data.CustomerGstin))
+                            cust.Item().Text($"Customer GSTIN: {data.CustomerGstin}").FontSize(9);
+                    });
+
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(columns =>
+                        {
+                            columns.ConstantColumn(28);
+                            columns.RelativeColumn(3);
+                            columns.ConstantColumn(55);
+                            columns.ConstantColumn(65);
+                            columns.ConstantColumn(55);
+                            columns.ConstantColumn(60);
+                            columns.ConstantColumn(75);
+                        });
+
+                        table.Header(header =>
+                        {
+                            static IContainer HeaderStyle(IContainer c) =>
+                                c.Background("#F8FAFC").BorderBottom(1).BorderColor("#CBD5E1").Padding(6);
+
+                            header.Cell().Element(HeaderStyle).Text("#").SemiBold();
+                            header.Cell().Element(HeaderStyle).Text("Item").SemiBold();
+                            header.Cell().Element(HeaderStyle).AlignRight().Text("Qty").SemiBold();
+                            header.Cell().Element(HeaderStyle).AlignRight().Text("Rate").SemiBold();
+                            header.Cell().Element(HeaderStyle).AlignRight().Text("Disc").SemiBold();
+                            header.Cell().Element(HeaderStyle).AlignRight().Text(data.TaxLabel).SemiBold();
+                            header.Cell().Element(HeaderStyle).AlignRight().Text("Total").SemiBold();
+                        });
+
+                        for (var i = 0; i < data.Items.Count; i++)
+                        {
+                            var item = data.Items[i];
+                            static IContainer CellStyle(IContainer c) =>
+                                c.BorderBottom(1).BorderColor("#F1F5F9").Padding(6);
+
+                            table.Cell().Element(CellStyle).Text((i + 1).ToString());
+                            table.Cell().Element(CellStyle).Column(itemCol =>
+                            {
+                                itemCol.Item().Text(item.ProductName).SemiBold();
+                                if (!string.IsNullOrWhiteSpace(item.HsnSac))
+                                    itemCol.Item().Text($"HSN/SAC: {item.HsnSac}").FontSize(8).FontColor("#64748B");
+                            });
+                            table.Cell().Element(CellStyle).AlignRight().Text($"{item.Quantity:0.##} {item.Unit}");
+                            table.Cell().Element(CellStyle).AlignRight().Text($"₹{item.UnitPrice:N2}");
+                            table.Cell().Element(CellStyle).AlignRight().Text($"₹{item.DiscountAmount:N2}");
+                            table.Cell().Element(CellStyle).AlignRight().Text($"₹{item.TaxAmount:N2}");
+                            table.Cell().Element(CellStyle).AlignRight().Text($"₹{item.LineTotal:N2}").SemiBold();
+                        }
+                    });
+
+                    col.Item().PaddingTop(14).Row(row =>
+                    {
+                        row.RelativeItem().Column(left =>
+                        {
+                            left.Item().Text("Payment Breakdown").SemiBold().FontSize(9).FontColor("#475569");
+                            foreach (var p in data.Payments)
+                            {
+                                var refPart = string.IsNullOrWhiteSpace(p.ReferenceNumber) ? "" : $" (Ref: {p.ReferenceNumber})";
+                                left.Item().Text($"• {p.Method}: ₹{p.Amount:N2}{refPart}").FontSize(9);
+                            }
+                        });
+
+                        row.ConstantItem(220).Column(totals =>
+                        {
+                            totals.Item().Row(r =>
+                            {
+                                r.RelativeItem().Text("Subtotal:");
+                                r.ConstantItem(90).AlignRight().Text($"₹{data.Subtotal:N2}");
+                            });
+                            totals.Item().Row(r =>
+                            {
+                                r.RelativeItem().Text("Discount:");
+                                r.ConstantItem(90).AlignRight().Text($"-₹{data.DiscountAmount:N2}");
+                            });
+                            totals.Item().Row(r =>
+                            {
+                                r.RelativeItem().Text($"{data.TaxLabel}:");
+                                r.ConstantItem(90).AlignRight().Text($"₹{data.TaxAmount:N2}");
+                            });
+                            totals.Item().PaddingTop(4).BorderTop(1).BorderColor("#CBD5E1").PaddingTop(4).Row(r =>
+                            {
+                                r.RelativeItem().Text("Grand Total:").Bold().FontSize(12);
+                                r.ConstantItem(90).AlignRight().Text($"₹{data.GrandTotal:N2}").Bold().FontSize(12).FontColor("#1E3A8A");
+                            });
+                        });
+                    });
+                });
+
+                page.Footer().Column(col =>
+                {
+                    col.Item().LineHorizontal(1).LineColor("#E2E8F0");
+                    col.Item().PaddingTop(6).Row(row =>
+                    {
+                        row.RelativeItem().Text(data.InvoiceFooterNote).FontSize(9).FontColor("#475569");
+                        row.ConstantItem(140).AlignRight().Text("Powered by AKNOVA").FontSize(8).FontColor("#94A3B8");
+                    });
+                });
+            });
+        });
+
+        return document.GeneratePdf();
+    }
+}
+

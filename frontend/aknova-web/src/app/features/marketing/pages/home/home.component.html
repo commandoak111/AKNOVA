@@ -1,0 +1,658 @@
+<!-- Hero Section -->
+<section class="hero-section">
+  <div class="container hero-grid">
+    <div class="hero-copy">
+      <span class="hero-badge">
+        <lucide-icon [img]="Sparkles" [size]="14" />
+        <span>Meet {{ brand().brandName }} &bull; Web Engineering &amp; Cloud Billing Studio</span>
+      </span>
+      <h1>
+        We Build <span class="headline-accent">High-Trust Business Websites</span> &amp;
+        Cloud Billing Software for SMEs
+      </h1>
+      <p class="hero-lead">
+        {{ brand().brandName }} is a modern software engineering studio based in {{ brand().location }}.
+        The crisp design and speed you see on this website is the exact standard we deliver in
+        our <strong>Basic</strong>, <strong>Professional</strong>, and
+        <strong>E-commerce</strong> packages—alongside our own cloud retail billing platform.
+      </p>
+
+      <div class="hero-ctas">
+        <a routerLink="/website-services" class="btn btn-primary btn-lg">
+          <lucide-icon [img]="Globe" [size]="18" />
+          <span>Get a Website</span>
+        </a>
+        <a routerLink="/billing-software" class="btn btn-accent btn-lg">
+          <lucide-icon [img]="Receipt" [size]="18" />
+          <span>Try Billing Software</span>
+        </a>
+        <a [href]="whatsappUrl" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-lg">
+          <lucide-icon [img]="MessageCircle" [size]="18" />
+          <span>WhatsApp Us</span>
+        </a>
+      </div>
+
+      <div class="hero-trust">
+        <div>
+          <strong>Custom UI, Not Templates</strong>
+          <span>Handcrafted Responsive Layouts</span>
+        </div>
+        <div>
+          <strong>₹5,999 Onwards</strong>
+          <span>Basic, Pro &amp; E-commerce Sites</span>
+        </div>
+        <div>
+          <strong>Full-Stack Team</strong>
+          <span>Websites + Cloud Retail SaaS</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive Product Showcase -->
+    <div class="hero-preview">
+      <div class="preview-window" [class.mobile-frame]="deviceMode() === 'mobile'">
+        <div class="preview-topbar">
+          <div class="dots">
+            <span></span><span></span><span></span>
+          </div>
+          <div class="preview-tabs" role="tablist">
+            <button type="button" [class.active]="previewTab() === 'website'" (click)="previewTab.set('website')">
+              SME Websites
+            </button>
+            <button type="button" [class.active]="previewTab() === 'pos'" (click)="previewTab.set('pos')">
+              Cloud POS
+            </button>
+            <button type="button" [class.active]="previewTab() === 'reports'" (click)="previewTab.set('reports')">
+              Profit &amp; Stock
+            </button>
+          </div>
+          <div class="device-toggle" aria-label="Switch preview viewport">
+            <button
+              type="button"
+              [class.active]="deviceMode() === 'desktop'"
+              (click)="deviceMode.set('desktop')"
+              title="Desktop View">
+              <lucide-icon [img]="Monitor" [size]="14" />
+            </button>
+            <button
+              type="button"
+              [class.active]="deviceMode() === 'mobile'"
+              (click)="deviceMode.set('mobile')"
+              title="Mobile View">
+              <lucide-icon [img]="Smartphone" [size]="14" />
+            </button>
+          </div>
+        </div>
+
+        <div class="preview-body">
+          @if (previewTab() === 'website') {
+            <div class="preview-web-card">
+              <div class="web-hero-mock">
+                <span class="badge badge-purple">Our Website Standard</span>
+                <h3>Designed to Make Your Business Look Established from Day One</h3>
+                <p>
+                  Every Basic &amp; Professional site we ship is responsive, fast-loading, SEO-structured,
+                  and wired directly to WhatsApp and enquiry forms.
+                </p>
+                <div class="web-mock-pills">
+                  <span><lucide-icon [img]="Check" [size]="13" /> Mobile-First Design</span>
+                  <span><lucide-icon [img]="Check" [size]="13" /> WhatsApp Integration</span>
+                  <span><lucide-icon [img]="Check" [size]="13" /> On-Page SEO</span>
+                </div>
+              </div>
+              <div class="web-metrics-row">
+                @for (pkg of websitePackages().slice(0, 3); track pkg.code) {
+                  <div>
+                    <strong>{{ pkg.pricePrefix ? pkg.pricePrefix + ' ' : '' }}{{ pkg.price | inr }}</strong>
+                    <small>{{ pkg.name }}</small>
+                  </div>
+                }
+              </div>
+            </div>
+          } @else if (previewTab() === 'pos') {
+            <div class="preview-kpis">
+              <div class="mini-kpi">
+                <small>Today's Counter</small>
+                <strong>₹42,850</strong>
+                <span class="badge badge-success">38 Paid Bills</span>
+              </div>
+              <div class="mini-kpi">
+                <small>Payment Modes</small>
+                <strong>Split Ready</strong>
+                <span class="badge badge-purple">Cash • UPI • Card</span>
+              </div>
+            </div>
+
+            <div class="preview-invoice-card">
+              <div class="preview-invoice-head">
+                <div>
+                  <strong>POS Quick Checkout</strong>
+                  <small>KFM-202612-0041 &bull; Barcode &amp; F2 Ready</small>
+                </div>
+                <span class="badge badge-navy">GST Optional</span>
+              </div>
+              <div class="preview-rows">
+                <div class="preview-row">
+                  <span>Royal Basmati Rice (5kg) &times; 2</span>
+                  <strong>₹1,180.00</strong>
+                </div>
+                <div class="preview-row">
+                  <span>Cold-Pressed Groundnut Oil (1L) &times; 3</span>
+                  <strong>₹960.00</strong>
+                </div>
+                <div class="preview-row">
+                  <span>Configurable Tax / MRP Inclusive</span>
+                  <strong>₹107.00</strong>
+                </div>
+                <div class="preview-row preview-total">
+                  <span>Grand Total (PDF &amp; 80mm Print)</span>
+                  <strong>₹2,247.00</strong>
+                </div>
+              </div>
+            </div>
+          } @else {
+            <div class="preview-kpis">
+              <div class="mini-kpi">
+                <small>Est. Gross Profit</small>
+                <strong class="profit-val">₹1,24,600</strong>
+                <span class="badge badge-success">CSV Export Ready</span>
+              </div>
+              <div class="mini-kpi">
+                <small>Low-Stock Alerts</small>
+                <strong>3 SKUs</strong>
+                <span class="badge badge-warning">Reorder Triggered</span>
+              </div>
+            </div>
+
+            <div class="preview-invoice-card">
+              <div class="preview-invoice-head">
+                <div>
+                  <strong>Payment &amp; Inventory Health</strong>
+                  <small>Real-time IST day boundary &amp; Audit Trail</small>
+                </div>
+                <span class="badge badge-purple">Multi-Staff</span>
+              </div>
+              <div class="bar-list">
+                <div class="bar-row">
+                  <span>UPI Collections</span>
+                  <div class="bar-track"><div class="bar-fill" style="width: 58%"></div></div>
+                  <strong>58%</strong>
+                </div>
+                <div class="bar-row">
+                  <span>Cash Counter</span>
+                  <div class="bar-track"><div class="bar-fill navy" style="width: 28%"></div></div>
+                  <strong>28%</strong>
+                </div>
+                <div class="bar-row">
+                  <span>Card POS</span>
+                  <div class="bar-track"><div class="bar-fill slate" style="width: 14%"></div></div>
+                  <strong>14%</strong>
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Who We Are Section -->
+<section class="who-we-are-section">
+  <div class="container who-grid">
+    <div class="who-story">
+      <span class="eyebrow-pill">Who We Are</span>
+      <h2>A Product-Minded Engineering Studio Built for Local &amp; Growing Businesses</h2>
+      <p>
+        Most small businesses are forced to choose between generic, slow templates from freelancers
+        or overpriced agencies. <strong>{{ brand().brandName }}</strong> bridges that gap.
+      </p>
+      <p>
+        We are software engineers and UI/UX designers building two things exceptionally well:
+        <strong>credible business websites</strong> that convert visitors into enquiries, and
+        <strong>cloud billing software</strong> trusted at retail counters every day.
+      </p>
+      <div class="who-actions">
+        <a routerLink="/about" class="btn btn-outline btn-sm">More About {{ brand().brandName }} &rarr;</a>
+        <a routerLink="/portfolio" class="btn btn-ghost btn-sm">View Sample Work</a>
+      </div>
+    </div>
+
+    <div class="who-proofs">
+      <div class="proof-card">
+        <div class="proof-icon navy"><lucide-icon [img]="MonitorSmartphone" [size]="20" /></div>
+        <div>
+          <h3>SaaS-Grade Craft on Every Package</h3>
+          <p>Whether you choose our ₹5,999 Basic site or ₹9,999 Professional tier, your website gets clean spacing, modern typography, and zero template clutter.</p>
+        </div>
+      </div>
+
+      <div class="proof-card">
+        <div class="proof-icon purple"><lucide-icon [img]="Zap" [size]="20" /></div>
+        <div>
+          <h3>Built to Win Enquiries, Not Just Exist</h3>
+          <p>Strategic headlines, fast mobile rendering, instant WhatsApp buttons, and structured SEO so local customers actually reach out.</p>
+        </div>
+      </div>
+
+      <div class="proof-card">
+        <div class="proof-icon navy"><lucide-icon [img]="ShieldCheck" [size]="20" /></div>
+        <div>
+          <h3>One Reliable Partner for Web &amp; Billing</h3>
+          <p>Launch your storefront today and plug in our multi-tenant POS billing &amp; inventory platform whenever your counter is ready to scale.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Modern Website Capabilities Showcase (Dark Navy Contrast Band) -->
+<section class="capabilities-band">
+  <div class="container">
+    <div class="cap-header">
+      <div>
+        <span class="cap-eyebrow">Built-In Modern Features</span>
+        <h2>Not Just Static Pages—Interactive Tools That Convert Visitors</h2>
+      </div>
+      <p>Try the floating <strong>Chat with {{ brand().brandName }}</strong> widget on the bottom-right, or toggle Desktop/Mobile above. We ship these modern experiences for our clients.</p>
+    </div>
+
+    <div class="cap-grid">
+      <div class="cap-card">
+        <lucide-icon [img]="MessageSquare" [size]="20" />
+        <h3>Interactive Chatbox</h3>
+        <p>Instant FAQ answers + built-in callback capture so visitors never bounce without leaving a lead.</p>
+      </div>
+      <div class="cap-card">
+        <lucide-icon [img]="MessageCircle" [size]="20" />
+        <h3>One-Tap WhatsApp</h3>
+        <p>Pre-filled WhatsApp enquiries route directly to your business phone from mobile and desktop.</p>
+      </div>
+      <div class="cap-card">
+        <lucide-icon [img]="SlidersHorizontal" [size]="20" />
+        <h3>Interactive Estimators</h3>
+        <p>Custom package calculators and quote builders tailored to your service pricing.</p>
+      </div>
+      <div class="cap-card">
+        <lucide-icon [img]="MonitorSmartphone" [size]="20" />
+        <h3>Responsive Mobile UI</h3>
+        <p>Sharp layouts tested across phones, tablets, and wide desktop screens.</p>
+      </div>
+      <div class="cap-card">
+        <lucide-icon [img]="SearchCheck" [size]="20" />
+        <h3>Technical SEO Ready</h3>
+        <p>Clean semantic HTML, fast bundle delivery, and structured metadata for Google visibility.</p>
+      </div>
+      <div class="cap-card">
+        <lucide-icon [img]="Receipt" [size]="20" />
+        <h3>E-commerce &amp; Billing Sync</h3>
+        <p>Upgrade seamlessly into shopping carts, UPI/Card payments, and back-office billing.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Interactive Package Configurator + Website Packages -->
+<section class="section section-subtle">
+  <div class="container">
+    <div class="section-header">
+      <span class="eyebrow">Website Development</span>
+      <h2>Configure &amp; Choose Your Website Package</h2>
+      <p>
+        Explore our interactive quote builder below or pick directly from our three transparent packages.
+      </p>
+    </div>
+
+    <!-- Interactive Configurator -->
+    <div class="card configurator-card">
+      <div class="conf-left">
+        <span class="badge badge-purple">Interactive Quote Estimator</span>
+        <h3>Build Your Ideal Setup</h3>
+
+        <div class="conf-group">
+          <label>1. What kind of website do you need?</label>
+          <div class="conf-pills">
+            @for (pkg of websitePackages(); track pkg.code) {
+              <button type="button" [class.active]="selectedSiteCode() === pkg.code" (click)="selectedSiteCode.set(pkg.code)">
+                {{ pkg.name }}
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="conf-group">
+          <label>2. Add Cloud Billing &amp; Inventory SaaS?</label>
+          <div class="conf-pills">
+            <button type="button" [class.active]="billingAddonCode() === 'NONE'" (click)="billingAddonCode.set('NONE')">
+              Website Only
+            </button>
+            @for (plan of billingPlans().slice(0, 3); track plan.code) {
+              <button type="button" [class.active]="billingAddonCode() === plan.code" (click)="billingAddonCode.set(plan.code)">
+                + {{ plan.name }} ({{ plan.monthlyPrice | inr }}/mo)
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+
+      @if (configuredWebsite()) {
+        <div class="conf-summary">
+          <small>Recommended Setup</small>
+          <h4>{{ configuredWebsite()!.name }}</h4>
+          <div class="conf-price">
+            @if (configuredWebsite()!.pricePrefix) { <span>{{ configuredWebsite()!.pricePrefix }}</span> }
+            <strong>{{ configuredWebsite()!.price | inr }}</strong>
+            <small>one-time website</small>
+          </div>
+          @if (configuredBilling()) {
+            <div class="conf-addon">
+              + {{ configuredBilling()!.name }} Billing SaaS: <strong>{{ configuredBilling()!.monthlyPrice | inr }}/month</strong>
+            </div>
+          }
+          <div class="conf-delivery">
+            <lucide-icon [img]="Clock" [size]="14" />
+            <span>Estimated launch: {{ configuredWebsite()!.deliveryEstimate }}</span>
+          </div>
+          <button type="button" class="btn btn-accent conf-cta" (click)="requestConfiguredQuote()">
+            <span>Request This Setup</span>
+            <lucide-icon [img]="ArrowRight" [size]="16" />
+          </button>
+        </div>
+      }
+    </div>
+
+    <div class="grid-3">
+      @for (pkg of websitePackages(); track pkg.id) {
+        <div class="card pricing-card" [class.featured]="pkg.isPopular">
+          @if (pkg.isPopular) {
+            <span class="popular-tag">Most Popular</span>
+          }
+          <span class="audience-chip">{{ pkg.audienceLabel }}</span>
+          <div class="card-head">
+            <h3>{{ pkg.name }}</h3>
+            <p>{{ pkg.tagline }}</p>
+          </div>
+          <div class="price-row">
+            @if (pkg.pricePrefix) {
+              <span class="price-prefix">{{ pkg.pricePrefix }}</span>
+            }
+            <span class="price-amount">{{ pkg.price | inr }}</span>
+          </div>
+          <div class="delivery-pill">
+            <lucide-icon [img]="Clock" [size]="14" />
+            <span>Delivery: {{ pkg.deliveryEstimate }}</span>
+          </div>
+          <ul class="feature-list">
+            @for (feat of pkg.features; track feat) {
+              <li>
+                <lucide-icon [img]="Check" [size]="16" />
+                <span>{{ feat }}</span>
+              </li>
+            }
+          </ul>
+          <button
+            type="button"
+            class="btn"
+            [class.btn-accent]="pkg.isPopular"
+            [class.btn-outline]="!pkg.isPopular"
+            (click)="openWebsiteEnquiry(pkg.name + ' (₹' + pkg.price.toLocaleString('en-IN') + ')')">
+            <span>Enquire for {{ pkg.name }}</span>
+            <lucide-icon [img]="ArrowRight" [size]="16" />
+          </button>
+        </div>
+      }
+    </div>
+  </div>
+</section>
+
+<!-- Featured Sample Work -->
+<section class="section">
+  <div class="container">
+    <div class="section-header">
+      <span class="eyebrow">What We Deliver</span>
+      <h2>Representative Websites &amp; Retail Deployments</h2>
+      <p>Sample projects illustrating the architecture and business outcomes behind our packages.</p>
+    </div>
+
+    <div class="grid-3">
+      @for (work of featuredWork; track work.id) {
+        <div class="card work-card">
+          <div class="work-top">
+            <span class="badge badge-navy">{{ work.category }}</span>
+            <span class="badge badge-neutral">Sample Project</span>
+          </div>
+          <h3>{{ work.title }}</h3>
+          <small class="work-industry">{{ work.industry }}</small>
+          <p>{{ work.summary }}</p>
+          <div class="work-outcomes">
+            @for (out of work.outcomes.slice(0, 2); track out) {
+              <span><lucide-icon [img]="Check" [size]="13" /> {{ out }}</span>
+            }
+          </div>
+        </div>
+      }
+    </div>
+
+    <div class="center-cta">
+      <a routerLink="/portfolio" class="btn btn-outline">
+        <span>Explore Full Sample Portfolio</span>
+        <lucide-icon [img]="ArrowRight" [size]="16" />
+      </a>
+    </div>
+  </div>
+</section>
+
+<!-- Billing Software Highlights -->
+<section class="section section-subtle">
+  <div class="container">
+    <div class="section-header">
+      <span class="eyebrow">Cloud Billing Product</span>
+      <h2>Everything Your Retail Counter Needs in One SaaS</h2>
+      <p>Fast invoicing, live stock updates, GST or non-GST tax flexibility, and strict multi-tenant data isolation.</p>
+    </div>
+
+    <div class="grid-3">
+      @for (item of billingHighlights; track item.title) {
+        <div class="card feature-card">
+          <div class="icon-box">
+            <lucide-icon [img]="iconMap[item.iconKey]" [size]="20" />
+          </div>
+          <h3>{{ item.title }}</h3>
+          <p>{{ item.description }}</p>
+        </div>
+      }
+    </div>
+
+    <!-- Live Demo Invite Bar -->
+    <div class="demo-invite card">
+      <div>
+        <span class="badge badge-purple">Interactive Product Demo</span>
+        <h3>Want to See the Billing Counter &amp; Admin Portal Live?</h3>
+        <p>Book a 15-minute guided walkthrough with our engineers or create your own 14-day free shop workspace.</p>
+      </div>
+      <div class="demo-invite-actions">
+        <button type="button" class="btn btn-accent" (click)="openDemoModal()">Book Free Demo</button>
+        <a routerLink="/auth/register" class="btn btn-primary">Create Free Workspace</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Why Choose Us -->
+<section class="section">
+  <div class="container">
+    <div class="section-header">
+      <span class="eyebrow">Why {{ brand().brandName }}</span>
+      <h2>Engineered for Reliability, Security &amp; Speed</h2>
+      <p>Clean software built with enterprise discipline—without enterprise prices.</p>
+    </div>
+
+    <div class="grid-2">
+      @for (reason of whyChoose; track reason.title) {
+        <div class="card reason-card">
+          <div class="reason-icon">
+            <lucide-icon [img]="ShieldCheck" [size]="20" />
+          </div>
+          <div>
+            <h3>{{ reason.title }}</h3>
+            <p>{{ reason.description }}</p>
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+</section>
+
+<!-- Development Process -->
+<section class="section section-subtle">
+  <div class="container">
+    <div class="section-header">
+      <span class="eyebrow">How We Work</span>
+      <h2>Our 4-Stage Delivery Process</h2>
+      <p>Predictable milestones from initial discovery call to live launch and ongoing support.</p>
+    </div>
+
+    <div class="grid-4">
+      @for (step of processSteps; track step.step) {
+        <div class="card process-card">
+          <span class="step-num">{{ step.step }}</span>
+          <h3>{{ step.title }}</h3>
+          <p>{{ step.description }}</p>
+        </div>
+      }
+    </div>
+  </div>
+</section>
+
+<!-- Pricing Preview -->
+<section class="section">
+  <div class="container">
+    <div class="section-header">
+      <span class="eyebrow">Billing SaaS Pricing</span>
+      <h2>Predictable Monthly Plans for Retail Shops</h2>
+      <p>Start small and upgrade seamlessly as your team and catalogue expand.</p>
+    </div>
+
+    <div class="grid-4">
+      @for (plan of billingPlans(); track plan.id) {
+        <div class="card plan-mini" [class.featured]="plan.code === 'STANDARD'">
+          <div class="plan-mini-head">
+            <strong>{{ plan.name }}</strong>
+            @if (plan.code === 'STANDARD') {
+              <span class="badge badge-purple">Popular</span>
+            }
+          </div>
+          <div class="plan-mini-price">
+            {{ plan.monthlyPrice | inr }}<span>/month</span>
+          </div>
+          <p class="plan-limits">{{ plan.maxUsers }} Users &bull; {{ plan.maxProducts }} Products</p>
+          <p class="plan-desc">{{ plan.features[0] || 'Cloud retail billing & stock tracking' }}</p>
+          <a routerLink="/billing-software" class="btn btn-outline btn-sm">Compare Plan &amp; Demo</a>
+        </div>
+      }
+    </div>
+  </div>
+</section>
+
+<!-- Sample Testimonials -->
+<section class="section section-subtle">
+  <div class="container">
+    <div class="section-header">
+      <span class="eyebrow">Sample Customer Stories</span>
+      <h2>Designed for Real-World Shops &amp; Service Teams</h2>
+      <p>Representative sample feedback illustrating how SMEs adopt {{ brand().brandName }} websites and billing software.</p>
+    </div>
+
+    <div class="grid-3">
+      @for (t of testimonials; track t.author) {
+        <div class="card testimonial-card">
+          <div class="testimonial-top">
+            <div class="stars" aria-label="5 stars">
+              <lucide-icon [img]="Star" [size]="15" />
+              <lucide-icon [img]="Star" [size]="15" />
+              <lucide-icon [img]="Star" [size]="15" />
+              <lucide-icon [img]="Star" [size]="15" />
+              <lucide-icon [img]="Star" [size]="15" />
+            </div>
+            <span class="badge badge-neutral">Sample Testimonial</span>
+          </div>
+          <p class="quote-text">"{{ t.quote }}"</p>
+          <div class="quote-author">
+            <strong>{{ t.author }}</strong>
+            <small>{{ t.role }}, {{ t.company }}</small>
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+</section>
+
+<!-- FAQ Section -->
+<section class="section">
+  <div class="container faq-container">
+    <div class="section-header">
+      <span class="eyebrow">FAQ</span>
+      <h2>Frequently Asked Questions</h2>
+      <p>Clear answers about website delivery timelines, GST settings, and multi-tenant data isolation.</p>
+    </div>
+
+    <div class="faq-list">
+      @for (faq of faqs; track faq.question; let i = $index) {
+        <div class="faq-item" [class.open]="openFaqIndex() === i">
+          <button type="button" class="faq-trigger" (click)="toggleFaq(i)">
+            <span>{{ faq.question }}</span>
+            <lucide-icon [img]="ChevronDown" [size]="18" class="faq-chevron" />
+          </button>
+          @if (openFaqIndex() === i) {
+            <div class="faq-answer">{{ faq.answer }}</div>
+          }
+        </div>
+      }
+    </div>
+  </div>
+</section>
+
+<!-- Final Contact CTA -->
+<section class="section cta-banner-section">
+  <div class="container">
+    <div class="cta-banner">
+      <div>
+        <h2>Ready to Launch Your Website or Upgrade Your Billing Counter?</h2>
+        <p>Talk with our team for a custom website quote or start your cloud billing workspace today.</p>
+      </div>
+      <div class="cta-banner-actions">
+        <a routerLink="/contact" class="btn btn-accent btn-lg">Contact {{ brand().brandName }}</a>
+        <a routerLink="/auth/register" class="btn btn-outline btn-lg cta-light-btn">Register Your Business</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Project Enquiry Modal -->
+<app-modal
+  [open]="enquiryModalOpen()"
+  title="Start Your Website Project"
+  subtitle="Share your requirements and our team will get back with a tailored plan."
+  (closed)="enquiryModalOpen.set(false)">
+  <app-enquiry-form
+    enquiryType="WebsiteProject"
+    [selectedPackage]="selectedPackage()"
+    packageLabel="Website Package"
+    [packageOptions]="packageOptionLabels()"
+    submitLabel="Request Website Quote"
+    (completed)="enquiryModalOpen.set(false)" />
+</app-modal>
+
+<!-- Billing Demo Modal -->
+<app-modal
+  [open]="demoModalOpen()"
+  title="Book a Guided Billing Software Demo"
+  subtitle="See POS checkout, thermal/PDF bills, stock alerts, and GST flexibility in action."
+  (closed)="demoModalOpen.set(false)">
+  <app-enquiry-form
+    enquiryType="BillingDemo"
+    packageLabel="Interested Plan"
+    [packageOptions]="planOptionLabels()"
+    submitLabel="Book Free Demo"
+    (completed)="demoModalOpen.set(false)" />
+</app-modal>

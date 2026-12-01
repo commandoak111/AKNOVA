@@ -1,0 +1,21 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.log
+
+# Node / Angular
+node_modules/
+dist/
+.angular/
+tmp/
+out-tsc/
+
+# Environment / Secrets
+.env
+appsettings.*.local.json
+!appsettings.json
+!appsettings.Development.json
+

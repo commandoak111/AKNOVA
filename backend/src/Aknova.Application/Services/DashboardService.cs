@@ -1,0 +1,78 @@
+using Aknova.Application.Common;
+using Aknova.Application.DTOs;
+using Aknova.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace Aknova.Application.Services;
+
+public interface IDashboardService
+{
+    Task<DashboardSummaryDto> GetSummaryAsync(CancellationToken ct = default);
+}
+
+public sealed class DashboardService(IAppDbContext db, ITenantContext tenantContext) : IDashboardService
+{
+    public async Task<DashboardSummaryDto> GetSummaryAsync(CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+
+        var tzId = await db.BusinessSettings
+            .Where(s => s.BusinessId == businessId)
+            .Select(s => s.TimeZoneId)
+            .FirstOrDefaultAsync(ct);
+
+        var tz = TimeZoneHelper.Resolve(tzId);
+        var localToday = TimeZoneHelper.GetLocalToday(tz);
+        var (todayStart, _) = TimeZoneHelper.GetLocalDayRangeUtc(localToday, tz);
+        var (monthStart, _) = TimeZoneHelper.GetLocalMonthRangeUtc(localToday.Year, localToday.Month, tz);
+
+        var paidMonthInvoices = await db.Invoices
+            .Where(i => i.Status == InvoiceStatus.Paid && i.InvoiceDate >= monthStart)
+            .Select(i => new { i.InvoiceDate, i.GrandTotal })
+            .ToListAsync(ct);
+
+        var todayList = paidMonthInvoices.Where(i => i.InvoiceDate >= todayStart).ToList();
+
+        var totalProducts = await db.Products.CountAsync(p => p.IsActive, ct);
+        var totalCustomers = await db.Customers.CountAsync(c => c.IsActive, ct);
+
+        var lowStockEntities = await db.Products
+            .Include(p => p.Category)
+            .Where(p => p.IsActive && p.CurrentStock <= p.ReorderLevel)
+            .OrderBy(p => p.CurrentStock)
+            .Take(8)
+            .ToListAsync(ct);
+
+        var lowStockCount = await db.Products.CountAsync(p => p.IsActive && p.CurrentStock <= p.ReorderLevel, ct);
+
+        var recent = await db.Invoices
+            .Include(i => i.Customer)
+            .Include(i => i.Payments)
+            .OrderByDescending(i => i.InvoiceDate)
+            .Take(6)
+            .ToListAsync(ct);
+
+        return new DashboardSummaryDto(
+            todayList.Sum(x => x.GrandTotal),
+            todayList.Count,
+            paidMonthInvoices.Sum(x => x.GrandTotal),
+            paidMonthInvoices.Count,
+            totalProducts,
+            lowStockCount,
+            totalCustomers,
+            lowStockEntities.Select(ProductService.Map).ToList(),
+            recent.Select(i => new InvoiceSummaryDto(
+                i.Id,
+                i.InvoiceNumber,
+                i.InvoiceDate,
+                i.Status.ToString(),
+                i.Customer?.Name ?? "Walk-in Customer",
+                i.Customer?.Phone,
+                i.Subtotal,
+                i.DiscountAmount,
+                i.TaxAmount,
+                i.GrandTotal,
+                string.Join(", ", i.Payments.Select(p => p.PaymentMethod.ToString()).Distinct()))).ToList());
+    }
+}
+

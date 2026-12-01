@@ -1,0 +1,336 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import {
+  LucideAngularModule,
+  Layers,
+  LayoutDashboard,
+  ShoppingCart,
+  Receipt,
+  Package,
+  Tags,
+  Boxes,
+  Users,
+  BarChart3,
+  UserCog,
+  CreditCard,
+  Settings,
+  History,
+  LogOut,
+  Menu,
+  X
+} from 'lucide-angular';
+import { AuthService } from '../../../core/services/auth.service';
+import { SiteConfigService } from '../../../core/services/site-config.service';
+import { UserRole } from '../../../core/models/api.models';
+
+interface NavItem {
+  label: string;
+  route: string;
+  icon: typeof LayoutDashboard;
+  roles: UserRole[];
+}
+
+@Component({
+  selector: 'app-billing-shell',
+  standalone: true,
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule],
+  template: `
+    <div class="app-layout">
+      @if (sidebarOpen()) {
+        <div class="sidebar-backdrop no-print" (click)="sidebarOpen.set(false)"></div>
+      }
+
+      <aside class="sidebar no-print" [class.open]="sidebarOpen()">
+        <div class="sidebar-head">
+          <a routerLink="/app/dashboard" class="brand" (click)="sidebarOpen.set(false)">
+            <span class="brand-mark"><lucide-icon [img]="Layers" [size]="18" /></span>
+            <div>
+              <strong>{{ brand().brandName }}</strong>
+              <small>Cloud Billing</small>
+            </div>
+          </a>
+          <button type="button" class="close-mobile" (click)="sidebarOpen.set(false)" aria-label="Close sidebar">
+            <lucide-icon [img]="X" [size]="18" />
+          </button>
+        </div>
+
+        <nav class="sidebar-nav">
+          @for (item of visibleNav(); track item.route) {
+            <a [routerLink]="item.route" routerLinkActive="active" (click)="sidebarOpen.set(false)">
+              <lucide-icon [img]="item.icon" [size]="18" />
+              <span>{{ item.label }}</span>
+            </a>
+          }
+        </nav>
+
+        <div class="sidebar-foot">
+          <div class="user-chip">
+            <strong>{{ auth.user()?.fullName }}</strong>
+            <small>{{ auth.primaryRole() }} • {{ auth.user()?.businessName }}</small>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm logout-btn" (click)="auth.logout(true)">
+            <lucide-icon [img]="LogOut" [size]="15" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="main-column">
+        <header class="topbar no-print">
+          <button type="button" class="menu-btn" (click)="sidebarOpen.set(true)" aria-label="Open menu">
+            <lucide-icon [img]="Menu" [size]="20" />
+          </button>
+          <div class="topbar-biz">
+            <strong>{{ auth.user()?.businessName || 'Workspace' }}</strong>
+            <span class="badge badge-purple">{{ auth.primaryRole() }}</span>
+          </div>
+          <div class="topbar-actions">
+            <a routerLink="/app/pos" class="btn btn-primary btn-sm">
+              <lucide-icon [img]="ShoppingCart" [size]="15" />
+              <span>New Bill</span>
+            </a>
+          </div>
+        </header>
+
+        <main class="content-area">
+          <router-outlet />
+        </main>
+      </div>
+    </div>
+  `,
+  styles: [`
+    .app-layout {
+      min-height: 100vh;
+      display: flex;
+      background: #f8fafc;
+    }
+
+    .sidebar-backdrop {
+      display: none;
+      @media (max-width: 1023px) {
+        display: block;
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.52);
+        backdrop-filter: blur(2px);
+        z-index: 1150;
+      }
+    }
+
+    .sidebar {
+      width: 256px;
+      flex-shrink: 0;
+      background: #0f172a;
+      color: #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      z-index: 1200;
+
+      @media (max-width: 1023px) {
+        position: fixed;
+        left: 0;
+        transform: translateX(-100%);
+        transition: transform 0.2s ease;
+        box-shadow: 12px 0 32px rgba(15, 23, 42, 0.28);
+
+        &.open { transform: translateX(0); }
+      }
+    }
+
+    .sidebar-head {
+      padding: 1.15rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+
+      .brand-mark {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        background: #6d28d9;
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      strong { display: block; color: #ffffff; font-size: 1rem; line-height: 1.1; }
+      small { font-size: 0.72rem; color: #94a3b8; }
+    }
+
+    .close-mobile {
+      display: none;
+      background: transparent;
+      border: none;
+      color: #cbd5e1;
+      cursor: pointer;
+
+      @media (max-width: 1023px) { display: inline-flex; }
+    }
+
+    .sidebar-nav {
+      flex: 1;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 0.9rem 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+
+      &::-webkit-scrollbar-thumb {
+        background-color: rgba(255, 255, 255, 0.2);
+      }
+
+      a {
+        display: flex;
+        align-items: center;
+        gap: 0.7rem;
+        padding: 0.6rem 0.85rem;
+        border-radius: 9px;
+        font-size: 0.885rem;
+        font-weight: 500;
+        color: #cbd5e1;
+        transition: background-color 0.15s ease, color 0.15s ease;
+
+        &:hover {
+          background: rgba(255, 255, 255, 0.07);
+          color: #ffffff;
+        }
+
+        &.active {
+          background: #6d28d9;
+          color: #ffffff;
+          font-weight: 600;
+        }
+      }
+    }
+
+    .sidebar-foot {
+      padding: 1rem 1rem 1.25rem;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+
+      .user-chip {
+        margin-bottom: 0.75rem;
+
+        strong, small {
+          display: block;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        strong { font-size: 0.88rem; color: #ffffff; }
+        small { font-size: 0.74rem; color: #94a3b8; }
+      }
+
+      .logout-btn {
+        width: 100%;
+        background: rgba(255, 255, 255, 0.06);
+        border-color: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+
+        &:hover { background: rgba(255, 255, 255, 0.14); }
+      }
+    }
+
+    .main-column {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      height: 62px;
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 0 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      position: sticky;
+      top: 0;
+      z-index: 900;
+    }
+
+    .menu-btn {
+      display: none;
+      background: transparent;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 0.35rem;
+      cursor: pointer;
+
+      @media (max-width: 1023px) { display: inline-flex; }
+    }
+
+    .topbar-biz {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      min-width: 0;
+      flex: 1;
+
+      strong {
+        font-size: 1rem;
+        color: #0f172a;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+
+    .content-area {
+      padding: 1.5rem;
+      max-width: 1360px;
+      width: 100%;
+      margin-inline: auto;
+
+      @media (max-width: 640px) {
+        padding: 1rem;
+      }
+    }
+  `]
+})
+export class BillingShellComponent {
+  readonly auth = inject(AuthService);
+  readonly brand = inject(SiteConfigService).brand;
+  readonly sidebarOpen = signal(false);
+
+  readonly Layers = Layers;
+  readonly ShoppingCart = ShoppingCart;
+  readonly LogOut = LogOut;
+  readonly Menu = Menu;
+  readonly X = X;
+
+  private readonly navItems: NavItem[] = [
+    { label: 'Dashboard', route: '/app/dashboard', icon: LayoutDashboard, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
+    { label: 'POS Billing', route: '/app/pos', icon: ShoppingCart, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
+    { label: 'Invoices', route: '/app/invoices', icon: Receipt, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
+    { label: 'Products', route: '/app/products', icon: Package, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
+    { label: 'Categories', route: '/app/categories', icon: Tags, roles: ['BusinessOwner', 'Manager'] },
+    { label: 'Inventory', route: '/app/inventory', icon: Boxes, roles: ['BusinessOwner', 'Manager'] },
+    { label: 'Customers', route: '/app/customers', icon: Users, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
+    { label: 'Sales Reports', route: '/app/reports', icon: BarChart3, roles: ['BusinessOwner', 'Manager'] },
+    { label: 'Audit Logs', route: '/app/audit-logs', icon: History, roles: ['BusinessOwner', 'Manager'] },
+    { label: 'Users & Roles', route: '/app/users', icon: UserCog, roles: ['BusinessOwner'] },
+    { label: 'Subscription', route: '/app/subscription', icon: CreditCard, roles: ['BusinessOwner', 'Manager'] },
+    { label: 'Business Settings', route: '/app/settings', icon: Settings, roles: ['BusinessOwner'] }
+  ];
+
+  readonly visibleNav = computed(() =>
+    this.navItems.filter((item) => this.auth.hasAnyRole(item.roles))
+  );
+}
+

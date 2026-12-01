@@ -21,6 +21,7 @@ public static class DependencyInjection
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ISuperAdminService, SuperAdminService>();
         services.AddScoped<IPlatformConfigService, PlatformConfigService>();
+        services.AddScoped<IAiAssistantService, AiAssistantService>();
         return services;
     }
 }

@@ -354,3 +354,80 @@ export interface BulkProductImportResult {
   errors: BulkImportRowError[];
 }
 
+export interface AiReorderPrediction {
+  productId: string;
+  productName: string;
+  sku?: string | null;
+  unit: string;
+  currentStock: number;
+  averageDailyUnits: number;
+  estimatedDaysLeft?: number | null;
+  suggestedOrderQty: number;
+  estimatedRestockCost: number;
+  urgency: 'Critical' | 'Soon' | 'Watch';
+}
+
+export interface AiSlowMovingItem {
+  productId: string;
+  productName: string;
+  currentStock: number;
+  unit: string;
+  lockedCapital: number;
+  daysSinceLastSale: number;
+}
+
+export interface AiAlert {
+  severity: 'info' | 'warning' | 'danger';
+  title: string;
+  detail: string;
+  actionRoute: string;
+}
+
+export interface AiInsights {
+  projectedNext7DaysRevenue: number;
+  previous7DaysRevenue: number;
+  weekOverWeekChangePercent: number;
+  trendDirection: 'Up' | 'Down' | 'Steady';
+  peakSalesDayLabel?: string | null;
+  averageBasketValue: number;
+  reorderPredictions: AiReorderPrediction[];
+  slowMovingItems: AiSlowMovingItem[];
+  alerts: AiAlert[];
+  executiveSummaryBullets: string[];
+  llmEnhanced: boolean;
+}
+
+export interface AiChatResponse {
+  answer: string;
+  highlights: { label: string; value: string }[];
+  suggestedFollowUps: string[];
+  llmEnhanced: boolean;
+}
+
+export interface AiParsedOrderLine {
+  productId: string;
+  productName: string;
+  sku?: string | null;
+  unit: string;
+  quantity: number;
+  unitPrice: number;
+  availableStock: number;
+  confidence: number;
+}
+
+export interface AiParsedOrderResult {
+  matchedItems: AiParsedOrderLine[];
+  unmatchedLines: string[];
+  llmEnhanced: boolean;
+}
+
+export interface AiPosRecommendation {
+  productId: string;
+  productName: string;
+  sku?: string | null;
+  unit: string;
+  sellingPrice: number;
+  currentStock: number;
+  reason: string;
+}
+

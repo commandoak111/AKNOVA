@@ -106,3 +106,9 @@ public interface IInvoicePdfService
     byte[] GenerateInvoicePdf(InvoicePdfData data);
 }
 
+public interface IAiLlmClient
+{
+    bool IsConfigured { get; }
+    Task<string?> GenerateTextAsync(string systemPrompt, string userPrompt, CancellationToken ct = default);
+}
+

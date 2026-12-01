@@ -17,12 +17,14 @@ import {
   History,
   LogOut,
   Menu,
-  X
+  X,
+  Sparkles
 } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { UserRole } from '../../../core/models/api.models';
 import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
+import { AiCopilotDrawerComponent } from '../../../shared/components/ai-copilot-drawer/ai-copilot-drawer.component';
 
 interface NavItem {
   label: string;
@@ -34,7 +36,7 @@ interface NavItem {
 @Component({
   selector: 'app-billing-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, TooltipDirective],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, TooltipDirective, AiCopilotDrawerComponent],
   template: `
     <div class="app-layout">
       @if (sidebarOpen()) {
@@ -85,6 +87,9 @@ interface NavItem {
             <span class="badge badge-purple">{{ auth.primaryRole() }}</span>
           </div>
           <div class="topbar-actions">
+            <button type="button" class="btn btn-accent btn-icon" appTooltip="AI Store Copilot" tooltipPosition="bottom" (click)="copilotOpen.set(true)">
+              <lucide-icon [img]="Sparkles" [size]="17" />
+            </button>
             <a routerLink="/app/pos" class="btn btn-primary btn-icon" appTooltip="New POS Bill (F2)" tooltipPosition="bottom">
               <lucide-icon [img]="ShoppingCart" [size]="17" />
             </a>
@@ -96,6 +101,8 @@ interface NavItem {
         </main>
       </div>
     </div>
+
+    <app-ai-copilot-drawer [open]="copilotOpen()" (closed)="copilotOpen.set(false)" />
   `,
   styles: [`
     .app-layout {
@@ -303,6 +310,13 @@ interface NavItem {
       }
     }
 
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-shrink: 0;
+    }
+
     .content-area {
       padding: 1.15rem;
       max-width: 1480px;
@@ -319,12 +333,14 @@ export class BillingShellComponent {
   readonly auth = inject(AuthService);
   readonly brand = inject(SiteConfigService).brand;
   readonly sidebarOpen = signal(false);
+  readonly copilotOpen = signal(false);
 
   readonly Layers = Layers;
   readonly ShoppingCart = ShoppingCart;
   readonly LogOut = LogOut;
   readonly Menu = Menu;
   readonly X = X;
+  readonly Sparkles = Sparkles;
 
   private readonly navItems: NavItem[] = [
     { label: 'Dashboard', route: '/app/dashboard', icon: LayoutDashboard, roles: ['BusinessOwner', 'Manager', 'Cashier'] },

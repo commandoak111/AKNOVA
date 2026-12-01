@@ -1,9 +1,9 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { LucideAngularModule, ShoppingCart, AlertTriangle, TrendingUp, Receipt, Package, Users, BarChart3, Boxes } from 'lucide-angular';
+import { LucideAngularModule, ShoppingCart, AlertTriangle, TrendingUp, Receipt, Package, Users, BarChart3, Boxes, Sparkles } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
-import { DashboardSummary } from '../../../../core/models/api.models';
+import { AiInsights, DashboardSummary } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 
 @Component({
@@ -112,6 +112,45 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
           <small>Saved customer profiles</small>
         </div>
       </div>
+
+      @if (aiInsights()) {
+        <div class="card ai-dash-card">
+          <div class="ai-dash-head">
+            <div class="ai-title">
+              <span class="ai-pill"><lucide-icon [img]="Sparkles" [size]="15" /> AI Business Intelligence</span>
+              @if (aiInsights()!.peakSalesDayLabel) {
+                <small>Peak trading day: {{ aiInsights()!.peakSalesDayLabel }}</small>
+              }
+            </div>
+            <div class="ai-forecast-stat">
+              <small>Next 7d Sales Forecast</small>
+              <strong>{{ aiInsights()!.projectedNext7DaysRevenue | inr:true }}</strong>
+              <span class="trend-badge" [class.up]="aiInsights()!.trendDirection === 'Up'" [class.down]="aiInsights()!.trendDirection === 'Down'">
+                {{ aiInsights()!.trendDirection }} ({{ aiInsights()!.weekOverWeekChangePercent > 0 ? '+' : '' }}{{ aiInsights()!.weekOverWeekChangePercent }}%)
+              </span>
+            </div>
+          </div>
+
+          <div class="ai-dash-grid">
+            <ul class="ai-bullets">
+              @for (b of aiInsights()!.executiveSummaryBullets; track $index) {
+                <li>{{ b }}</li>
+              }
+            </ul>
+
+            @if (aiInsights()!.alerts.length > 0) {
+              <div class="ai-alerts">
+                @for (alert of aiInsights()!.alerts; track alert.title) {
+                  <a [routerLink]="alert.actionRoute" class="ai-alert-chip" [class]="'ai-alert-chip sev-' + alert.severity">
+                    <strong>{{ alert.title }}</strong>
+                    <small>{{ alert.detail }}</small>
+                  </a>
+                }
+              </div>
+            }
+          </div>
+        </div>
+      }
 
       <div class="dash-grid">
         <div class="card">
@@ -295,6 +334,98 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
       strong { display: block; font-size: 0.9rem; color: #0f172a; }
       small { font-size: 0.78rem; color: #78350f; }
     }
+
+    .ai-dash-card {
+      margin-bottom: 1.5rem;
+      background: linear-gradient(135deg, #ffffff 0%, #f5f3ff 100%);
+      border-color: #ddd6fe;
+    }
+
+    .ai-dash-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 0.85rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid #ede9fe;
+    }
+
+    .ai-title {
+      .ai-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.28rem 0.75rem;
+        border-radius: 999px;
+        background: #6d28d9;
+        color: #ffffff;
+        font-size: 0.78rem;
+        font-weight: 700;
+        margin-bottom: 0.35rem;
+      }
+
+      small { display: block; color: #5b21b6; font-size: 0.8rem; font-weight: 600; }
+    }
+
+    .ai-forecast-stat {
+      text-align: right;
+      small { display: block; font-size: 0.75rem; color: #64748b; }
+      strong { font-size: 1.3rem; color: #0f172a; margin-right: 0.45rem; }
+      .trend-badge {
+        display: inline-block;
+        padding: 0.16rem 0.55rem;
+        border-radius: 999px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        background: #e2e8f0;
+        color: #334155;
+
+        &.up { background: #ecfdf5; color: #059669; }
+        &.down { background: #fef2f2; color: #dc2626; }
+      }
+
+      @media (max-width: 600px) { text-align: left; }
+    }
+
+    .ai-dash-grid {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 1rem;
+      @media (max-width: 900px) { grid-template-columns: 1fr; }
+    }
+
+    .ai-bullets {
+      margin: 0;
+      padding-left: 1.2rem;
+      color: #334155;
+      font-size: 0.86rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .ai-alerts {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+
+    .ai-alert-chip {
+      display: block;
+      padding: 0.5rem 0.75rem;
+      border-radius: 9px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+
+      strong { display: block; font-size: 0.82rem; color: #0f172a; }
+      small { display: block; font-size: 0.75rem; color: #475569; }
+
+      &.sev-danger { border-color: #fecaca; background: #fef2f2; strong { color: #991b1b; } }
+      &.sev-warning { border-color: #fde68a; background: #fffbeb; strong { color: #92400e; } }
+      &.sev-info { border-color: #bae6fd; background: #f0f9ff; strong { color: #075985; } }
+    }
   `]
 })
 export class DashboardComponent implements OnInit {
@@ -303,6 +434,7 @@ export class DashboardComponent implements OnInit {
   readonly loading = signal(true);
   readonly loadError = signal(false);
   readonly summary = signal<DashboardSummary | null>(null);
+  readonly aiInsights = signal<AiInsights | null>(null);
 
   readonly ShoppingCart = ShoppingCart;
   readonly AlertTriangle = AlertTriangle;
@@ -312,6 +444,7 @@ export class DashboardComponent implements OnInit {
   readonly Users = Users;
   readonly BarChart3 = BarChart3;
   readonly Boxes = Boxes;
+  readonly Sparkles = Sparkles;
 
   ngOnInit(): void {
     this.loadDashboard();
@@ -320,6 +453,10 @@ export class DashboardComponent implements OnInit {
   loadDashboard(): void {
     this.loading.set(true);
     this.loadError.set(false);
+    this.api.getAiInsights().subscribe({
+      next: (ai) => this.aiInsights.set(ai),
+      error: () => this.aiInsights.set(null)
+    });
     this.api.getDashboard().subscribe({
       next: (res) => {
         this.summary.set(res);

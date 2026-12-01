@@ -1,17 +1,18 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, ArrowUpDown, AlertTriangle, PackagePlus, Search, X, RefreshCw } from 'lucide-angular';
+import { LucideAngularModule, ArrowUpDown, AlertTriangle, PackagePlus, Search, X, RefreshCw, Sparkles } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
-import { Product, StockTransaction } from '../../../../core/models/api.models';
+import { AiInsights, AiReorderPrediction, Product, StockTransaction } from '../../../../core/models/api.models';
+import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
 @Component({
   selector: 'app-inventory',
   standalone: true,
-  imports: [DatePipe, FormsModule, ReactiveFormsModule, LucideAngularModule, ModalComponent, TooltipDirective],
+  imports: [DatePipe, FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
       <div>
@@ -22,6 +23,53 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         <lucide-icon [img]="ArrowUpDown" [size]="17" />
       </button>
     </div>
+
+    @if (aiInsights()) {
+      <div class="card ai-inv-box">
+        <div class="ai-inv-head">
+          <div class="ai-inv-title">
+            <lucide-icon [img]="Sparkles" [size]="17" />
+            <div>
+              <h2>AI Velocity Reorder Advisor &amp; Idle Stock</h2>
+              <p>Predicted stockouts based on last 30 days sales velocity and slow-moving working capital.</p>
+            </div>
+          </div>
+          @if (aiInsights()!.slowMovingItems.length > 0) {
+            <span class="badge badge-warning">
+              {{ aiInsights()!.slowMovingItems.length }} Idle SKU(s) • {{ slowCapitalTotal() | inr:true }} locked
+            </span>
+          }
+        </div>
+
+        @if (aiInsights()!.reorderPredictions.length === 0) {
+          <p class="empty">AI predicts all active items have at least 14 days of stock cover.</p>
+        } @else {
+          <div class="ai-reorder-grid">
+            @for (pred of aiInsights()!.reorderPredictions; track pred.productId) {
+              <div class="ai-reorder-pill" [class]="'ai-reorder-pill urg-' + pred.urgency.toLowerCase()">
+                <div class="ai-reorder-info">
+                  <div class="top-row">
+                    <strong>{{ pred.productName }}</strong>
+                    <span class="badge" [class.badge-danger]="pred.urgency === 'Critical'" [class.badge-warning]="pred.urgency === 'Soon'" [class.badge-navy]="pred.urgency === 'Watch'">
+                      {{ pred.urgency }}
+                    </span>
+                  </div>
+                  <small>
+                    Stock: {{ pred.currentStock }} {{ pred.unit }}
+                    • {{ pred.averageDailyUnits }}/day
+                    • {{ pred.estimatedDaysLeft !== null && pred.estimatedDaysLeft !== undefined ? '~' + pred.estimatedDaysLeft + 'd left' : 'Below threshold' }}
+                  </small>
+                  <small class="suggest-line">Suggest +{{ pred.suggestedOrderQty }} {{ pred.unit }} (Est. {{ pred.estimatedRestockCost | inr:true }})</small>
+                </div>
+                <button type="button" class="btn btn-primary btn-icon-sm" appTooltip="Restock AI Suggested Qty" (click)="openAiRestock(pred)">
+                  <lucide-icon [img]="PackagePlus" [size]="15" />
+                </button>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    }
 
     <div class="card low-box">
       <h2>Low-Stock Alerts ({{ lowStock().length }})</h2>
@@ -154,6 +202,66 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     .empty, .empty-row { color: #64748b; text-align: center; padding: 1.5rem; }
     .pos { color: #059669; }
     .neg { color: #dc2626; }
+
+    .ai-inv-box {
+      margin-bottom: 1.25rem;
+      background: linear-gradient(135deg, #ffffff 0%, #f5f3ff 100%);
+      border-color: #ddd6fe;
+    }
+
+    .ai-inv-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 0.85rem;
+    }
+
+    .ai-inv-title {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.6rem;
+      lucide-icon { color: #6d28d9; margin-top: 2px; flex-shrink: 0; }
+      h2 { margin: 0; font-size: 1.05rem; color: #0f172a; }
+      p { margin: 0.15rem 0 0; font-size: 0.82rem; color: #475569; }
+    }
+
+    .ai-reorder-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .ai-reorder-pill {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.65rem 0.8rem;
+      border-radius: 10px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+
+      &.urg-critical { border-color: #fecaca; background: #fef2f2; }
+      &.urg-soon { border-color: #fde68a; background: #fffbeb; }
+    }
+
+    .ai-reorder-info {
+      min-width: 0;
+      flex: 1;
+
+      .top-row {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        margin-bottom: 0.2rem;
+        strong { font-size: 0.88rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      }
+
+      small { display: block; font-size: 0.75rem; color: #475569; }
+      .suggest-line { color: #5b21b6; font-weight: 600; margin-top: 0.1rem; }
+    }
   `]
 })
 export class InventoryComponent implements OnInit {
@@ -164,11 +272,16 @@ export class InventoryComponent implements OnInit {
   readonly lowStock = signal<Product[]>([]);
   readonly products = signal<Product[]>([]);
   readonly transactions = signal<StockTransaction[]>([]);
+  readonly aiInsights = signal<AiInsights | null>(null);
   readonly loading = signal(true);
   readonly loadError = signal(false);
   readonly ledgerSearch = signal('');
   readonly adjustOpen = signal(false);
   readonly saving = signal(false);
+
+  readonly slowCapitalTotal = computed(() =>
+    (this.aiInsights()?.slowMovingItems ?? []).reduce((sum, s) => sum + s.lockedCapital, 0)
+  );
 
   readonly visibleTransactions = computed(() => {
     const q = this.ledgerSearch().trim().toLowerCase();
@@ -188,6 +301,7 @@ export class InventoryComponent implements OnInit {
   readonly Search = Search;
   readonly X = X;
   readonly RefreshCw = RefreshCw;
+  readonly Sparkles = Sparkles;
 
   readonly form = this.fb.nonNullable.group({
     productId: ['', [Validators.required]],
@@ -205,6 +319,10 @@ export class InventoryComponent implements OnInit {
     this.loadError.set(false);
     this.api.getLowStock().subscribe((res) => this.lowStock.set(res));
     this.api.getProducts().subscribe((res) => this.products.set(res));
+    this.api.getAiInsights().subscribe({
+      next: (ai) => this.aiInsights.set(ai),
+      error: () => this.aiInsights.set(null)
+    });
     this.api.getStockTransactions().subscribe({
       next: (res) => {
         this.transactions.set(res);
@@ -219,6 +337,16 @@ export class InventoryComponent implements OnInit {
 
   openAdjust(): void {
     this.form.reset({ productId: this.products()[0]?.id || '', transactionType: 'Purchase', quantity: 1, notes: '' });
+    this.adjustOpen.set(true);
+  }
+
+  openAiRestock(pred: AiReorderPrediction): void {
+    this.form.reset({
+      productId: pred.productId,
+      transactionType: 'Purchase',
+      quantity: pred.suggestedOrderQty,
+      notes: 'AI velocity restock'
+    });
     this.adjustOpen.set(true);
   }
 

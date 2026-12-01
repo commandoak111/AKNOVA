@@ -3,6 +3,10 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
+  AiChatResponse,
+  AiInsights,
+  AiParsedOrderResult,
+  AiPosRecommendation,
   AuditLog,
   BulkProductImportItem,
   BulkProductImportResult,
@@ -185,6 +189,23 @@ export class BillingApiService {
 
   changePlan(planCode: string): Observable<TenantSubscription> {
     return this.http.post<TenantSubscription>(`${this.api}/subscriptions/change-plan`, { planCode });
+  }
+
+  // AI Copilot & Intelligence
+  getAiInsights(): Observable<AiInsights> {
+    return this.http.get<AiInsights>(`${this.api}/ai/insights`);
+  }
+
+  askAiAssistant(question: string): Observable<AiChatResponse> {
+    return this.http.post<AiChatResponse>(`${this.api}/ai/ask`, { question });
+  }
+
+  getPosAiRecommendations(cartProductIds: string[]): Observable<AiPosRecommendation[]> {
+    return this.http.post<AiPosRecommendation[]>(`${this.api}/ai/pos-recommendations`, { cartProductIds });
+  }
+
+  parseNaturalOrder(text: string): Observable<AiParsedOrderResult> {
+    return this.http.post<AiParsedOrderResult>(`${this.api}/ai/parse-order`, { text });
   }
 }
 

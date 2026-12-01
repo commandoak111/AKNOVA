@@ -1,4 +1,5 @@
 using Aknova.Application.Common;
+using Aknova.Infrastructure.AI;
 using Aknova.Infrastructure.Documents;
 using Aknova.Infrastructure.Identity;
 using Aknova.Infrastructure.Persistence;
@@ -28,6 +29,7 @@ public static class DependencyInjection
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<IInvoicePdfService, QuestPdfInvoiceService>();
+        services.AddScoped<IAiLlmClient, GeminiAiLlmClient>();
 
         return services;
     }

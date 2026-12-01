@@ -25,13 +25,17 @@ import {
   FileText,
   ScrollText,
   CirclePlus,
-  Loader2
+  Loader2,
+  Sparkles,
+  Wand2
 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
 import {
+  AiParsedOrderResult,
+  AiPosRecommendation,
   BusinessSettings,
   Customer,
   InvoiceDetail,
@@ -76,6 +80,14 @@ interface HeldBill {
         <p>Press <kbd>F2</kbd> to scan barcode/search, <kbd>Ctrl+Enter</kbd> to complete sale, or hold &amp; resume bills.</p>
       </div>
       <div class="head-badges">
+        <button
+          type="button"
+          class="btn btn-outline btn-icon"
+          appTooltip="AI Paste Customer Order (WhatsApp / Text)"
+          tooltipPosition="bottom"
+          (click)="openPasteOrderModal()">
+          <lucide-icon [img]="Wand2" [size]="17" />
+        </button>
         @if (heldBills().length > 0) {
           <button
             type="button"
@@ -272,6 +284,26 @@ interface HeldBill {
             <div class="empty-cart">Click products on the left or scan a barcode (<kbd>F2</kbd>) to start billing.</div>
           }
         </div>
+
+        @if (aiSuggestions().length > 0) {
+          <div class="ai-suggest-box">
+            <div class="ai-suggest-head">
+              <lucide-icon [img]="Sparkles" [size]="13" />
+              <span>AI Suggestions</span>
+            </div>
+            <div class="ai-suggest-pills">
+              @for (rec of aiSuggestions(); track rec.productId) {
+                <button
+                  type="button"
+                  class="ai-suggest-pill"
+                  [appTooltip]="rec.reason"
+                  (click)="addRecommendedProduct(rec.productId)">
+                  + {{ rec.productName }} ({{ rec.sellingPrice | inr }})
+                </button>
+              }
+            </div>
+          </div>
+        }
 
         <div class="bill-adjustments">
           <div class="form-group">
@@ -477,6 +509,69 @@ interface HeldBill {
       } @empty {
         <p class="empty-cart">No held bills.</p>
       }
+    </app-modal>
+
+    <!-- AI Quick-Paste Order Modal -->
+    <app-modal
+      [open]="pasteOrderModalOpen()"
+      title="AI Quick-Paste Order to Cart"
+      subtitle="Paste a WhatsApp or text list (e.g. '2x bread, 1 cold pressed oil, atta 5kg - 3')."
+      maxWidth="580px"
+      (closed)="pasteOrderModalOpen.set(false)">
+      <div class="paste-order-box">
+        <div class="form-group">
+          <label>Customer Order Message</label>
+          <textarea
+            rows="4"
+            class="form-control"
+            placeholder="2x Multigrain Loaf Bread&#10;1 Cold-Pressed Groundnut Oil&#10;Chakki Fresh Atta - 2"
+            [ngModel]="pasteOrderText()"
+            (ngModelChange)="pasteOrderText.set($event)"></textarea>
+        </div>
+
+        <div class="paste-order-actions">
+          <button
+            type="button"
+            class="btn btn-primary"
+            [disabled]="parsingOrder() || !pasteOrderText().trim()"
+            (click)="parseCustomerOrder()">
+            <lucide-icon [img]="Sparkles" [size]="15" />
+            <span>{{ parsingOrder() ? 'Parsing...' : 'Detect Items with AI' }}</span>
+          </button>
+        </div>
+
+        @if (parsedOrderResult()) {
+          <div class="parsed-preview">
+            <strong>Matched Items ({{ parsedOrderResult()!.matchedItems.length }})</strong>
+            @for (item of parsedOrderResult()!.matchedItems; track item.productId) {
+              <div class="parsed-row">
+                <div>
+                  <strong>{{ item.productName }}</strong>
+                  <small>Qty: {{ item.quantity }} {{ item.unit }} • Stock: {{ item.availableStock }} • Match: {{ Math.round(item.confidence * 100) }}%</small>
+                </div>
+                <span class="badge badge-navy">{{ item.unitPrice * item.quantity | inr }}</span>
+              </div>
+            } @empty {
+              <p class="empty-cart">No catalog items matched this text.</p>
+            }
+
+            @if (parsedOrderResult()!.unmatchedLines.length > 0) {
+              <div class="unmatched-box">
+                <small>Unmatched lines: {{ parsedOrderResult()!.unmatchedLines.join(', ') }}</small>
+              </div>
+            }
+
+            @if (parsedOrderResult()!.matchedItems.length > 0) {
+              <div class="paste-apply-row">
+                <button type="button" class="btn btn-accent" (click)="applyParsedOrderToCart()">
+                  <lucide-icon [img]="CheckCircle2" [size]="16" />
+                  <span>Add Matched Items to Cart</span>
+                </button>
+              </div>
+            }
+          </div>
+        }
+      </div>
     </app-modal>
 
     <!-- Generated Invoice Modal -->
@@ -1048,6 +1143,94 @@ interface HeldBill {
         &.active { background: #1e3a8a; color: #fff; }
       }
     }
+
+    .ai-suggest-box {
+      padding: 0.55rem 0.65rem;
+      border-radius: 10px;
+      border: 1px solid #ddd6fe;
+      background: #f5f3ff;
+      margin-bottom: 0.7rem;
+    }
+
+    .ai-suggest-head {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: #5b21b6;
+      margin-bottom: 0.4rem;
+    }
+
+    .ai-suggest-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+    }
+
+    .ai-suggest-pill {
+      padding: 0.25rem 0.55rem;
+      border-radius: 999px;
+      border: 1px solid #c4b5fd;
+      background: #ffffff;
+      color: #4c1d95;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:hover {
+        background: #6d28d9;
+        border-color: #6d28d9;
+        color: #ffffff;
+      }
+    }
+
+    .paste-order-box {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    .paste-order-actions {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .parsed-preview {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      padding-top: 0.65rem;
+      border-top: 1px solid #e2e8f0;
+    }
+
+    .parsed-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.5rem 0.7rem;
+      border-radius: 9px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+
+      strong { display: block; font-size: 0.86rem; color: #0f172a; }
+      small { display: block; font-size: 0.74rem; color: #64748b; }
+    }
+
+    .unmatched-box {
+      padding: 0.45rem 0.65rem;
+      border-radius: 8px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+    }
+
+    .paste-apply-row {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 0.35rem;
+    }
   `]
 })
 export class PosBillingComponent implements OnInit {
@@ -1087,6 +1270,12 @@ export class PosBillingComponent implements OnInit {
   readonly createdInvoice = signal<InvoiceDetail | null>(null);
   readonly thermalPreview = signal(false);
 
+  readonly aiSuggestions = signal<AiPosRecommendation[]>([]);
+  readonly pasteOrderModalOpen = signal(false);
+  readonly pasteOrderText = signal('');
+  readonly parsingOrder = signal(false);
+  readonly parsedOrderResult = signal<AiParsedOrderResult | null>(null);
+
   readonly Search = Search;
   readonly Plus = Plus;
   readonly Minus = Minus;
@@ -1110,6 +1299,8 @@ export class PosBillingComponent implements OnInit {
   readonly ScrollText = ScrollText;
   readonly CirclePlus = CirclePlus;
   readonly Loader2 = Loader2;
+  readonly Sparkles = Sparkles;
+  readonly Wand2 = Wand2;
 
   readonly custForm = this.fb.nonNullable.group({
     name: ['', [Validators.required]],
@@ -1249,6 +1440,7 @@ export class PosBillingComponent implements OnInit {
     });
     this.api.getCustomers().subscribe((res) => this.customers.set(res));
     this.api.getBusinessSettings().subscribe((res) => this.settings.set(res));
+    this.refreshAiSuggestions(true);
   }
 
   resetCatalogFilters(): void {
@@ -1263,6 +1455,7 @@ export class PosBillingComponent implements OnInit {
     this.invoiceNotes.set('');
     this.cashReceived.set(null);
     this.payments.set([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
+    this.refreshAiSuggestions(true);
     this.toast.info('Cart cleared');
   }
 
@@ -1346,6 +1539,7 @@ export class PosBillingComponent implements OnInit {
       const grand = Number(this.totals().grandTotal.toFixed(2));
       this.payments.update((list) => [{ ...list[0], amount: grand }]);
     }
+    this.refreshAiSuggestions();
   }
 
   addSplitPayment(): void {
@@ -1547,5 +1741,81 @@ export class PosBillingComponent implements OnInit {
       a.click();
       URL.revokeObjectURL(url);
     });
+  }
+
+  private lastCartSignature = '__init__';
+
+  private refreshAiSuggestions(force = false): void {
+    const ids = this.cart().map((l) => l.product.id).sort();
+    const signature = ids.join(',');
+    if (!force && signature === this.lastCartSignature) return;
+    this.lastCartSignature = signature;
+
+    this.api.getPosAiRecommendations(ids).subscribe({
+      next: (recs) => this.aiSuggestions.set(recs),
+      error: () => this.aiSuggestions.set([])
+    });
+  }
+
+  addRecommendedProduct(productId: string): void {
+    const prod = this.products().find((p) => p.id === productId);
+    if (!prod) return;
+    this.addToCart(prod);
+  }
+
+  openPasteOrderModal(): void {
+    this.parsedOrderResult.set(null);
+    this.pasteOrderModalOpen.set(true);
+  }
+
+  parseCustomerOrder(): void {
+    const text = this.pasteOrderText().trim();
+    if (!text || this.parsingOrder()) return;
+    this.parsingOrder.set(true);
+    this.api.parseNaturalOrder(text).subscribe({
+      next: (res) => {
+        this.parsingOrder.set(false);
+        this.parsedOrderResult.set(res);
+      },
+      error: (err) => {
+        this.parsingOrder.set(false);
+        this.toast.error('AI parse failed', err?.error?.detail || 'Could not parse order text.');
+      }
+    });
+  }
+
+  applyParsedOrderToCart(): void {
+    const res = this.parsedOrderResult();
+    if (!res || res.matchedItems.length === 0) return;
+
+    const productMap = new Map(this.products().map((p) => [p.id, p]));
+    let addedCount = 0;
+
+    for (const item of res.matchedItems) {
+      const prod = productMap.get(item.productId);
+      if (!prod || prod.currentStock <= 0) continue;
+
+      const qtyToAdd = Math.min(item.quantity, prod.currentStock);
+      this.cart.update((lines) => {
+        const existing = lines.find((l) => l.product.id === prod.id);
+        if (existing) {
+          const nextQty = Math.min(existing.quantity + qtyToAdd, prod.currentStock);
+          return lines.map((l) => (l.product.id === prod.id ? { ...l, quantity: nextQty } : l));
+        }
+        return [...lines, { product: prod, quantity: qtyToAdd, discountAmount: 0 }];
+      });
+      addedCount++;
+    }
+
+    this.syncSinglePaymentAmount();
+    this.pasteOrderModalOpen.set(false);
+    this.pasteOrderText.set('');
+    this.parsedOrderResult.set(null);
+
+    if (addedCount > 0) {
+      this.toast.success('AI Order Applied', `Added ${addedCount} matched product(s) to cart.`);
+    } else {
+      this.toast.error('Out of stock', 'None of the matched items currently have available stock.');
+    }
   }
 }

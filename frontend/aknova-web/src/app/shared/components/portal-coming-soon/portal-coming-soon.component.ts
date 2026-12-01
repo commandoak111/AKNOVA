@@ -32,7 +32,7 @@ import { environment } from '../../../../environments/environment';
   `,
   styles: [`
     .portal-shell {
-      min-height: 100vh;
+      min-height: calc(100 * var(--app-vh));
       display: flex;
       align-items: center;
       justify-content: center;

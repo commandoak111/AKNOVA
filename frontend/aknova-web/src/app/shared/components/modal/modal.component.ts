@@ -51,6 +51,10 @@ import { LucideAngularModule, X } from 'lucide-angular';
       padding: 1.25rem;
       overflow-y: auto;
       overscroll-behavior: contain;
+
+      @media (max-width: 600px) {
+        padding: 0.65rem;
+      }
     }
 
     .modal-card {
@@ -60,10 +64,15 @@ import { LucideAngularModule, X } from 'lucide-angular';
       border: 1px solid #cbd5e1;
       box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
       overflow: hidden;
-      max-height: 90vh;
+      max-height: calc(90 * var(--app-vh));
       display: flex;
       flex-direction: column;
       animation: modalIn 0.16s ease-out;
+
+      @media (max-width: 600px) {
+        max-height: calc(94 * var(--app-vh));
+        border-radius: 12px;
+      }
     }
 
     .modal-header {
@@ -116,6 +125,10 @@ import { LucideAngularModule, X } from 'lucide-angular';
       padding: 1.4rem;
       overflow-y: auto;
       overscroll-behavior: contain;
+
+      @media (max-width: 600px) {
+        padding: 1rem;
+      }
     }
   `]
 })

@@ -99,7 +99,7 @@ interface NavItem {
   `,
   styles: [`
     .app-layout {
-      min-height: 125vh;
+      min-height: calc(100 * var(--app-vh));
       display: flex;
       background: #f8fafc;
     }
@@ -125,7 +125,7 @@ interface NavItem {
       flex-direction: column;
       position: sticky;
       top: 0;
-      height: 125vh;
+      height: calc(100 * var(--app-vh));
       z-index: 1200;
 
       @media (max-width: 1023px) {
@@ -305,12 +305,12 @@ interface NavItem {
 
     .content-area {
       padding: 1.15rem;
-      max-width: 1360px;
+      max-width: 1480px;
       width: 100%;
       margin-inline: auto;
 
       @media (max-width: 640px) {
-        padding: 1rem;
+        padding: 0.85rem;
       }
     }
   `]

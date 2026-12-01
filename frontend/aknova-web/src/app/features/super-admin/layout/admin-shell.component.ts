@@ -92,7 +92,7 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
     </div>
   `,
   styles: [`
-    .admin-layout { min-height: 125vh; display: flex; background: #f8fafc; }
+    .admin-layout { min-height: calc(100 * var(--app-vh)); display: flex; background: #f8fafc; }
     .sidebar-backdrop {
       display: none;
       @media (max-width: 1023px) {
@@ -109,7 +109,7 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
       flex-direction: column;
       position: sticky;
       top: 0;
-      height: 125vh;
+      height: calc(100 * var(--app-vh));
       z-index: 1200;
 
       @media (max-width: 1023px) {
@@ -211,12 +211,12 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
     .menu-btn { display: none; background: transparent; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.35rem; cursor: pointer; @media (max-width: 1023px) { display: inline-flex; } }
     .content {
       padding: 1.15rem;
-      max-width: 1360px;
+      max-width: 1480px;
       width: 100%;
       margin-inline: auto;
 
       @media (max-width: 640px) {
-        padding: 1rem;
+        padding: 0.85rem;
       }
     }
   `]

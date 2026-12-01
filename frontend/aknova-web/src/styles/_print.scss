@@ -1,6 +1,8 @@
 @media print {
   html {
     font-size: 16px !important;
+    --app-vh: 1vh !important;
+    --app-vw: 1vw !important;
   }
 
   body {

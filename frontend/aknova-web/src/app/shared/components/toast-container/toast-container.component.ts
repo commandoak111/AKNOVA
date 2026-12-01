@@ -42,7 +42,7 @@ import { ToastService } from '../../../core/services/toast.service';
       flex-direction: column;
       gap: 0.65rem;
       max-width: 390px;
-      width: calc(100vw - 2.5rem);
+      width: calc(100 * var(--app-vw) - 2.5rem);
       pointer-events: none;
     }
 

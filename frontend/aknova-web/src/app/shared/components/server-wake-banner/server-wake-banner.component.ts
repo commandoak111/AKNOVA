@@ -47,7 +47,7 @@ import { environment } from '../../../../environments/environment';
       left: 50%;
       transform: translateX(-50%);
       z-index: 1500;
-      width: min(94vw, 620px);
+      width: min(calc(94 * var(--app-vw)), 620px);
       background: #1e3a8a;
       color: #ffffff;
       border: 1px solid rgba(255, 255, 255, 0.16);

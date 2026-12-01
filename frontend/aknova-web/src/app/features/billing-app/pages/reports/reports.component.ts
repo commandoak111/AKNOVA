@@ -155,10 +155,10 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
     .head-actions { display: flex; gap: 0.55rem; flex-wrap: wrap; }
     .mode-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; }
-    .mode-tabs { display: flex; gap: 0.4rem; button { padding: 0.45rem 0.9rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; cursor: pointer; &.active { background: #1e3a8a; border-color: #1e3a8a; color: #fff; } } }
-    .controls { display: flex; gap: 0.6rem; align-items: center; }
-    .year-in { width: 96px; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.25rem; @media (max-width: 1200px) { grid-template-columns: repeat(3, 1fr); } @media (max-width: 640px) { grid-template-columns: 1fr; } }
+    .mode-tabs { display: flex; gap: 0.4rem; flex-wrap: wrap; button { padding: 0.45rem 0.9rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; cursor: pointer; &.active { background: #1e3a8a; border-color: #1e3a8a; color: #fff; } } }
+    .controls { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; max-width: 100%; }
+    .year-in { width: 96px; min-width: 80px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.25rem; @media (max-width: 1200px) { grid-template-columns: repeat(3, minmax(0, 1fr)); } @media (max-width: 768px) { grid-template-columns: repeat(2, minmax(0, 1fr)); } @media (max-width: 480px) { grid-template-columns: 1fr; } }
     .profit-kpi strong { color: #059669; }
     .kpi { small { display: block; font-size: 0.8rem; color: #64748b; margin-bottom: 0.35rem; } strong { display: block; font-size: 1.45rem; color: #0f172a; margin-bottom: 0.2rem; } span { font-size: 0.78rem; color: #64748b; } }
     .report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; @media (max-width: 900px) { grid-template-columns: 1fr; } h2 { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 1rem; font-size: 1.05rem; } }

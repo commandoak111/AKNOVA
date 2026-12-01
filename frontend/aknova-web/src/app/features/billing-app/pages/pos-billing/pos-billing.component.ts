@@ -633,7 +633,7 @@ interface HeldBill {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
       gap: 0.55rem;
-      max-height: 460px;
+      max-height: clamp(380px, calc(100 * var(--app-vh) - 245px), 780px);
       overflow-y: auto;
       overscroll-behavior: contain;
       padding-right: 0.35rem;
@@ -738,7 +738,7 @@ interface HeldBill {
       display: flex;
       flex-direction: column;
       gap: 0.45rem;
-      max-height: 205px;
+      max-height: clamp(195px, calc(32 * var(--app-vh)), 360px);
       overflow-y: auto;
       overscroll-behavior: contain;
       padding-right: 0.1rem;

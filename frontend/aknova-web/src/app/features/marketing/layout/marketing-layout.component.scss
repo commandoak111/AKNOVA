@@ -178,6 +178,9 @@
   border-top: 1px solid $color-border;
   background: #ffffff;
   padding-block: 1rem 1.25rem;
+  max-height: calc(100 * var(--app-vh) - $navbar-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 
   &-inner {
     display: flex;
@@ -208,7 +211,7 @@
   }
 }
 
-.marketing-main { min-height: calc(100vh - $navbar-height - 320px); }
+.marketing-main { min-height: calc(100 * var(--app-vh) - $navbar-height - 320px); }
 
 .site-footer {
   background: $color-navy-900;

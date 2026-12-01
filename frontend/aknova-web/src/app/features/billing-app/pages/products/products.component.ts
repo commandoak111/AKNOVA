@@ -260,7 +260,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     }
     .import-actions { display: flex; justify-content: flex-end; gap: 0.65rem; }
     .filter-bar { padding: 0.9rem 1.15rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1.25rem; }
-    .search-wrap { position: relative; flex: 1; min-width: 200px; .search-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.3rem; padding-right: 2.1rem; } }
+    .search-wrap { position: relative; flex: 1; min-width: 165px; .search-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.3rem; padding-right: 2.1rem; } }
     .clear-btn { position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); background: #f1f5f9; border: none; border-radius: 999px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: #475569; cursor: pointer; }
     .count-hint { font-size: 0.84rem; color: #64748b; font-weight: 600; margin-left: auto; }
     .cat-select { width: 190px; @media (max-width: 600px) { width: 100%; } }

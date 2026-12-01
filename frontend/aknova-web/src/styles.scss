@@ -33,9 +33,20 @@
   }
 }
 
+:root {
+  --app-vh: 1.25vh;
+  --app-vw: 1.25vw;
+}
+
 html {
   font-size: 10.4px;
   min-height: 100%;
+
+  &:has(app-marketing-layout) {
+    font-size: 15px;
+    --app-vh: 1vh;
+    --app-vw: 1vw;
+  }
 }
 
 html,
@@ -52,6 +63,19 @@ body {
 
 body {
   zoom: 0.8;
+
+  &:has(app-marketing-layout) {
+    zoom: 1;
+
+    .form-control {
+      min-height: 38px;
+      padding: 0.5rem 0.8rem;
+    }
+
+    textarea.form-control {
+      min-height: 84px;
+    }
+  }
 }
 
 a {
@@ -298,7 +322,7 @@ textarea.form-control {
 
 .table-wrapper {
   width: 100%;
-  max-height: clamp(280px, calc(125vh - 230px), 700px);
+  max-height: clamp(280px, calc(100 * var(--app-vh) - 230px), 700px);
   overflow: auto;
   border: 1px solid $color-border;
   border-radius: $radius-lg;
@@ -422,12 +446,12 @@ table.data-table {
   position: fixed;
   z-index: 3000;
   pointer-events: none;
-  padding: 0.36rem 0.65rem;
+  padding: 5px 10px;
   border-radius: 7px;
   background: #0f172a;
   color: #ffffff;
   font-family: $font-sans;
-  font-size: 0.76rem;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;

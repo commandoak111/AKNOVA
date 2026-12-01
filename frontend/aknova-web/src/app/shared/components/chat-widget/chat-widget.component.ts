@@ -177,9 +177,9 @@ interface ChatMsg {
       right: 1.35rem;
       bottom: 1.35rem;
       width: 370px;
-      max-width: calc(100vw - 2rem);
+      max-width: calc(100 * var(--app-vw) - 2rem);
       height: 500px;
-      max-height: calc(100vh - 3rem);
+      max-height: calc(100 * var(--app-vh) - 3rem);
       z-index: 1450;
       background: #ffffff;
       border: 1px solid #cbd5e1;

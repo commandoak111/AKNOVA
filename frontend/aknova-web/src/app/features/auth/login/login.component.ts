@@ -61,7 +61,7 @@ import { environment } from '../../../../environments/environment';
   `,
   styles: [`
     .auth-page {
-      min-height: 125vh;
+      min-height: calc(100 * var(--app-vh));
       background: #f8fafc;
       display: flex;
       align-items: center;

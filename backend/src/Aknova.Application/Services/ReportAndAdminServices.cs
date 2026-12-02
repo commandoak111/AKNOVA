@@ -307,6 +307,22 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             })
             .ToList();
 
+        var purchaseItc = Math.Round(
+            await db.PurchaseBills
+                .Where(pb => pb.BillDate >= startUtc && pb.BillDate < endUtc)
+                .SumAsync(pb => (decimal?)pb.TaxAmount, ct) ?? 0m,
+            2);
+
+        var expensesInPeriod = await db.Expenses
+            .Where(e => e.ExpenseDate >= startUtc && e.ExpenseDate < endUtc)
+            .Select(e => new { e.Amount, e.PaymentMethod })
+            .ToListAsync(ct);
+
+        var totalExpenses = Math.Round(expensesInPeriod.Sum(e => e.Amount), 2);
+        var cashExpenses = Math.Round(expensesInPeriod.Where(e => e.PaymentMethod == PaymentMethod.Cash).Sum(e => e.Amount), 2);
+        var netGstPayable = Math.Round(totalTax - purchaseItc, 2);
+        var netProfitAfterExpenses = Math.Round(estimatedProfit - totalExpenses, 2);
+
         return new SalesReportDto(
             label,
             paid.Count,
@@ -320,7 +336,12 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             paymentBreakdown,
             topProducts,
             dailySeries,
-            taxBreakdown);
+            taxBreakdown,
+            purchaseItc,
+            netGstPayable,
+            totalExpenses,
+            cashExpenses,
+            netProfitAfterExpenses);
     }
 }
 

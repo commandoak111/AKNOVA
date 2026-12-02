@@ -19,7 +19,11 @@ import {
   Menu,
   X,
   Sparkles,
-  Download
+  Download,
+  Truck,
+  Wallet,
+  ClipboardList,
+  LockKeyhole
 } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
 import { PwaInstallService } from '../../../core/services/pwa-install.service';
@@ -364,6 +368,10 @@ export class BillingShellComponent {
     { label: 'Categories', route: '/app/categories', icon: Tags, roles: ['BusinessOwner', 'Manager'] },
     { label: 'Inventory', route: '/app/inventory', icon: Boxes, roles: ['BusinessOwner', 'Manager'] },
     { label: 'Customers', route: '/app/customers', icon: Users, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
+    { label: 'Quotations', route: '/app/quotations', icon: ClipboardList, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
+    { label: 'Purchases', route: '/app/purchases', icon: Truck, roles: ['BusinessOwner', 'Manager'] },
+    { label: 'Expenses', route: '/app/expenses', icon: Wallet, roles: ['BusinessOwner', 'Manager'] },
+    { label: 'Cash Register', route: '/app/register', icon: LockKeyhole, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
     { label: 'Sales Reports', route: '/app/reports', icon: BarChart3, roles: ['BusinessOwner', 'Manager'] },
     { label: 'Audit Logs', route: '/app/audit-logs', icon: History, roles: ['BusinessOwner', 'Manager'] },
     { label: 'Users & Roles', route: '/app/users', icon: UserCog, roles: ['BusinessOwner'] },

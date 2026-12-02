@@ -58,3 +58,21 @@ public enum EnquiryStatus
     Resolved = 3
 }
 
+public enum ExpenseCategory
+{
+    Rent = 1,
+    Utilities = 2,
+    Salary = 3,
+    Transport = 4,
+    Supplies = 5,
+    Marketing = 6,
+    Other = 7
+}
+
+public enum QuotationStatus
+{
+    Open = 1,
+    Converted = 2,
+    Cancelled = 3
+}
+

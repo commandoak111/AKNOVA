@@ -47,6 +47,28 @@ export const BILLING_APP_ROUTES: Routes = [
         title: 'Customers — AKNOVA'
       },
       {
+        path: 'quotations',
+        loadComponent: () => import('./pages/quotations/quotations.component').then((m) => m.QuotationsComponent),
+        title: 'Quotations — AKNOVA'
+      },
+      {
+        path: 'purchases',
+        canActivate: [roleGuard(['BusinessOwner', 'Manager'])],
+        loadComponent: () => import('./pages/purchases/purchases.component').then((m) => m.PurchasesComponent),
+        title: 'Suppliers & Purchases — AKNOVA'
+      },
+      {
+        path: 'expenses',
+        canActivate: [roleGuard(['BusinessOwner', 'Manager'])],
+        loadComponent: () => import('./pages/expenses/expenses.component').then((m) => m.ExpensesComponent),
+        title: 'Expenses — AKNOVA'
+      },
+      {
+        path: 'register',
+        loadComponent: () => import('./pages/shifts/shifts.component').then((m) => m.ShiftsComponent),
+        title: 'Cash Register & Shift Close — AKNOVA'
+      },
+      {
         path: 'reports',
         canActivate: [roleGuard(['BusinessOwner', 'Manager'])],
         loadComponent: () => import('./pages/reports/reports.component').then((m) => m.ReportsComponent),

@@ -31,11 +31,14 @@ import {
   Wallet,
   Mic,
   MicOff,
-  Camera
+  Camera,
+  Wifi,
+  WifiOff
 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
+import { OfflinePosService } from '../../../../core/services/offline-pos.service';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
 import {
   AiParsedOrderResult,
@@ -85,6 +88,33 @@ interface HeldBill {
         <p>Press <kbd>F2</kbd> to search, <kbd>F4</kbd> / <kbd>Alt+V</kbd> for voice add, <kbd>Ctrl+Enter</kbd> to complete sale.</p>
       </div>
       <div class="head-badges">
+        <button
+          type="button"
+          class="btn btn-icon"
+          [class.btn-primary]="autoPrint()"
+          [class.btn-outline]="!autoPrint()"
+          [appTooltip]="autoPrint() ? 'Auto-Print Receipt: ON' : 'Auto-Print Receipt: OFF'"
+          tooltipPosition="bottom"
+          (click)="toggleAutoPrint()">
+          <lucide-icon [img]="Printer" [size]="16" />
+        </button>
+        @if (!offline.isOnline() || offline.queuedInvoices().length > 0) {
+          <button
+            type="button"
+            class="btn btn-sm"
+            [class.btn-danger]="!offline.isOnline()"
+            [class.btn-accent]="offline.isOnline()"
+            [disabled]="!offline.isOnline() || offline.syncing()"
+            [appTooltip]="offline.isOnline() ? 'Sync Offline Bills Now' : 'Offline Mode Active — Bills Queue Locally'"
+            tooltipPosition="bottom"
+            (click)="syncOfflineNow()">
+            <lucide-icon [img]="offline.isOnline() ? Wifi : WifiOff" [size]="14" />
+            <span>
+              {{ !offline.isOnline() ? 'Offline' : offline.syncing() ? 'Syncing...' : 'Sync' }}
+              @if (offline.queuedInvoices().length > 0) { ({{ offline.queuedInvoices().length }}) }
+            </span>
+          </button>
+        }
         <button
           type="button"
           class="btn btn-outline btn-icon"
@@ -297,6 +327,7 @@ interface HeldBill {
                   min="0.01"
                   [max]="line.product.currentStock"
                   [ngModel]="line.quantity"
+                  (focus)="selectInputText($event)"
                   (ngModelChange)="setQty(line.product.id, $event)" />
                 <button type="button" appTooltip="Increase Quantity" (click)="changeQty(line.product.id, 1)">
                   <lucide-icon [img]="Plus" [size]="14" />
@@ -308,6 +339,7 @@ interface HeldBill {
                   type="number"
                   min="0"
                   [ngModel]="line.discountAmount"
+                  (focus)="selectInputText($event)"
                   (ngModelChange)="setItemDiscount(line.product.id, $event)" />
               </div>
               <button type="button" class="remove-btn" appTooltip="Remove Item from Cart" (click)="removeLine(line.product.id)">
@@ -347,6 +379,7 @@ interface HeldBill {
               min="0"
               class="form-control"
               [ngModel]="invoiceDiscount()"
+              (focus)="selectInputText($event)"
               (ngModelChange)="onInvoiceDiscountChange(+$event || 0)" />
           </div>
           <div class="form-group">
@@ -418,6 +451,7 @@ interface HeldBill {
                 min="0"
                 class="form-control pay-amt"
                 [ngModel]="pay.amount"
+                (focus)="selectInputText($event)"
                 (ngModelChange)="updatePayment(i, 'amount', +$event || 0)" />
               <input
                 type="text"
@@ -463,6 +497,7 @@ interface HeldBill {
                   class="form-control tender-input"
                   placeholder="Enter cash received..."
                   [ngModel]="cashReceived()"
+                  (focus)="selectInputText($event)"
                   (ngModelChange)="cashReceived.set($event === null || $event === '' ? null : +$event)" />
                 @if (cashReceived() !== null && cashReceived()! >= cashAmountAllocated()) {
                   <span class="change-pill">Return: <strong>{{ cashChange() | inr:true }}</strong></span>
@@ -1577,10 +1612,12 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
   private readonly zone = inject(NgZone);
+  readonly offline = inject(OfflinePosService);
 
   @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
   @ViewChild('scannerVideo') scannerVideo?: ElementRef<HTMLVideoElement>;
   readonly Math = Math;
+  readonly autoPrint = signal(localStorage.getItem('aknova_pos_autoprint') === '1');
 
   readonly products = signal<Product[]>([]);
   readonly customers = signal<Customer[]>([]);
@@ -1665,6 +1702,8 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   readonly Mic = Mic;
   readonly MicOff = MicOff;
   readonly Camera = Camera;
+  readonly Wifi = Wifi;
+  readonly WifiOff = WifiOff;
 
   readonly custForm = this.fb.nonNullable.group({
     name: ['', [Validators.required]],
@@ -1812,6 +1851,23 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     return `aknova_held_bills_${this.auth.user()?.businessId || 'default'}`;
   }
 
+  selectInputText(event: FocusEvent): void {
+    const el = event.target as HTMLInputElement | null;
+    el?.select();
+  }
+
+  toggleAutoPrint(): void {
+    const next = !this.autoPrint();
+    this.autoPrint.set(next);
+    localStorage.setItem('aknova_pos_autoprint', next ? '1' : '0');
+    this.toast.info(next ? 'Auto-Print Enabled' : 'Auto-Print Disabled');
+  }
+
+  async syncOfflineNow(): Promise<void> {
+    await this.offline.syncQueuedInvoices();
+    this.loadData();
+  }
+
   loadData(): void {
     this.catalogLoading.set(true);
     this.catalogError.set(false);
@@ -1819,15 +1875,70 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       next: (res) => {
         this.products.set(res);
         this.catalogLoading.set(false);
+        void this.offline.saveCatalogSnapshot(res, this.customers(), this.settings());
+        this.maybePreloadQuotation();
       },
       error: () => {
-        this.catalogLoading.set(false);
-        this.catalogError.set(true);
+        void this.offline.loadCatalogSnapshot().then((snap) => {
+          if (snap && snap.products.length > 0) {
+            this.products.set(snap.products);
+            if (snap.customers.length > 0) this.customers.set(snap.customers);
+            if (snap.settings) this.settings.set(snap.settings);
+            this.catalogLoading.set(false);
+            this.catalogError.set(false);
+            this.toast.info('Loaded Offline Catalog', 'Billing works offline and syncs automatically later.');
+          } else {
+            this.catalogLoading.set(false);
+            this.catalogError.set(true);
+          }
+        });
       }
     });
-    this.api.getCustomers().subscribe((res) => this.customers.set(res));
-    this.api.getBusinessSettings().subscribe((res) => this.settings.set(res));
+    this.api.getCustomers().subscribe({
+      next: (res) => {
+        this.customers.set(res);
+        void this.offline.saveCatalogSnapshot(this.products(), res, this.settings());
+      },
+      error: () => {}
+    });
+    this.api.getBusinessSettings().subscribe({
+      next: (res) => {
+        this.settings.set(res);
+        void this.offline.saveCatalogSnapshot(this.products(), this.customers(), res);
+      },
+      error: () => {}
+    });
     this.refreshAiSuggestions(true);
+  }
+
+  private maybePreloadQuotation(): void {
+    const quoteId = this.route.snapshot.queryParamMap.get('quotationId');
+    if (!quoteId || this.cart().length > 0) return;
+
+    this.api.getQuotation(quoteId).subscribe({
+      next: (q) => {
+        const map = new Map(this.products().map((p) => [p.id, p]));
+        const lines: CartLine[] = [];
+        for (const item of q.items) {
+          const prod = map.get(item.productId);
+          if (prod && prod.currentStock > 0) {
+            lines.push({
+              product: prod,
+              quantity: Math.min(item.quantity, prod.currentStock),
+              discountAmount: item.discountAmount
+            });
+          }
+        }
+        if (lines.length > 0) {
+          this.cart.set(lines);
+          if (q.customerId) this.selectedCustomerId.set(q.customerId);
+          this.invoiceNotes.set(`From ${q.quotationNumber}`);
+          this.syncSinglePaymentAmount();
+          this.toast.info('Quotation Loaded', `${q.quotationNumber} items added to POS cart.`);
+        }
+      },
+      error: () => {}
+    });
   }
 
   resetCatalogFilters(): void {
@@ -2112,43 +2223,149 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     if (!validPayments) return;
     const items = this.cart();
 
+    const payload = {
+      customerId: this.selectedCustomerId() || null,
+      invoiceDiscountAmount: this.invoiceDiscount(),
+      notes: this.invoiceNotes().trim() || undefined,
+      items: items.map((l) => ({
+        productId: l.product.id,
+        quantity: l.quantity,
+        discountAmount: l.discountAmount
+      })),
+      payments: validPayments.map((p) => ({
+        paymentMethod: p.method,
+        amount: Number(p.amount.toFixed(2)),
+        referenceNumber: p.referenceNumber.trim() || undefined
+      }))
+    };
+
+    if (!this.offline.isOnline()) {
+      void this.queueOfflineSale(payload, items, validPayments);
+      return;
+    }
+
     this.submitting.set(true);
-    this.api
-      .createInvoice({
-        customerId: this.selectedCustomerId() || null,
-        invoiceDiscountAmount: this.invoiceDiscount(),
-        notes: this.invoiceNotes().trim() || undefined,
-        items: items.map((l) => ({
-          productId: l.product.id,
-          quantity: l.quantity,
-          discountAmount: l.discountAmount
-        })),
-        payments: validPayments.map((p) => ({
-          paymentMethod: p.method,
-          amount: Number(p.amount.toFixed(2)),
-          referenceNumber: p.referenceNumber.trim() || undefined
-        }))
-      })
-      .subscribe({
-        next: (invoice) => {
-          this.submitting.set(false);
-          this.confirmSaleModalOpen.set(false);
-          this.createdInvoice.set(invoice);
-          this.invoiceModalOpen.set(true);
-          this.cart.set([]);
-          this.selectedCustomerId.set('');
-          this.invoiceDiscount.set(0);
-          this.invoiceNotes.set('');
-          this.cashReceived.set(null);
-          this.payments.set([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
-          this.loadData();
-          this.toast.success('Invoice created', `#${invoice.invoiceNumber}`);
-        },
-        error: (err) => {
-          this.submitting.set(false);
-          this.toast.error('Billing failed', err?.error?.detail || 'Could not create invoice.');
+    this.api.createInvoice(payload).subscribe({
+      next: (invoice) => {
+        this.completeSaleReset(invoice, true);
+        this.toast.success('Invoice created', `#${invoice.invoiceNumber}`);
+      },
+      error: (err) => {
+        if (err?.status === 0 || !navigator.onLine) {
+          void this.queueOfflineSale(payload, items, validPayments);
+          return;
         }
-      });
+        this.submitting.set(false);
+        this.toast.error('Billing failed', err?.error?.detail || 'Could not create invoice.');
+      }
+    });
+  }
+
+  private async queueOfflineSale(
+    payload: {
+      customerId?: string | null;
+      invoiceDiscountAmount: number;
+      notes?: string;
+      items: { productId: string; quantity: number; discountAmount: number }[];
+      payments: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[];
+    },
+    items: CartLine[],
+    validPayments: PaymentEntry[]
+  ): Promise<void> {
+    const t = this.totals();
+    const cfg = this.settings();
+    const cust = this.selectedCustomer();
+    const paidAmount = Number(validPayments.reduce((s, p) => s + p.amount, 0).toFixed(2));
+    const dueAmount = Math.max(0, Number((t.grandTotal - paidAmount).toFixed(2)));
+
+    const preview: InvoiceDetail = {
+      id: `offline-${Date.now()}`,
+      invoiceNumber: 'OFFLINE-PENDING',
+      invoiceDate: new Date().toISOString(),
+      status: dueAmount <= 0.01 ? 'Paid' : paidAmount > 0 ? 'PartiallyPaid' : 'Credit',
+      isGstInvoice: Boolean(cfg?.isGstRegistered),
+      businessName: cfg?.businessDisplayName || this.auth.user()?.businessName || 'AKNOVA Store',
+      businessAddress: cfg?.address || '',
+      businessPhone: cfg?.phone || '',
+      businessEmail: cfg?.email || '',
+      businessLogoUrl: cfg?.logoUrl,
+      businessGstin: cfg?.gstin,
+      taxLabel: cfg?.taxLabel || 'GST',
+      invoiceFooterNote: cfg?.invoiceFooterNote || 'Thank you for shopping!',
+      customerId: cust?.id ?? null,
+      customerName: cust?.name || 'Walk-in Customer',
+      customerPhone: cust?.phone,
+      customerGstin: cust?.gstin,
+      subtotal: t.subtotal,
+      discountAmount: t.totalDiscount,
+      taxAmount: t.taxAmount,
+      grandTotal: t.grandTotal,
+      notes: payload.notes,
+      items: items.map((l, idx) => ({
+        id: `off-it-${idx}`,
+        productId: l.product.id,
+        productName: l.product.name,
+        hsnSac: l.product.hsnSacCode,
+        quantity: l.quantity,
+        unitPrice: l.product.sellingPrice,
+        discountAmount: l.discountAmount,
+        taxRate: l.product.taxRate,
+        taxAmount: 0,
+        lineTotal: Math.max(0, l.quantity * l.product.sellingPrice - l.discountAmount)
+      })),
+      payments: validPayments.map((p, idx) => ({
+        id: `off-pay-${idx}`,
+        paymentMethod: p.method,
+        amount: p.amount,
+        referenceNumber: p.referenceNumber || null,
+        paidAt: new Date().toISOString()
+      })),
+      paidAmount,
+      dueAmount,
+      businessUpiId: cfg?.upiId
+    };
+
+    const offlineReceipt = await this.offline.enqueueInvoice(
+      {
+        payload,
+        previewSummary: {
+          customerName: preview.customerName,
+          grandTotal: t.grandTotal,
+          itemCount: items.length
+        }
+      },
+      preview
+    );
+
+    // Deduct cached product stock locally until synced
+    this.products.update((prods) =>
+      prods.map((p) => {
+        const used = items.find((i) => i.product.id === p.id)?.quantity ?? 0;
+        return used > 0 ? { ...p, currentStock: Math.max(0, p.currentStock - used) } : p;
+      })
+    );
+    void this.offline.saveCatalogSnapshot(this.products(), this.customers(), this.settings());
+    this.completeSaleReset(offlineReceipt, false);
+    this.toast.info('Saved Offline', `Bill #${offlineReceipt.invoiceNumber} will auto-sync when online.`);
+  }
+
+  private completeSaleReset(invoice: InvoiceDetail, reloadCatalog: boolean): void {
+    this.submitting.set(false);
+    this.confirmSaleModalOpen.set(false);
+    this.createdInvoice.set(invoice);
+    this.invoiceModalOpen.set(true);
+    this.cart.set([]);
+    this.selectedCustomerId.set('');
+    this.invoiceDiscount.set(0);
+    this.invoiceNotes.set('');
+    this.cashReceived.set(null);
+    this.payments.set([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
+    if (reloadCatalog) {
+      this.loadData();
+    }
+    if (this.autoPrint()) {
+      setTimeout(() => window.print(), 260);
+    }
   }
 
   printInvoice(): void {

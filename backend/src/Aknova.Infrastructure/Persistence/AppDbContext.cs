@@ -25,6 +25,13 @@ public sealed class AppDbContext(
     public DbSet<InvoiceItem> InvoiceItems => Set<InvoiceItem>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<StockTransaction> StockTransactions => Set<StockTransaction>();
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<PurchaseBill> PurchaseBills => Set<PurchaseBill>();
+    public DbSet<PurchaseBillItem> PurchaseBillItems => Set<PurchaseBillItem>();
+    public DbSet<Expense> Expenses => Set<Expense>();
+    public DbSet<Quotation> Quotations => Set<Quotation>();
+    public DbSet<QuotationItem> QuotationItems => Set<QuotationItem>();
+    public DbSet<ShiftClose> ShiftCloses => Set<ShiftClose>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<Enquiry> Enquiries => Set<Enquiry>();
     public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
@@ -53,6 +60,20 @@ public sealed class AppDbContext(
         modelBuilder.Entity<Payment>().HasQueryFilter(e =>
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
         modelBuilder.Entity<StockTransaction>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
+        modelBuilder.Entity<Supplier>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
+        modelBuilder.Entity<PurchaseBill>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
+        modelBuilder.Entity<PurchaseBillItem>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
+        modelBuilder.Entity<Expense>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
+        modelBuilder.Entity<Quotation>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
+        modelBuilder.Entity<QuotationItem>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
+        modelBuilder.Entity<ShiftClose>().HasQueryFilter(e =>
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
     }
 

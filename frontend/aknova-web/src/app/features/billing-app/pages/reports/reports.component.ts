@@ -109,6 +109,29 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         </div>
       </div>
 
+      <div class="kpi-grid pnl-grid">
+        <div class="card kpi">
+          <small>Purchase GST (ITC)</small>
+          <strong>{{ (report()!.inputTaxCredit ?? 0) | inr:true }}</strong>
+          <span>Input tax credit from supplier bills</span>
+        </div>
+        <div class="card kpi">
+          <small>Net GST Payable</small>
+          <strong>{{ (report()!.netGstPayable ?? report()!.totalTax) | inr:true }}</strong>
+          <span>Output GST − Input Tax Credit</span>
+        </div>
+        <div class="card kpi">
+          <small>Store Expenses</small>
+          <strong>{{ (report()!.totalExpenses ?? 0) | inr:true }}</strong>
+          <span>Cash Expenses: {{ (report()!.cashExpenses ?? 0) | inr:true }}</span>
+        </div>
+        <div class="card kpi profit-kpi">
+          <small>Net Profit (After Expenses)</small>
+          <strong>{{ (report()!.netProfitAfterExpenses ?? report()!.estimatedProfit) | inr:true }}</strong>
+          <span>Gross Profit − Store Expenses</span>
+        </div>
+      </div>
+
       <div class="report-grid">
         <div class="card">
           <h2><lucide-icon [img]="TrendingUp" [size]="18" /> Daily Revenue Trend</h2>

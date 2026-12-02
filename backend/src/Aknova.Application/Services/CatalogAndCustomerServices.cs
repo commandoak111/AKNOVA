@@ -152,6 +152,8 @@ public sealed class ProductService(
             TaxRate = request.TaxRate,
             CurrentStock = request.InitialStock,
             ReorderLevel = request.ReorderLevel,
+            BatchNumber = string.IsNullOrWhiteSpace(request.BatchNumber) ? null : request.BatchNumber.Trim(),
+            ExpiryDate = request.ExpiryDate,
             IsActive = request.IsActive
         };
 
@@ -203,6 +205,8 @@ public sealed class ProductService(
         product.SellingPrice = request.SellingPrice;
         product.TaxRate = request.TaxRate;
         product.ReorderLevel = request.ReorderLevel;
+        product.BatchNumber = string.IsNullOrWhiteSpace(request.BatchNumber) ? null : request.BatchNumber.Trim();
+        product.ExpiryDate = request.ExpiryDate;
         product.IsActive = request.IsActive;
 
         await db.SaveChangesAsync(ct);
@@ -252,22 +256,32 @@ public sealed class ProductService(
             db, businessId, userId, activeSub?.Plan.MaxProducts, items, auditService, ct);
     }
 
-    internal static ProductDto Map(Product p) => new(
-        p.Id,
-        p.CategoryId,
-        p.Category.Name,
-        p.Name,
-        p.Sku,
-        p.Barcode,
-        p.HsnSacCode,
-        p.Unit,
-        p.CostPrice,
-        p.SellingPrice,
-        p.TaxRate,
-        p.CurrentStock,
-        p.ReorderLevel,
-        p.IsActive,
-        p.IsActive && p.CurrentStock <= p.ReorderLevel);
+    internal static ProductDto Map(Product p)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var isExpired = p.IsActive && p.ExpiryDate.HasValue && p.ExpiryDate.Value < today;
+        var isExpiringSoon = p.IsActive && p.ExpiryDate.HasValue && p.ExpiryDate.Value >= today && p.ExpiryDate.Value <= today.AddDays(30);
+        return new(
+            p.Id,
+            p.CategoryId,
+            p.Category.Name,
+            p.Name,
+            p.Sku,
+            p.Barcode,
+            p.HsnSacCode,
+            p.Unit,
+            p.CostPrice,
+            p.SellingPrice,
+            p.TaxRate,
+            p.CurrentStock,
+            p.ReorderLevel,
+            p.IsActive,
+            p.IsActive && p.CurrentStock <= p.ReorderLevel,
+            p.BatchNumber,
+            p.ExpiryDate,
+            isExpiringSoon,
+            isExpired);
+    }
 }
 
 public interface ICustomerService

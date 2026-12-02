@@ -1,0 +1,188 @@
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { LucideAngularModule, Plus, Trash2 } from 'lucide-angular';
+import { BillingApiService } from '../../../../core/services/billing-api.service';
+import { ToastService } from '../../../../core/services/toast.service';
+import { Expense, ExpenseCategory, PaymentMethod } from '../../../../core/models/api.models';
+import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
+import { ModalComponent } from '../../../../shared/components/modal/modal.component';
+import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
+
+@Component({
+  selector: 'app-expenses',
+  standalone: true,
+  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective],
+  template: `
+    <div class="page-head">
+      <div>
+        <h1>Store Expenses</h1>
+        <p>Log daily shop expenses (rent, utilities, salaries, transport) for true net profit &amp; cash drawer tracking.</p>
+      </div>
+      <button type="button" class="btn btn-primary" (click)="openModal()">
+        <lucide-icon [img]="Plus" [size]="16" />
+        <span>Add Expense</span>
+      </button>
+    </div>
+
+    <div class="kpi-row">
+      <div class="card kpi">
+        <small>Total Expenses</small>
+        <strong>{{ totalExpenses() | inr:true }}</strong>
+      </div>
+      <div class="card kpi">
+        <small>Cash Paid Out</small>
+        <strong>{{ cashExpenses() | inr:true }}</strong>
+      </div>
+      <div class="card kpi">
+        <small>Entries Logged</small>
+        <strong>{{ expenses().length }}</strong>
+      </div>
+    </div>
+
+    <div class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Category</th>
+            <th>Description</th>
+            <th>Mode</th>
+            <th>Recorded By</th>
+            <th class="num">Amount</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (e of expenses(); track e.id) {
+            <tr>
+              <td>{{ e.expenseDate | date:'dd MMM yyyy' }}</td>
+              <td><span class="badge badge-neutral">{{ e.category }}</span></td>
+              <td><strong>{{ e.description }}</strong></td>
+              <td>{{ e.paymentMethod }}</td>
+              <td>{{ e.createdByName }}</td>
+              <td class="num"><strong>{{ e.amount | inr:true }}</strong></td>
+              <td>
+                <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Delete Expense" (click)="deleteExpense(e.id)">
+                  <lucide-icon [img]="Trash2" [size]="14" />
+                </button>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="7" class="empty-row">No expenses recorded yet.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <app-modal [open]="modalOpen()" title="Record Store Expense" maxWidth="440px" (closed)="modalOpen.set(false)">
+      <div class="form-box">
+        <div class="form-group">
+          <label>Category *</label>
+          <select class="form-control" [ngModel]="category()" (ngModelChange)="category.set($event)">
+            @for (cat of categories; track cat) {
+              <option [value]="cat">{{ cat }}</option>
+            }
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Description *</label>
+          <input type="text" class="form-control" placeholder="e.g. Shop electricity bill / delivery petrol" [ngModel]="description()" (ngModelChange)="description.set($event)" />
+        </div>
+        <div class="form-group">
+          <label>Amount (₹) *</label>
+          <input type="number" min="0.01" step="0.01" class="form-control" [ngModel]="amount()" (ngModelChange)="amount.set(+$event || 0)" />
+        </div>
+        <div class="form-group">
+          <label>Payment Mode</label>
+          <select class="form-control" [ngModel]="method()" (ngModelChange)="method.set($event)">
+            <option value="Cash">Cash</option>
+            <option value="UPI">UPI</option>
+            <option value="Card">Card</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveExpense()">
+          {{ saving() ? 'Saving...' : 'Save Expense' }}
+        </button>
+      </div>
+    </app-modal>
+  `,
+  styles: [`
+    .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.1rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
+    .kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.15rem; @media (max-width: 640px) { grid-template-columns: 1fr; } }
+    .kpi { small { display: block; color: #64748b; font-size: 0.78rem; margin-bottom: 0.25rem; } strong { font-size: 1.35rem; color: #0f172a; } }
+    .empty-row { text-align: center; padding: 2rem; color: #64748b; }
+    .form-box { display: flex; flex-direction: column; gap: 0.85rem; }
+  `]
+})
+export class ExpensesComponent implements OnInit {
+  private readonly api = inject(BillingApiService);
+  private readonly toast = inject(ToastService);
+
+  readonly expenses = signal<Expense[]>([]);
+  readonly modalOpen = signal(false);
+  readonly saving = signal(false);
+
+  readonly categories: ExpenseCategory[] = ['Rent', 'Utilities', 'Salary', 'Transport', 'Supplies', 'Marketing', 'Other'];
+  readonly category = signal<ExpenseCategory>('Utilities');
+  readonly description = signal('');
+  readonly amount = signal(0);
+  readonly method = signal<PaymentMethod>('Cash');
+
+  readonly Plus = Plus;
+  readonly Trash2 = Trash2;
+
+  readonly totalExpenses = computed(() => this.expenses().reduce((s, e) => s + e.amount, 0));
+  readonly cashExpenses = computed(() => this.expenses().filter((e) => e.paymentMethod === 'Cash').reduce((s, e) => s + e.amount, 0));
+
+  ngOnInit(): void {
+    this.load();
+  }
+
+  load(): void {
+    this.api.getExpenses().subscribe((res) => this.expenses.set(res));
+  }
+
+  openModal(): void {
+    this.category.set('Utilities');
+    this.description.set('');
+    this.amount.set(0);
+    this.method.set('Cash');
+    this.modalOpen.set(true);
+  }
+
+  saveExpense(): void {
+    if (!this.description().trim() || this.amount() <= 0) {
+      this.toast.error('Required', 'Enter expense description and positive amount.');
+      return;
+    }
+    this.saving.set(true);
+    this.api.createExpense({
+      category: this.category(),
+      description: this.description().trim(),
+      amount: this.amount(),
+      paymentMethod: this.method()
+    }).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.modalOpen.set(false);
+        this.toast.success('Expense recorded');
+        this.load();
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.toast.error('Save failed', err?.error?.detail || 'Could not record expense.');
+      }
+    });
+  }
+
+  deleteExpense(id: string): void {
+    this.api.deleteExpense(id).subscribe({
+      next: () => {
+        this.toast.info('Expense deleted');
+        this.load();
+      },
+      error: () => this.toast.error('Delete failed', 'Could not delete expense.')
+    });
+  }
+}

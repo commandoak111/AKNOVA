@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, RotateCcw, RefreshCw, Sparkles } from 'lucide-angular';
+import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, RotateCcw, RefreshCw, Sparkles, Barcode, Printer } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -8,6 +8,7 @@ import { BulkProductImportItem, BulkProductImportResult, Category, Product, Star
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-import';
+import { encodeCode39Bars } from '../../../../core/utils/barcode-svg';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
 @Component({
@@ -15,13 +16,16 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
   standalone: true,
   imports: [FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective],
   template: `
-    <div class="page-head">
+    <div class="page-head no-print">
       <div>
         <h1>Products</h1>
-        <p>Manage SKUs, pricing, HSN/SAC codes, tax rates, and stock reorder levels.</p>
+        <p>Manage SKUs, pricing, HSN/SAC codes, batch/expiry dates, barcode stickers, and stock reorder levels.</p>
       </div>
       @if (canEdit) {
         <div class="head-actions">
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Print Barcode Stickers Sheet" (click)="openStickerModal()">
+            <lucide-icon [img]="Barcode" [size]="17" />
+          </button>
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Load Industry Starter Catalog Pack" (click)="openStarterModal()">
             <lucide-icon [img]="Sparkles" [size]="17" />
           </button>
@@ -35,7 +39,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       }
     </div>
 
-    <div class="card filter-bar">
+    <div class="card filter-bar no-print">
       <div class="search-wrap">
         <lucide-icon [img]="Search" [size]="16" class="search-icon" />
         <input
@@ -60,7 +64,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         <input type="checkbox" [ngModel]="lowStockOnly()" (ngModelChange)="lowStockOnly.set($event)" />
         <span>Low Stock Only</span>
       </label>
-      @if (search() || categoryId() || lowStockOnly()) {
+      <label class="check-row">
+        <input type="checkbox" [ngModel]="expiringOnly()" (ngModelChange)="expiringOnly.set($event)" />
+        <span>Expiring / Expired</span>
+      </label>
+      @if (search() || categoryId() || lowStockOnly() || expiringOnly()) {
         <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Reset Filters" (click)="resetFilters()">
           <lucide-icon [img]="RotateCcw" [size]="14" />
         </button>
@@ -68,7 +76,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       <span class="count-hint">{{ visibleProducts().length }} product(s)</span>
     </div>
 
-    <div class="table-wrapper">
+    <div class="table-wrapper no-print">
       <table class="data-table">
         <thead>
           <tr>
@@ -103,7 +111,14 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
               <tr>
                 <td>
                   <strong>{{ p.name }}</strong>
-                  <div class="sub">{{ p.sku || 'No SKU' }}{{ p.hsnSacCode ? ' • HSN: ' + p.hsnSacCode : '' }}</div>
+                  <div class="sub">
+                    {{ p.sku || 'No SKU' }}{{ p.hsnSacCode ? ' • HSN: ' + p.hsnSacCode : '' }}{{ p.batchNumber ? ' • Batch: ' + p.batchNumber : '' }}
+                  </div>
+                  @if (p.expiryDate) {
+                    <div class="sub" [style.color]="p.isExpired ? '#dc2626' : p.isExpiringSoon ? '#d97706' : '#64748b'">
+                      Exp: {{ p.expiryDate }}{{ p.isExpired ? ' (Expired)' : p.isExpiringSoon ? ' (Expiring soon)' : '' }}
+                    </div>
+                  }
                 </td>
                 <td>{{ p.categoryName }}</td>
                 <td>{{ p.costPrice | inr:true }}</td>
@@ -171,6 +186,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             <div class="form-group"><label>Opening Stock</label><input type="number" step="0.01" class="form-control" formControlName="initialStock" /></div>
           }
           <div class="form-group"><label>Reorder Level</label><input type="number" step="0.01" class="form-control" formControlName="reorderLevel" /></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="form-group"><label>Batch Number (Optional)</label><input type="text" class="form-control" formControlName="batchNumber" placeholder="e.g. B-2026A" /></div>
+          <div class="form-group"><label>Expiry Date (Optional)</label><input type="date" class="form-control" formControlName="expiryDate" /></div>
         </div>
 
         <div class="form-group">
@@ -278,6 +298,71 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         }
       </div>
     </app-modal>
+
+    <app-modal
+      [open]="stickerModalOpen()"
+      title="Barcode Sticker Sheet Printer"
+      subtitle="Pick sticker counts per item to print a clean Code-39 barcode label sheet."
+      maxWidth="780px"
+      (closed)="stickerModalOpen.set(false)">
+      <div class="sticker-config no-print">
+        <div class="table-wrapper" style="max-height:220px;overflow:auto">
+          <table class="data-table">
+            <thead>
+              <tr><th>Product</th><th>Barcode / SKU</th><th class="num">Price</th><th class="num">Stickers</th></tr>
+            </thead>
+            <tbody>
+              @for (p of visibleProducts().slice(0, 20); track p.id) {
+                <tr>
+                  <td><strong>{{ p.name }}</strong></td>
+                  <td>{{ p.barcode || p.sku || 'GEN-' + p.id.slice(0, 6).toUpperCase() }}</td>
+                  <td class="num">{{ p.sellingPrice | inr:true }}</td>
+                  <td class="num" style="width:92px">
+                    <input
+                      type="number"
+                      min="0"
+                      max="40"
+                      class="form-control"
+                      style="padding:0.3rem 0.5rem;text-align:right"
+                      [ngModel]="stickerCounts()[p.id] || 0"
+                      (ngModelChange)="setStickerCount(p.id, +$event || 0)" />
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="import-actions">
+          <button type="button" class="btn btn-outline" (click)="stickerModalOpen.set(false)">Close</button>
+          <button type="button" class="btn btn-primary" [disabled]="stickerLabels().length === 0" (click)="printStickers()">
+            <lucide-icon [img]="Printer" [size]="16" />
+            <span>Print {{ stickerLabels().length }} Sticker(s)</span>
+          </button>
+        </div>
+      </div>
+
+      @if (stickerLabels().length > 0) {
+        <div class="sticker-sheet">
+          @for (lbl of stickerLabels(); track $index) {
+            <div class="sticker-cell">
+              <strong class="lbl-name">{{ lbl.name }}</strong>
+              <svg [attr.viewBox]="'0 0 ' + lbl.bars.totalWidth + ' 42'" class="barcode-svg" preserveAspectRatio="none">
+                @for (b of lbl.bars.bars; track $index) {
+                  <rect [attr.x]="b.x" y="2" [attr.width]="b.width" height="38" fill="#0f172a" />
+                }
+              </svg>
+              <div class="lbl-meta">
+                <span>{{ lbl.code }}</span>
+                <b>{{ lbl.price | inr:true }}</b>
+              </div>
+              @if (lbl.expiry) {
+                <small class="lbl-exp">Exp: {{ lbl.expiry }}</small>
+              }
+            </div>
+          }
+        </div>
+      }
+    </app-modal>
   `,
   styles: [`
     .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
@@ -290,7 +375,20 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       p { margin: 0 0 0.35rem; font-size: 0.82rem; color: #475569; }
       small { font-size: 0.75rem; color: #6d28d9; font-weight: 600; }
     }
-    .import-box { display: flex; flex-direction: column; gap: 0.9rem; }
+    .import-box, .sticker-config { display: flex; flex-direction: column; gap: 0.9rem; }
+    .sticker-sheet {
+      margin-top: 1rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem;
+      padding: 0.5rem; border: 1px dashed #cbd5e1; border-radius: 10px; background: #fff;
+      @media (max-width: 640px) { grid-template-columns: repeat(2, 1fr); }
+    }
+    .sticker-cell {
+      border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.45rem 0.55rem; text-align: center;
+      display: flex; flex-direction: column; align-items: center; gap: 0.2rem; break-inside: avoid;
+      .lbl-name { font-size: 0.74rem; color: #0f172a; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .barcode-svg { width: 100%; height: 34px; }
+      .lbl-meta { width: 100%; display: flex; justify-content: space-between; font-size: 0.68rem; color: #334155; }
+      .lbl-exp { font-size: 0.64rem; color: #64748b; }
+    }
     .import-top { display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap; .file-in { flex: 1; min-width: 210px; } }
     .import-count { margin: 0; font-size: 0.86rem; color: #334155; }
     .import-preview { max-height: 240px; overflow: auto; }
@@ -324,6 +422,7 @@ export class ProductsComponent implements OnInit {
   readonly search = signal('');
   readonly categoryId = signal('');
   readonly lowStockOnly = signal(false);
+  readonly expiringOnly = signal(false);
 
   readonly modalOpen = signal(false);
   readonly editingId = signal<string | null>(null);
@@ -338,13 +437,33 @@ export class ProductsComponent implements OnInit {
   readonly starterPacks = signal<StarterPack[]>([]);
   readonly applyingPack = signal<string | null>(null);
 
+  readonly stickerModalOpen = signal(false);
+  readonly stickerCounts = signal<Record<string, number>>({});
+
+  readonly stickerLabels = computed(() => {
+    const counts = this.stickerCounts();
+    const labels: { name: string; code: string; price: number; expiry?: string | null; bars: ReturnType<typeof encodeCode39Bars> }[] = [];
+    for (const p of this.visibleProducts()) {
+      const count = Math.min(40, Math.max(0, counts[p.id] || 0));
+      if (count === 0) continue;
+      const code = (p.barcode || p.sku || `AKN-${p.id.slice(0, 6)}`).toUpperCase();
+      const bars = encodeCode39Bars(code);
+      for (let i = 0; i < count; i++) {
+        labels.push({ name: p.name, code, price: p.sellingPrice, expiry: p.expiryDate, bars });
+      }
+    }
+    return labels;
+  });
+
   readonly visibleProducts = computed(() => {
     const q = this.search().trim().toLowerCase();
     const catId = this.categoryId();
     const lowOnly = this.lowStockOnly();
+    const expOnly = this.expiringOnly();
     return this.products().filter((p) => {
       if (catId && p.categoryId !== catId) return false;
       if (lowOnly && !p.isLowStock) return false;
+      if (expOnly && !p.isExpiringSoon && !p.isExpired) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -363,6 +482,8 @@ export class ProductsComponent implements OnInit {
   readonly RotateCcw = RotateCcw;
   readonly RefreshCw = RefreshCw;
   readonly Sparkles = Sparkles;
+  readonly Barcode = Barcode;
+  readonly Printer = Printer;
 
   get canEdit(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
@@ -380,6 +501,8 @@ export class ProductsComponent implements OnInit {
     taxRate: [0, [Validators.min(0)]],
     initialStock: [0, [Validators.min(0)]],
     reorderLevel: [5, [Validators.min(0)]],
+    batchNumber: [''],
+    expiryDate: [''],
     isActive: [true]
   });
 
@@ -407,6 +530,25 @@ export class ProductsComponent implements OnInit {
     this.search.set('');
     this.categoryId.set('');
     this.lowStockOnly.set(false);
+    this.expiringOnly.set(false);
+  }
+
+  openStickerModal(): void {
+    const prefill: Record<string, number> = {};
+    for (const p of this.visibleProducts().slice(0, 6)) {
+      prefill[p.id] = 3;
+    }
+    this.stickerCounts.set(prefill);
+    this.stickerModalOpen.set(true);
+  }
+
+  setStickerCount(productId: string, count: number): void {
+    const clamped = Math.min(40, Math.max(0, Math.round(count)));
+    this.stickerCounts.update((prev) => ({ ...prev, [productId]: clamped }));
+  }
+
+  printStickers(): void {
+    window.print();
   }
 
   openImportModal(): void {
@@ -508,6 +650,8 @@ export class ProductsComponent implements OnInit {
       taxRate: 0,
       initialStock: 0,
       reorderLevel: 5,
+      batchNumber: '',
+      expiryDate: '',
       isActive: true
     });
     this.modalOpen.set(true);
@@ -527,6 +671,8 @@ export class ProductsComponent implements OnInit {
       taxRate: p.taxRate,
       initialStock: p.currentStock,
       reorderLevel: p.reorderLevel,
+      batchNumber: p.batchNumber || '',
+      expiryDate: p.expiryDate || '',
       isActive: p.isActive
     });
     this.modalOpen.set(true);
@@ -539,8 +685,13 @@ export class ProductsComponent implements OnInit {
     }
     this.saving.set(true);
     const val = this.form.getRawValue();
+    const payload = {
+      ...val,
+      batchNumber: val.batchNumber.trim() || null,
+      expiryDate: val.expiryDate || null
+    };
     const id = this.editingId();
-    const req$ = id ? this.api.updateProduct(id, val) : this.api.createProduct(val);
+    const req$ = id ? this.api.updateProduct(id, payload) : this.api.createProduct(payload);
 
     req$.subscribe({
       next: () => {

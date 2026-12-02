@@ -1,0 +1,177 @@
+using System.ComponentModel.DataAnnotations;
+using Aknova.Domain.Enums;
+
+namespace Aknova.Application.DTOs;
+
+// Suppliers & Purchases
+public sealed record SupplierDto(
+    Guid Id,
+    string Name,
+    string Phone,
+    string? Email,
+    string? Gstin,
+    string? Address,
+    bool IsActive,
+    int BillCount,
+    decimal TotalPurchased,
+    decimal PendingPayable
+);
+
+public sealed record SaveSupplierRequest(
+    [Required, MaxLength(150)] string Name,
+    [Required, MaxLength(25)] string Phone,
+    [EmailAddress, MaxLength(180)] string? Email = null,
+    [MaxLength(20)] string? Gstin = null,
+    [MaxLength(350)] string? Address = null,
+    bool IsActive = true
+);
+
+public sealed record CreatePurchaseItemRequest(
+    [Required] Guid ProductId,
+    [Range(0.001, 100000)] decimal Quantity,
+    [Range(0, 10000000)] decimal UnitCost,
+    [Range(0, 100)] decimal TaxRate = 0m,
+    [MaxLength(60)] string? BatchNumber = null,
+    DateOnly? ExpiryDate = null
+);
+
+public sealed record CreatePurchaseBillRequest(
+    [Required] Guid SupplierId,
+    [MaxLength(50)] string? BillNumber,
+    [Range(0, 100000000)] decimal PaidAmount = 0m,
+    [MaxLength(500)] string? Notes = null,
+    [Required, MinLength(1)] IReadOnlyList<CreatePurchaseItemRequest> Items = null!
+);
+
+public sealed record PaySupplierBillRequest([Range(0.01, 100000000)] decimal Amount);
+
+public sealed record PurchaseBillItemDto(
+    Guid Id,
+    Guid ProductId,
+    string ProductName,
+    decimal Quantity,
+    decimal UnitCost,
+    decimal TaxRate,
+    decimal TaxAmount,
+    decimal LineTotal,
+    string? BatchNumber,
+    DateOnly? ExpiryDate
+);
+
+public sealed record PurchaseBillDto(
+    Guid Id,
+    Guid SupplierId,
+    string SupplierName,
+    string BillNumber,
+    DateTime BillDate,
+    string Status,
+    decimal Subtotal,
+    decimal TaxAmount,
+    decimal GrandTotal,
+    decimal PaidAmount,
+    decimal DueAmount,
+    string? Notes,
+    IReadOnlyList<PurchaseBillItemDto> Items
+);
+
+// Expenses
+public sealed record ExpenseDto(
+    Guid Id,
+    string Category,
+    string Description,
+    decimal Amount,
+    string PaymentMethod,
+    DateTime ExpenseDate,
+    string? Notes,
+    string CreatedByName
+);
+
+public sealed record CreateExpenseRequest(
+    [Required] ExpenseCategory Category,
+    [Required, MaxLength(220)] string Description,
+    [Range(0.01, 100000000)] decimal Amount,
+    [Required] PaymentMethod PaymentMethod,
+    DateTime? ExpenseDate = null,
+    [MaxLength(400)] string? Notes = null
+);
+
+// Quotations
+public sealed record CreateQuotationRequest(
+    Guid? CustomerId,
+    [Range(1, 365)] int ValidDays,
+    [Range(0, 10000000)] decimal DiscountAmount,
+    [MaxLength(500)] string? Notes,
+    [Required, MinLength(1)] IReadOnlyList<CreateInvoiceItemRequest> Items
+);
+
+public sealed record ConvertQuotationRequest(
+    IReadOnlyList<CreateInvoicePaymentRequest>? Payments = null
+);
+
+public sealed record QuotationItemDto(
+    Guid Id,
+    Guid ProductId,
+    string ProductName,
+    decimal Quantity,
+    decimal UnitPrice,
+    decimal DiscountAmount,
+    decimal TaxRate,
+    decimal TaxAmount,
+    decimal LineTotal
+);
+
+public sealed record QuotationDto(
+    Guid Id,
+    string QuotationNumber,
+    DateTime QuotationDate,
+    DateOnly ValidUntil,
+    string Status,
+    Guid? CustomerId,
+    string CustomerName,
+    string? CustomerPhone,
+    decimal Subtotal,
+    decimal DiscountAmount,
+    decimal TaxAmount,
+    decimal GrandTotal,
+    string? Notes,
+    Guid? ConvertedInvoiceId,
+    IReadOnlyList<QuotationItemDto> Items
+);
+
+// Shift Close (Cash Register Z-Report)
+public sealed record CurrentShiftSummaryDto(
+    DateTime PeriodStartUtc,
+    decimal CashSales,
+    decimal UpiSales,
+    decimal CardSales,
+    decimal CreditCollectedCash,
+    decimal CashRefunds,
+    decimal CashExpenses,
+    decimal NetExpectedCashBeforeFloat,
+    DateTime? LastClosedAtUtc,
+    decimal? LastCountedCash
+);
+
+public sealed record CloseShiftRequest(
+    [Range(0, 100000000)] decimal OpeningFloat,
+    [Range(0, 100000000)] decimal CountedCash,
+    [MaxLength(400)] string? Notes = null
+);
+
+public sealed record ShiftCloseDto(
+    Guid Id,
+    DateTime OpenedAt,
+    DateTime ClosedAt,
+    string ClosedByName,
+    decimal OpeningFloat,
+    decimal CashSales,
+    decimal UpiSales,
+    decimal CardSales,
+    decimal CreditCollectedCash,
+    decimal CashRefunds,
+    decimal CashExpenses,
+    decimal ExpectedCash,
+    decimal CountedCash,
+    decimal Variance,
+    string? Notes
+);

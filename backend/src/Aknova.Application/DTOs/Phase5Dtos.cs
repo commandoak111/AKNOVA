@@ -87,7 +87,12 @@ public sealed record SalesReportDto(
     IReadOnlyList<PaymentBreakdownDto> PaymentBreakdown,
     IReadOnlyList<TopProductSalesDto> TopProducts,
     IReadOnlyList<DailySalesBucketDto> DailySeries,
-    IReadOnlyList<GstSlabBreakdownDto>? TaxBreakdown = null
+    IReadOnlyList<GstSlabBreakdownDto>? TaxBreakdown = null,
+    decimal InputTaxCredit = 0m,
+    decimal NetGstPayable = 0m,
+    decimal TotalExpenses = 0m,
+    decimal CashExpenses = 0m,
+    decimal NetProfitAfterExpenses = 0m
 );
 
 public sealed record AuditLogDto(

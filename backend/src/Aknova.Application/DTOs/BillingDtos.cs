@@ -26,7 +26,11 @@ public sealed record ProductDto(
     decimal CurrentStock,
     decimal ReorderLevel,
     bool IsActive,
-    bool IsLowStock
+    bool IsLowStock,
+    string? BatchNumber = null,
+    DateOnly? ExpiryDate = null,
+    bool IsExpiringSoon = false,
+    bool IsExpired = false
 );
 
 public sealed record SaveProductRequest(
@@ -41,7 +45,9 @@ public sealed record SaveProductRequest(
     [Range(0, 100)] decimal TaxRate,
     [Range(0, 10000000)] decimal InitialStock,
     [Range(0, 10000000)] decimal ReorderLevel,
-    bool IsActive = true
+    bool IsActive = true,
+    [MaxLength(60)] string? BatchNumber = null,
+    DateOnly? ExpiryDate = null
 );
 
 public sealed record CustomerDto(
@@ -211,7 +217,9 @@ public sealed record DashboardSummaryDto(
     IReadOnlyList<ProductDto> LowStockProducts,
     IReadOnlyList<InvoiceSummaryDto> RecentInvoices,
     decimal TotalPendingDues = 0m,
-    int PendingDueCustomers = 0
+    int PendingDueCustomers = 0,
+    int ExpiringSoonCount = 0,
+    IReadOnlyList<ProductDto>? ExpiringProducts = null
 );
 
 public sealed record StarterPackDto(

@@ -83,6 +83,10 @@ export interface Product {
   reorderLevel: number;
   isActive: boolean;
   isLowStock: boolean;
+  batchNumber?: string | null;
+  expiryDate?: string | null;
+  isExpiringSoon?: boolean;
+  isExpired?: boolean;
 }
 
 export interface Customer {
@@ -199,6 +203,8 @@ export interface DashboardSummary {
   recentInvoices: InvoiceSummary[];
   totalPendingDues: number;
   pendingDueCustomers: number;
+  expiringSoonCount?: number;
+  expiringProducts?: Product[];
 }
 
 export interface TenantUser {
@@ -260,6 +266,11 @@ export interface SalesReport {
   topProducts: { productId: string; productName: string; quantitySold: number; revenue: number }[];
   dailySeries: { date: string; invoiceCount: number; totalSales: number }[];
   taxBreakdown?: GstSlabBreakdown[];
+  inputTaxCredit?: number;
+  netGstPayable?: number;
+  totalExpenses?: number;
+  cashExpenses?: number;
+  netProfitAfterExpenses?: number;
 }
 
 export interface AuditLog {
@@ -462,4 +473,121 @@ export interface AiPosRecommendation {
   currentStock: number;
   reason: string;
 }
+
+export interface Supplier {
+  id: string;
+  name: string;
+  phone: string;
+  email?: string | null;
+  gstin?: string | null;
+  address?: string | null;
+  isActive: boolean;
+  billCount: number;
+  totalPurchased: number;
+  pendingPayable: number;
+}
+
+export interface PurchaseBillItem {
+  id: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitCost: number;
+  taxRate: number;
+  taxAmount: number;
+  lineTotal: number;
+  batchNumber?: string | null;
+  expiryDate?: string | null;
+}
+
+export interface PurchaseBill {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  billNumber: string;
+  billDate: string;
+  status: InvoiceStatus;
+  subtotal: number;
+  taxAmount: number;
+  grandTotal: number;
+  paidAmount: number;
+  dueAmount: number;
+  notes?: string | null;
+  items: PurchaseBillItem[];
+}
+
+export type ExpenseCategory = 'Rent' | 'Utilities' | 'Salary' | 'Transport' | 'Supplies' | 'Marketing' | 'Other';
+
+export interface Expense {
+  id: string;
+  category: ExpenseCategory;
+  description: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  expenseDate: string;
+  notes?: string | null;
+  createdByName: string;
+}
+
+export interface QuotationItem {
+  id: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  discountAmount: number;
+  taxRate: number;
+  taxAmount: number;
+  lineTotal: number;
+}
+
+export interface Quotation {
+  id: string;
+  quotationNumber: string;
+  quotationDate: string;
+  validUntil: string;
+  status: 'Open' | 'Converted' | 'Cancelled';
+  customerId?: string | null;
+  customerName: string;
+  customerPhone?: string | null;
+  subtotal: number;
+  discountAmount: number;
+  taxAmount: number;
+  grandTotal: number;
+  notes?: string | null;
+  convertedInvoiceId?: string | null;
+  items: QuotationItem[];
+}
+
+export interface CurrentShiftSummary {
+  periodStartUtc: string;
+  cashSales: number;
+  upiSales: number;
+  cardSales: number;
+  creditCollectedCash: number;
+  cashRefunds: number;
+  cashExpenses: number;
+  netExpectedCashBeforeFloat: number;
+  lastClosedAtUtc?: string | null;
+  lastCountedCash?: number | null;
+}
+
+export interface ShiftClose {
+  id: string;
+  openedAt: string;
+  closedAt: string;
+  closedByName: string;
+  openingFloat: number;
+  cashSales: number;
+  upiSales: number;
+  cardSales: number;
+  creditCollectedCash: number;
+  cashRefunds: number;
+  cashExpenses: number;
+  expectedCash: number;
+  countedCash: number;
+  variance: number;
+  notes?: string | null;
+}
+
 

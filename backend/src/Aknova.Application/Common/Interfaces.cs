@@ -33,6 +33,13 @@ public interface IAppDbContext
     DbSet<InvoiceItem> InvoiceItems { get; }
     DbSet<Payment> Payments { get; }
     DbSet<StockTransaction> StockTransactions { get; }
+    DbSet<Supplier> Suppliers { get; }
+    DbSet<PurchaseBill> PurchaseBills { get; }
+    DbSet<PurchaseBillItem> PurchaseBillItems { get; }
+    DbSet<Expense> Expenses { get; }
+    DbSet<Quotation> Quotations { get; }
+    DbSet<QuotationItem> QuotationItems { get; }
+    DbSet<ShiftClose> ShiftCloses { get; }
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<Enquiry> Enquiries { get; }
     DbSet<PlatformSettings> PlatformSettings { get; }

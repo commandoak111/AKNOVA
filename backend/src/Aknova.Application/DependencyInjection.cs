@@ -22,6 +22,10 @@ public static class DependencyInjection
         services.AddScoped<ISuperAdminService, SuperAdminService>();
         services.AddScoped<IPlatformConfigService, PlatformConfigService>();
         services.AddScoped<IAiAssistantService, AiAssistantService>();
+        services.AddScoped<IPurchaseService, PurchaseService>();
+        services.AddScoped<IExpenseService, ExpenseService>();
+        services.AddScoped<IQuotationService, QuotationService>();
+        services.AddScoped<IShiftService, ShiftService>();
         return services;
     }
 }

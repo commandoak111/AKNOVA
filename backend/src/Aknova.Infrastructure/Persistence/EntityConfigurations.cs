@@ -116,7 +116,9 @@ internal static class EntityConfigurations
             b.Property(x => x.TaxRate).HasPrecision(5, 2);
             b.Property(x => x.CurrentStock).HasPrecision(18, 3);
             b.Property(x => x.ReorderLevel).HasPrecision(18, 3);
+            b.Property(x => x.BatchNumber).HasMaxLength(60);
             b.HasIndex(x => new { x.BusinessId, x.Sku }).IsUnique().HasFilter("\"Sku\" IS NOT NULL");
+            b.HasIndex(x => new { x.BusinessId, x.ExpiryDate });
             b.HasIndex(x => new { x.BusinessId, x.CurrentStock });
             b.HasOne(x => x.Category)
                 .WithMany(x => x.Products)
@@ -254,6 +256,126 @@ internal static class EntityConfigurations
             b.Property(x => x.DeliveryEstimate).HasMaxLength(60).IsRequired();
             b.HasIndex(x => x.Code).IsUnique();
             b.HasIndex(x => x.DisplayOrder);
+        });
+
+        modelBuilder.Entity<Supplier>(b =>
+        {
+            b.Property(x => x.Name).HasMaxLength(150).IsRequired();
+            b.Property(x => x.Phone).HasMaxLength(25).IsRequired();
+            b.Property(x => x.Email).HasMaxLength(180);
+            b.Property(x => x.Gstin).HasMaxLength(20);
+            b.Property(x => x.Address).HasMaxLength(350);
+            b.HasIndex(x => new { x.BusinessId, x.Name });
+        });
+
+        modelBuilder.Entity<PurchaseBill>(b =>
+        {
+            b.Property(x => x.BillNumber).HasMaxLength(50).IsRequired();
+            b.Property(x => x.Subtotal).HasPrecision(18, 2);
+            b.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            b.Property(x => x.GrandTotal).HasPrecision(18, 2);
+            b.Property(x => x.PaidAmount).HasPrecision(18, 2);
+            b.Property(x => x.DueAmount).HasPrecision(18, 2);
+            b.Property(x => x.Notes).HasMaxLength(500);
+            b.HasIndex(x => new { x.BusinessId, x.BillDate });
+            b.HasOne(x => x.Supplier)
+                .WithMany(x => x.PurchaseBills)
+                .HasForeignKey(x => x.SupplierId)
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PurchaseBillItem>(b =>
+        {
+            b.Property(x => x.ProductNameSnapshot).HasMaxLength(160).IsRequired();
+            b.Property(x => x.Quantity).HasPrecision(18, 3);
+            b.Property(x => x.UnitCost).HasPrecision(18, 2);
+            b.Property(x => x.TaxRate).HasPrecision(5, 2);
+            b.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            b.Property(x => x.LineTotal).HasPrecision(18, 2);
+            b.Property(x => x.BatchNumber).HasMaxLength(60);
+            b.HasOne(x => x.PurchaseBill)
+                .WithMany(x => x.Items)
+                .HasForeignKey(x => x.PurchaseBillId)
+                .OnDelete(DeleteBehavior.Cascade);
+            b.HasOne(x => x.Product)
+                .WithMany()
+                .HasForeignKey(x => x.ProductId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Expense>(b =>
+        {
+            b.Property(x => x.Description).HasMaxLength(220).IsRequired();
+            b.Property(x => x.Amount).HasPrecision(18, 2);
+            b.Property(x => x.Notes).HasMaxLength(400);
+            b.HasIndex(x => new { x.BusinessId, x.ExpenseDate });
+            b.HasOne(x => x.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Quotation>(b =>
+        {
+            b.Property(x => x.QuotationNumber).HasMaxLength(40).IsRequired();
+            b.Property(x => x.Subtotal).HasPrecision(18, 2);
+            b.Property(x => x.DiscountAmount).HasPrecision(18, 2);
+            b.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            b.Property(x => x.GrandTotal).HasPrecision(18, 2);
+            b.Property(x => x.Notes).HasMaxLength(500);
+            b.HasIndex(x => new { x.BusinessId, x.QuotationNumber }).IsUnique();
+            b.HasIndex(x => new { x.BusinessId, x.QuotationDate });
+            b.HasOne(x => x.Customer)
+                .WithMany()
+                .HasForeignKey(x => x.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<QuotationItem>(b =>
+        {
+            b.Property(x => x.ProductNameSnapshot).HasMaxLength(160).IsRequired();
+            b.Property(x => x.Quantity).HasPrecision(18, 3);
+            b.Property(x => x.UnitPrice).HasPrecision(18, 2);
+            b.Property(x => x.DiscountAmount).HasPrecision(18, 2);
+            b.Property(x => x.TaxRate).HasPrecision(5, 2);
+            b.Property(x => x.TaxAmount).HasPrecision(18, 2);
+            b.Property(x => x.LineTotal).HasPrecision(18, 2);
+            b.HasOne(x => x.Quotation)
+                .WithMany(x => x.Items)
+                .HasForeignKey(x => x.QuotationId)
+                .OnDelete(DeleteBehavior.Cascade);
+            b.HasOne(x => x.Product)
+                .WithMany()
+                .HasForeignKey(x => x.ProductId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ShiftClose>(b =>
+        {
+            b.Property(x => x.OpeningFloat).HasPrecision(18, 2);
+            b.Property(x => x.CashSales).HasPrecision(18, 2);
+            b.Property(x => x.UpiSales).HasPrecision(18, 2);
+            b.Property(x => x.CardSales).HasPrecision(18, 2);
+            b.Property(x => x.CreditCollectedCash).HasPrecision(18, 2);
+            b.Property(x => x.CashRefunds).HasPrecision(18, 2);
+            b.Property(x => x.CashExpenses).HasPrecision(18, 2);
+            b.Property(x => x.ExpectedCash).HasPrecision(18, 2);
+            b.Property(x => x.CountedCash).HasPrecision(18, 2);
+            b.Property(x => x.Variance).HasPrecision(18, 2);
+            b.Property(x => x.Notes).HasMaxLength(400);
+            b.HasIndex(x => new { x.BusinessId, x.ClosedAt });
+            b.HasOne(x => x.ClosedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.ClosedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

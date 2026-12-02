@@ -203,9 +203,25 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 
         <div class="card">
           <div class="card-head">
-            <h2>Low-Stock Alerts</h2>
-            <a routerLink="/app/inventory" class="link-btn">Manage stock</a>
+            <h2>Low-Stock &amp; Expiry Alerts</h2>
+            <a routerLink="/app/products" class="link-btn">Manage catalog</a>
           </div>
+          @if ((summary()!.expiringProducts ?? []).length > 0) {
+            <div class="low-list" style="margin-bottom:0.85rem">
+              @for (p of summary()!.expiringProducts!; track p.id) {
+                <div class="low-item">
+                  <div>
+                    <strong>{{ p.name }}</strong>
+                    <small>{{ p.batchNumber ? 'Batch ' + p.batchNumber + ' • ' : '' }}Exp: {{ p.expiryDate }}</small>
+                  </div>
+                  <span class="badge badge-danger">
+                    <lucide-icon [img]="AlertTriangle" [size]="13" />
+                    {{ p.isExpired ? 'Expired' : 'Expiring Soon' }}
+                  </span>
+                </div>
+              }
+            </div>
+          }
           @if (summary()!.lowStockProducts.length === 0) {
             <p class="empty">All active products are above reorder levels.</p>
           } @else {

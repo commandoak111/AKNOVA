@@ -12,16 +12,23 @@ import {
   BulkProductImportResult,
   BusinessSettings,
   Category,
+  CurrentShiftSummary,
   Customer,
   DashboardSummary,
+  Expense,
+  ExpenseCategory,
   InvoiceDetail,
   InvoiceSummary,
   PaymentMethod,
   Product,
+  PurchaseBill,
+  Quotation,
   SalesReport,
+  ShiftClose,
   StarterPack,
   StockTransaction,
   SubscriptionPlan,
+  Supplier,
   TenantSubscription,
   TenantUser
 } from '../models/api.models';
@@ -237,6 +244,105 @@ export class BillingApiService {
     payload: { amount: number; paymentMethod: PaymentMethod; referenceNumber?: string; invoiceId?: string }
   ): Observable<Customer> {
     return this.http.post<Customer>(`${this.api}/customers/${customerId}/collect-payment`, payload);
+  }
+
+  // Suppliers & Purchase Inward
+  getSuppliers(search = ''): Observable<Supplier[]> {
+    let params = new HttpParams();
+    if (search) params = params.set('search', search);
+    return this.http.get<Supplier[]>(`${this.api}/purchases/suppliers`, { params });
+  }
+
+  createSupplier(payload: { name: string; phone: string; email?: string; gstin?: string; address?: string; isActive?: boolean }): Observable<Supplier> {
+    return this.http.post<Supplier>(`${this.api}/purchases/suppliers`, payload);
+  }
+
+  updateSupplier(id: string, payload: { name: string; phone: string; email?: string; gstin?: string; address?: string; isActive?: boolean }): Observable<Supplier> {
+    return this.http.put<Supplier>(`${this.api}/purchases/suppliers/${id}`, payload);
+  }
+
+  getPurchaseBills(): Observable<PurchaseBill[]> {
+    return this.http.get<PurchaseBill[]>(`${this.api}/purchases/bills`);
+  }
+
+  createPurchaseBill(payload: {
+    supplierId: string;
+    billNumber?: string;
+    paidAmount: number;
+    notes?: string;
+    items: { productId: string; quantity: number; unitCost: number; taxRate: number; batchNumber?: string; expiryDate?: string | null }[];
+  }): Observable<PurchaseBill> {
+    return this.http.post<PurchaseBill>(`${this.api}/purchases/bills`, payload);
+  }
+
+  payPurchaseBill(id: string, amount: number): Observable<PurchaseBill> {
+    return this.http.post<PurchaseBill>(`${this.api}/purchases/bills/${id}/pay`, { amount });
+  }
+
+  // Expenses
+  getExpenses(fromDate = '', toDate = ''): Observable<Expense[]> {
+    let params = new HttpParams();
+    if (fromDate) params = params.set('fromDate', fromDate);
+    if (toDate) params = params.set('toDate', toDate);
+    return this.http.get<Expense[]>(`${this.api}/expenses`, { params });
+  }
+
+  createExpense(payload: {
+    category: ExpenseCategory;
+    description: string;
+    amount: number;
+    paymentMethod: PaymentMethod;
+    expenseDate?: string;
+    notes?: string;
+  }): Observable<Expense> {
+    return this.http.post<Expense>(`${this.api}/expenses`, payload);
+  }
+
+  deleteExpense(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.api}/expenses/${id}`);
+  }
+
+  // Quotations / Estimates
+  getQuotations(): Observable<Quotation[]> {
+    return this.http.get<Quotation[]>(`${this.api}/quotations`);
+  }
+
+  getQuotation(id: string): Observable<Quotation> {
+    return this.http.get<Quotation>(`${this.api}/quotations/${id}`);
+  }
+
+  createQuotation(payload: {
+    customerId?: string | null;
+    validDays: number;
+    discountAmount: number;
+    notes?: string;
+    items: { productId: string; quantity: number; discountAmount: number }[];
+  }): Observable<Quotation> {
+    return this.http.post<Quotation>(`${this.api}/quotations`, payload);
+  }
+
+  convertQuotationToInvoice(
+    id: string,
+    payments?: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[]
+  ): Observable<InvoiceDetail> {
+    return this.http.post<InvoiceDetail>(`${this.api}/quotations/${id}/convert`, { payments: payments ?? [] });
+  }
+
+  cancelQuotation(id: string): Observable<Quotation> {
+    return this.http.post<Quotation>(`${this.api}/quotations/${id}/cancel`, {});
+  }
+
+  // Shift Closing / Z-Report
+  getCurrentShiftSummary(): Observable<CurrentShiftSummary> {
+    return this.http.get<CurrentShiftSummary>(`${this.api}/shifts/current-summary`);
+  }
+
+  closeShift(payload: { openingFloat: number; countedCash: number; notes?: string }): Observable<ShiftClose> {
+    return this.http.post<ShiftClose>(`${this.api}/shifts/close`, payload);
+  }
+
+  getShiftHistory(): Observable<ShiftClose[]> {
+    return this.http.get<ShiftClose[]>(`${this.api}/shifts/history`);
   }
 }
 

@@ -16,6 +16,8 @@ public class Product : BaseEntity, ITenantEntity
     public decimal TaxRate { get; set; }
     public decimal CurrentStock { get; set; }
     public decimal ReorderLevel { get; set; } = 5;
+    public string? BatchNumber { get; set; }
+    public DateOnly? ExpiryDate { get; set; }
     public bool IsActive { get; set; } = true;
 
     public Category Category { get; set; } = null!;

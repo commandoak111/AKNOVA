@@ -120,11 +120,9 @@ internal static class EntityConfigurations
             b.Property(x => x.TaxRate).HasPrecision(5, 2);
             b.Property(x => x.CurrentStock).HasPrecision(18, 3);
             b.Property(x => x.ReorderLevel).HasPrecision(18, 3);
-            b.Property(x => x.BatchNumber).HasMaxLength(60);
             b.Property(x => x.WholesalePrice).HasPrecision(18, 2);
             b.Property(x => x.WholesaleMinQty).HasPrecision(18, 3);
             b.HasIndex(x => new { x.BusinessId, x.Sku }).IsUnique().HasFilter("\"Sku\" IS NOT NULL");
-            b.HasIndex(x => new { x.BusinessId, x.ExpiryDate });
             b.HasIndex(x => new { x.BusinessId, x.CurrentStock });
             b.HasOne(x => x.Category)
                 .WithMany(x => x.Products)

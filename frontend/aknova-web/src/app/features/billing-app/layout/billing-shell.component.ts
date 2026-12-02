@@ -1,5 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter } from 'rxjs';
 import {
   LucideAngularModule,
   Layers,
@@ -23,7 +25,8 @@ import {
   Truck,
   Wallet,
   ClipboardList,
-  LockKeyhole
+  LockKeyhole,
+  ChevronDown
 } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
 import { PwaInstallService } from '../../../core/services/pwa-install.service';
@@ -38,6 +41,16 @@ interface NavItem {
   icon: typeof LayoutDashboard;
   roles: UserRole[];
 }
+
+interface NavGroup {
+  id: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  items: NavItem[];
+}
+
+const ALL_ROLES: UserRole[] = ['BusinessOwner', 'Manager', 'Cashier'];
+const MANAGER_UP: UserRole[] = ['BusinessOwner', 'Manager'];
 
 @Component({
   selector: 'app-billing-shell',
@@ -64,11 +77,37 @@ interface NavItem {
         </div>
 
         <nav class="sidebar-nav">
-          @for (item of visibleNav(); track item.route) {
-            <a [routerLink]="item.route" routerLinkActive="active" (click)="sidebarOpen.set(false)">
-              <lucide-icon [img]="item.icon" [size]="18" />
-              <span>{{ item.label }}</span>
-            </a>
+          <a routerLink="/app/dashboard" routerLinkActive="active" class="nav-top-link" (click)="sidebarOpen.set(false)">
+            <lucide-icon [img]="LayoutDashboard" [size]="17" />
+            <span>Dashboard</span>
+          </a>
+
+          @for (group of visibleGroups(); track group.id) {
+            @let expanded = isGroupExpanded(group.id);
+            <div class="nav-group" [class.has-active]="isGroupActive(group)">
+              <button
+                type="button"
+                class="nav-group-btn"
+                [attr.aria-expanded]="expanded"
+                (click)="toggleGroup(group.id)">
+                <span class="group-left">
+                  <lucide-icon [img]="group.icon" [size]="17" />
+                  <span>{{ group.label }}</span>
+                </span>
+                <lucide-icon [img]="ChevronDown" [size]="15" class="chevron" [class.rotated]="expanded" />
+              </button>
+
+              @if (expanded) {
+                <div class="nav-sublist">
+                  @for (item of group.items; track item.route) {
+                    <a [routerLink]="item.route" routerLinkActive="active" class="nav-sub-link" (click)="sidebarOpen.set(false)">
+                      <lucide-icon [img]="item.icon" [size]="15" />
+                      <span>{{ item.label }}</span>
+                    </a>
+                  }
+                </div>
+              }
+            </div>
           }
         </nav>
 
@@ -140,7 +179,7 @@ interface NavItem {
     }
 
     .sidebar {
-      width: 184px;
+      width: 212px;
       flex-shrink: 0;
       background: #0f172a;
       color: #cbd5e1;
@@ -204,23 +243,21 @@ interface NavItem {
       flex: 1;
       overflow-y: auto;
       overscroll-behavior: contain;
-      padding: 0.9rem 0.75rem;
+      padding: 0.85rem 0.7rem;
       display: flex;
       flex-direction: column;
-      gap: 0.2rem;
+      gap: 0.3rem;
       scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
 
       &::-webkit-scrollbar-thumb {
         background-color: rgba(255, 255, 255, 0.2);
       }
 
-      a {
+      .nav-top-link, .nav-sub-link {
         display: flex;
         align-items: center;
-        gap: 0.7rem;
-        padding: 0.6rem 0.85rem;
+        gap: 0.65rem;
         border-radius: 9px;
-        font-size: 0.885rem;
         font-weight: 500;
         color: #cbd5e1;
         transition: background-color 0.15s ease, color 0.15s ease;
@@ -235,6 +272,73 @@ interface NavItem {
           color: #ffffff;
           font-weight: 600;
         }
+      }
+
+      .nav-top-link {
+        padding: 0.58rem 0.75rem;
+        font-size: 0.88rem;
+      }
+    }
+
+    .nav-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.18rem;
+
+      &.has-active > .nav-group-btn {
+        color: #ffffff;
+        background: rgba(109, 40, 217, 0.18);
+      }
+    }
+
+    .nav-group-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.56rem 0.75rem;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      color: #cbd5e1;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+      transition: background-color 0.15s ease, color 0.15s ease;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.07);
+        color: #ffffff;
+      }
+
+      .group-left {
+        display: flex;
+        align-items: center;
+        gap: 0.62rem;
+        min-width: 0;
+      }
+
+      .chevron {
+        flex-shrink: 0;
+        color: #94a3b8;
+        transition: transform 0.18s ease;
+        &.rotated { transform: rotate(180deg); color: #e2e8f0; }
+      }
+    }
+
+    .nav-sublist {
+      display: flex;
+      flex-direction: column;
+      gap: 0.14rem;
+      margin-left: 0.95rem;
+      padding-left: 0.65rem;
+      border-left: 1px solid rgba(255, 255, 255, 0.12);
+
+      .nav-sub-link {
+        padding: 0.45rem 0.7rem;
+        font-size: 0.82rem;
       }
     }
 
@@ -349,38 +453,110 @@ export class BillingShellComponent {
   readonly auth = inject(AuthService);
   readonly pwa = inject(PwaInstallService);
   readonly brand = inject(SiteConfigService).brand;
+  private readonly router = inject(Router);
+
   readonly sidebarOpen = signal(false);
   readonly copilotOpen = signal(false);
+  readonly currentUrl = signal(this.router.url);
+  readonly openGroups = signal<Set<string>>(new Set(['sales']));
 
   readonly Layers = Layers;
+  readonly LayoutDashboard = LayoutDashboard;
   readonly ShoppingCart = ShoppingCart;
+  readonly ChevronDown = ChevronDown;
   readonly LogOut = LogOut;
   readonly Menu = Menu;
   readonly X = X;
   readonly Sparkles = Sparkles;
   readonly Download = Download;
 
-  private readonly navItems: NavItem[] = [
-    { label: 'Dashboard', route: '/app/dashboard', icon: LayoutDashboard, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
-    { label: 'POS Billing', route: '/app/pos', icon: ShoppingCart, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
-    { label: 'Invoices', route: '/app/invoices', icon: Receipt, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
-    { label: 'Products', route: '/app/products', icon: Package, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
-    { label: 'Categories', route: '/app/categories', icon: Tags, roles: ['BusinessOwner', 'Manager'] },
-    { label: 'Inventory', route: '/app/inventory', icon: Boxes, roles: ['BusinessOwner', 'Manager'] },
-    { label: 'Customers', route: '/app/customers', icon: Users, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
-    { label: 'Quotations', route: '/app/quotations', icon: ClipboardList, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
-    { label: 'Purchases', route: '/app/purchases', icon: Truck, roles: ['BusinessOwner', 'Manager'] },
-    { label: 'Expenses', route: '/app/expenses', icon: Wallet, roles: ['BusinessOwner', 'Manager'] },
-    { label: 'Cash Register', route: '/app/register', icon: LockKeyhole, roles: ['BusinessOwner', 'Manager', 'Cashier'] },
-    { label: 'Sales Reports', route: '/app/reports', icon: BarChart3, roles: ['BusinessOwner', 'Manager'] },
-    { label: 'Audit Logs', route: '/app/audit-logs', icon: History, roles: ['BusinessOwner', 'Manager'] },
-    { label: 'Users & Roles', route: '/app/users', icon: UserCog, roles: ['BusinessOwner'] },
-    { label: 'Subscription', route: '/app/subscription', icon: CreditCard, roles: ['BusinessOwner', 'Manager'] },
-    { label: 'Business Settings', route: '/app/settings', icon: Settings, roles: ['BusinessOwner'] }
+  private readonly navGroups: NavGroup[] = [
+    {
+      id: 'sales',
+      label: 'Billing & Sales',
+      icon: ShoppingCart,
+      items: [
+        { label: 'POS Billing', route: '/app/pos', icon: ShoppingCart, roles: ALL_ROLES },
+        { label: 'Invoices', route: '/app/invoices', icon: Receipt, roles: ALL_ROLES },
+        { label: 'Quotations', route: '/app/quotations', icon: ClipboardList, roles: ALL_ROLES },
+        { label: 'Customers', route: '/app/customers', icon: Users, roles: ALL_ROLES }
+      ]
+    },
+    {
+      id: 'catalog',
+      label: 'Catalog & Stock',
+      icon: Package,
+      items: [
+        { label: 'Products', route: '/app/products', icon: Package, roles: ALL_ROLES },
+        { label: 'Categories', route: '/app/categories', icon: Tags, roles: MANAGER_UP },
+        { label: 'Inventory', route: '/app/inventory', icon: Boxes, roles: MANAGER_UP },
+        { label: 'Purchases', route: '/app/purchases', icon: Truck, roles: MANAGER_UP }
+      ]
+    },
+    {
+      id: 'finance',
+      label: 'Finance & Reports',
+      icon: BarChart3,
+      items: [
+        { label: 'Cash Register', route: '/app/register', icon: LockKeyhole, roles: ALL_ROLES },
+        { label: 'Expenses', route: '/app/expenses', icon: Wallet, roles: MANAGER_UP },
+        { label: 'Sales Reports', route: '/app/reports', icon: BarChart3, roles: MANAGER_UP }
+      ]
+    },
+    {
+      id: 'admin',
+      label: 'Administration',
+      icon: Settings,
+      items: [
+        { label: 'Audit Logs', route: '/app/audit-logs', icon: History, roles: MANAGER_UP },
+        { label: 'Users & Roles', route: '/app/users', icon: UserCog, roles: ['BusinessOwner'] },
+        { label: 'Subscription', route: '/app/subscription', icon: CreditCard, roles: MANAGER_UP },
+        { label: 'Business Settings', route: '/app/settings', icon: Settings, roles: ['BusinessOwner'] }
+      ]
+    }
   ];
 
-  readonly visibleNav = computed(() =>
-    this.navItems.filter((item) => this.auth.hasAnyRole(item.roles))
+  readonly visibleGroups = computed(() =>
+    this.navGroups
+      .map((g) => ({ ...g, items: g.items.filter((i) => this.auth.hasAnyRole(i.roles)) }))
+      .filter((g) => g.items.length > 0)
   );
+
+  constructor() {
+    this.expandGroupForUrl(this.router.url);
+    this.router.events
+      .pipe(
+        filter((e): e is NavigationEnd => e instanceof NavigationEnd),
+        takeUntilDestroyed()
+      )
+      .subscribe((e) => {
+        this.currentUrl.set(e.urlAfterRedirects);
+        this.expandGroupForUrl(e.urlAfterRedirects);
+      });
+  }
+
+  isGroupExpanded(groupId: string): boolean {
+    return this.openGroups().has(groupId);
+  }
+
+  isGroupActive(group: NavGroup): boolean {
+    const url = this.currentUrl();
+    return group.items.some((item) => url.startsWith(item.route));
+  }
+
+  toggleGroup(groupId: string): void {
+    this.openGroups.update((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  }
+
+  private expandGroupForUrl(url: string): void {
+    const match = this.navGroups.find((g) => g.items.some((i) => url.startsWith(i.route)));
+    if (!match || this.openGroups().has(match.id)) return;
+    this.openGroups.update((prev) => new Set([...prev, match.id]));
+  }
 }
 

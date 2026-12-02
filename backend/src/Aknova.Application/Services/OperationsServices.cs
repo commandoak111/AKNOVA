@@ -170,17 +170,6 @@ public sealed class PurchaseService(
             if (reqItem.UnitCost > 0)
                 prod.CostPrice = reqItem.UnitCost;
             var batchNo = string.IsNullOrWhiteSpace(reqItem.BatchNumber) ? $"LOT-{DateTime.UtcNow:yyMMdd}" : reqItem.BatchNumber.Trim();
-            if (reqItem.ExpiryDate.HasValue && (!prod.ExpiryDate.HasValue || reqItem.ExpiryDate.Value < prod.ExpiryDate.Value))
-            {
-                prod.BatchNumber = batchNo;
-                prod.ExpiryDate = reqItem.ExpiryDate.Value;
-            }
-            else if (string.IsNullOrWhiteSpace(prod.BatchNumber))
-            {
-                prod.BatchNumber = batchNo;
-                if (reqItem.ExpiryDate.HasValue)
-                    prod.ExpiryDate = reqItem.ExpiryDate.Value;
-            }
 
             var billLine = new PurchaseBillItem
             {

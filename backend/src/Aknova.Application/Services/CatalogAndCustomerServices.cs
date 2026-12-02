@@ -87,7 +87,7 @@ public sealed class ProductService(
         CancellationToken ct = default)
     {
         tenantContext.RequireBusinessId();
-        var query = db.Products.Include(p => p.Category).AsQueryable();
+        var query = db.Products.Include(p => p.Category).Include(p => p.Batches).AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -153,8 +153,6 @@ public sealed class ProductService(
             TaxRate = request.TaxRate,
             CurrentStock = request.InitialStock,
             ReorderLevel = request.ReorderLevel,
-            BatchNumber = string.IsNullOrWhiteSpace(request.BatchNumber) ? null : request.BatchNumber.Trim(),
-            ExpiryDate = request.ExpiryDate,
             WholesalePrice = request.WholesalePrice,
             WholesaleMinQty = request.WholesaleMinQty,
             IsActive = request.IsActive
@@ -176,17 +174,19 @@ public sealed class ProductService(
                 Notes = "Initial stock on product creation"
             });
 
-            if (!string.IsNullOrWhiteSpace(product.BatchNumber) || product.ExpiryDate.HasValue)
+            if (!string.IsNullOrWhiteSpace(request.BatchNumber) || request.ExpiryDate.HasValue)
             {
-                db.ProductBatches.Add(new ProductBatch
+                var openingLot = new ProductBatch
                 {
                     BusinessId = businessId,
                     ProductId = product.Id,
-                    BatchNumber = product.BatchNumber ?? "OPENING",
-                    ExpiryDate = product.ExpiryDate,
+                    BatchNumber = string.IsNullOrWhiteSpace(request.BatchNumber) ? "OPENING" : request.BatchNumber.Trim(),
+                    ExpiryDate = request.ExpiryDate,
                     CostPrice = product.CostPrice,
                     RemainingQuantity = request.InitialStock
-                });
+                };
+                db.ProductBatches.Add(openingLot);
+                product.Batches.Add(openingLot);
             }
         }
 
@@ -201,7 +201,7 @@ public sealed class ProductService(
     public async Task<ProductDto> UpdateAsync(Guid id, SaveProductRequest request, CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
-        var product = await db.Products.FirstOrDefaultAsync(p => p.Id == id, ct)
+        var product = await db.Products.Include(p => p.Batches).FirstOrDefaultAsync(p => p.Id == id, ct)
             ?? throw new NotFoundException("Product not found.");
 
         var category = await db.Categories.FirstOrDefaultAsync(c => c.Id == request.CategoryId, ct)
@@ -221,8 +221,6 @@ public sealed class ProductService(
         product.SellingPrice = request.SellingPrice;
         product.TaxRate = request.TaxRate;
         product.ReorderLevel = request.ReorderLevel;
-        product.BatchNumber = string.IsNullOrWhiteSpace(request.BatchNumber) ? null : request.BatchNumber.Trim();
-        product.ExpiryDate = request.ExpiryDate;
         product.WholesalePrice = request.WholesalePrice;
         product.WholesaleMinQty = request.WholesaleMinQty;
         product.IsActive = request.IsActive;
@@ -295,8 +293,15 @@ public sealed class ProductService(
     internal static ProductDto Map(Product p)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var isExpired = p.IsActive && p.ExpiryDate.HasValue && p.ExpiryDate.Value < today;
-        var isExpiringSoon = p.IsActive && p.ExpiryDate.HasValue && p.ExpiryDate.Value >= today && p.ExpiryDate.Value <= today.AddDays(30);
+        var nextLot = p.Batches
+            .Where(b => b.RemainingQuantity > 0m)
+            .OrderBy(b => b.ExpiryDate ?? DateOnly.MaxValue)
+            .ThenBy(b => b.CreatedAt)
+            .FirstOrDefault();
+        var batchNumber = nextLot?.BatchNumber;
+        var expiryDate = nextLot?.ExpiryDate;
+        var isExpired = p.IsActive && expiryDate.HasValue && expiryDate.Value < today;
+        var isExpiringSoon = p.IsActive && expiryDate.HasValue && expiryDate.Value >= today && expiryDate.Value <= today.AddDays(30);
         return new(
             p.Id,
             p.CategoryId,
@@ -313,8 +318,8 @@ public sealed class ProductService(
             p.ReorderLevel,
             p.IsActive,
             p.IsActive && p.CurrentStock <= p.ReorderLevel,
-            p.BatchNumber,
-            p.ExpiryDate,
+            batchNumber,
+            expiryDate,
             isExpiringSoon,
             isExpired,
             p.WholesalePrice,

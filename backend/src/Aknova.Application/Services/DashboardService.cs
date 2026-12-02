@@ -53,15 +53,18 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
         var lowStockCount = await db.Products.CountAsync(p => p.IsActive && p.CurrentStock <= p.ReorderLevel, ct);
 
         var expiryCutoff = localToday.AddDays(30);
-        var expiringEntities = await db.Products
+        var expiringQuery = db.Products
             .Include(p => p.Category)
-            .Where(p => p.IsActive && p.ExpiryDate != null && p.ExpiryDate <= expiryCutoff)
-            .OrderBy(p => p.ExpiryDate)
-            .Take(8)
-            .ToListAsync(ct);
+            .Include(p => p.Batches)
+            .Where(p => p.IsActive && p.Batches.Any(b => b.RemainingQuantity > 0m && b.ExpiryDate != null && b.ExpiryDate <= expiryCutoff));
 
-        var expiringCount = await db.Products.CountAsync(
-            p => p.IsActive && p.ExpiryDate != null && p.ExpiryDate <= expiryCutoff, ct);
+        var expiringCount = await expiringQuery.CountAsync(ct);
+        var expiringEntities = (await expiringQuery.ToListAsync(ct))
+            .OrderBy(p => p.Batches
+                .Where(b => b.RemainingQuantity > 0m && b.ExpiryDate != null)
+                .Min(b => b.ExpiryDate))
+            .Take(8)
+            .ToList();
 
         var recent = await db.Invoices
             .Include(i => i.Customer)

@@ -722,10 +722,6 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
-                    b.Property<string>("BatchNumber")
-                        .HasMaxLength(60)
-                        .HasColumnType("character varying(60)");
-
                     b.Property<Guid>("BusinessId")
                         .HasColumnType("uuid");
 
@@ -742,9 +738,6 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("CurrentStock")
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");
-
-                    b.Property<DateOnly?>("ExpiryDate")
-                        .HasColumnType("date");
 
                     b.Property<string>("HsnSacCode")
                         .HasMaxLength(20)
@@ -795,8 +788,6 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.HasIndex("CategoryId");
 
                     b.HasIndex("BusinessId", "CurrentStock");
-
-                    b.HasIndex("BusinessId", "ExpiryDate");
 
                     b.HasIndex("BusinessId", "Sku")
                         .IsUnique()

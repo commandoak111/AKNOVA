@@ -204,10 +204,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           <div class="form-group"><label>Wholesale Min Qty</label><input type="number" step="1" min="0" class="form-control" formControlName="wholesaleMinQty" placeholder="e.g. 10" /></div>
         </div>
 
-        <div class="grid-2">
-          <div class="form-group"><label>Batch Number (Optional)</label><input type="text" class="form-control" formControlName="batchNumber" placeholder="e.g. B-2026A" /></div>
-          <div class="form-group"><label>Expiry Date (Optional)</label><input type="date" class="form-control" formControlName="expiryDate" /></div>
-        </div>
+        @if (!editingId() && (form.controls.initialStock.value || 0) > 0) {
+          <div class="grid-2">
+            <div class="form-group"><label>Opening Lot Batch # (Optional)</label><input type="text" class="form-control" formControlName="batchNumber" placeholder="e.g. B-2026A" /></div>
+            <div class="form-group"><label>Opening Lot Expiry (Optional)</label><input type="date" class="form-control" formControlName="expiryDate" /></div>
+          </div>
+        }
 
         <div class="form-group">
           <label class="check-row"><input type="checkbox" formControlName="isActive" /> Active Product</label>
@@ -734,8 +736,8 @@ export class ProductsComponent implements OnInit {
       taxRate: p.taxRate,
       initialStock: p.currentStock,
       reorderLevel: p.reorderLevel,
-      batchNumber: p.batchNumber || '',
-      expiryDate: p.expiryDate || '',
+      batchNumber: '',
+      expiryDate: '',
       isActive: p.isActive
     });
     this.modalOpen.set(true);
@@ -758,12 +760,13 @@ export class ProductsComponent implements OnInit {
     }
     this.saving.set(true);
     const val = this.form.getRawValue();
+    const id = this.editingId();
+    const includeOpeningLot = !id && val.initialStock > 0;
     const payload = {
       ...val,
-      batchNumber: val.batchNumber.trim() || null,
-      expiryDate: val.expiryDate || null
+      batchNumber: includeOpeningLot ? val.batchNumber.trim() || null : null,
+      expiryDate: includeOpeningLot ? val.expiryDate || null : null
     };
-    const id = this.editingId();
     const req$ = id ? this.api.updateProduct(id, payload) : this.api.createProduct(payload);
 
     req$.subscribe({

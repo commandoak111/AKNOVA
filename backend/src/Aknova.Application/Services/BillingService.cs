@@ -237,13 +237,6 @@ public sealed class BillingService(
                 toDeduct -= take;
             }
 
-            if (prodBatches.Count > 0)
-            {
-                var nextActive = prodBatches.FirstOrDefault(b => b.RemainingQuantity > 0m);
-                product.BatchNumber = nextActive?.BatchNumber;
-                product.ExpiryDate = nextActive?.ExpiryDate;
-            }
-
             db.StockTransactions.Add(new StockTransaction
             {
                 BusinessId = businessId,

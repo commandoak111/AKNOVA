@@ -34,6 +34,10 @@ internal static class EntityConfigurations
             b.Property(x => x.CurrencyCode).HasMaxLength(10).IsRequired();
             b.Property(x => x.TimeZoneId).HasMaxLength(64).IsRequired();
             b.Property(x => x.UpiId).HasMaxLength(100);
+            b.Property(x => x.LoyaltyEarnPer100).HasPrecision(10, 2);
+            b.Property(x => x.LoyaltyPointValue).HasPrecision(10, 2);
+            b.Property(x => x.MaxCashierDiscountPercent).HasPrecision(5, 2);
+            b.Property(x => x.ManagerOverridePin).HasMaxLength(20);
             b.HasIndex(x => x.BusinessId).IsUnique();
             b.HasOne(x => x.Business)
                 .WithOne(x => x.Settings)
@@ -117,6 +121,8 @@ internal static class EntityConfigurations
             b.Property(x => x.CurrentStock).HasPrecision(18, 3);
             b.Property(x => x.ReorderLevel).HasPrecision(18, 3);
             b.Property(x => x.BatchNumber).HasMaxLength(60);
+            b.Property(x => x.WholesalePrice).HasPrecision(18, 2);
+            b.Property(x => x.WholesaleMinQty).HasPrecision(18, 3);
             b.HasIndex(x => new { x.BusinessId, x.Sku }).IsUnique().HasFilter("\"Sku\" IS NOT NULL");
             b.HasIndex(x => new { x.BusinessId, x.ExpiryDate });
             b.HasIndex(x => new { x.BusinessId, x.CurrentStock });
@@ -133,6 +139,7 @@ internal static class EntityConfigurations
             b.Property(x => x.Email).HasMaxLength(180);
             b.Property(x => x.Address).HasMaxLength(350);
             b.Property(x => x.Gstin).HasMaxLength(20);
+            b.Property(x => x.LoyaltyPoints).HasPrecision(18, 2);
             b.HasIndex(x => new { x.BusinessId, x.Phone });
         });
 
@@ -146,10 +153,15 @@ internal static class EntityConfigurations
             b.Property(x => x.PaidAmount).HasPrecision(18, 2);
             b.Property(x => x.DueAmount).HasPrecision(18, 2);
             b.Property(x => x.ReturnedAmount).HasPrecision(18, 2);
+            b.Property(x => x.PublicToken).HasMaxLength(48);
+            b.Property(x => x.LoyaltyPointsEarned).HasPrecision(18, 2);
+            b.Property(x => x.LoyaltyPointsRedeemed).HasPrecision(18, 2);
+            b.Property(x => x.LoyaltyDiscountAmount).HasPrecision(18, 2);
             b.Property(x => x.Notes).HasMaxLength(500);
             b.Property(x => x.CancellationReason).HasMaxLength(400);
             b.HasIndex(x => new { x.BusinessId, x.InvoiceNumber }).IsUnique();
             b.HasIndex(x => new { x.BusinessId, x.InvoiceDate });
+            b.HasIndex(x => x.PublicToken).IsUnique().HasFilter("\"PublicToken\" IS NOT NULL");
             b.HasOne(x => x.Customer)
                 .WithMany(x => x.Invoices)
                 .HasForeignKey(x => x.CustomerId)
@@ -376,6 +388,18 @@ internal static class EntityConfigurations
                 .WithMany()
                 .HasForeignKey(x => x.ClosedByUserId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ProductBatch>(b =>
+        {
+            b.Property(x => x.BatchNumber).HasMaxLength(60).IsRequired();
+            b.Property(x => x.CostPrice).HasPrecision(18, 2);
+            b.Property(x => x.RemainingQuantity).HasPrecision(18, 3);
+            b.HasIndex(x => new { x.BusinessId, x.ProductId, x.ExpiryDate });
+            b.HasOne(x => x.Product)
+                .WithMany(x => x.Batches)
+                .HasForeignKey(x => x.ProductId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

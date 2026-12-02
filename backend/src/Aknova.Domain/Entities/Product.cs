@@ -18,9 +18,12 @@ public class Product : BaseEntity, ITenantEntity
     public decimal ReorderLevel { get; set; } = 5;
     public string? BatchNumber { get; set; }
     public DateOnly? ExpiryDate { get; set; }
+    public decimal? WholesalePrice { get; set; }
+    public decimal? WholesaleMinQty { get; set; }
     public bool IsActive { get; set; } = true;
 
     public Category Category { get; set; } = null!;
     public ICollection<StockTransaction> StockTransactions { get; set; } = new List<StockTransaction>();
+    public ICollection<ProductBatch> Batches { get; set; } = new List<ProductBatch>();
 }
 

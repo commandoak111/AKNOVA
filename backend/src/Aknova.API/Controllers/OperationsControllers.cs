@@ -101,6 +101,14 @@ public sealed class QuotationsController(IQuotationService quotationService) : C
     [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
     public async Task<ActionResult<QuotationDto>> Cancel(Guid id, CancellationToken ct)
         => Ok(await quotationService.CancelAsync(id, ct));
+
+    [HttpGet("{id:guid}/pdf")]
+    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
+    public async Task<IActionResult> DownloadPdf(Guid id, CancellationToken ct)
+    {
+        var (content, fileName) = await quotationService.GetPdfAsync(id, ct);
+        return File(content, "application/pdf", fileName);
+    }
 }
 
 [ApiController]
@@ -122,4 +130,12 @@ public sealed class ShiftsController(IShiftService shiftService) : ControllerBas
     [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
     public async Task<ActionResult<IReadOnlyList<ShiftCloseDto>>> GetHistory(CancellationToken ct)
         => Ok(await shiftService.GetHistoryAsync(ct));
+
+    [HttpGet("{id:guid}/pdf")]
+    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    public async Task<IActionResult> DownloadPdf(Guid id, CancellationToken ct)
+    {
+        var (content, fileName) = await shiftService.GetPdfAsync(id, ct);
+        return File(content, "application/pdf", fileName);
+    }
 }

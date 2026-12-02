@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Aknova.Application.Common;
 using Aknova.Application.DTOs;
 using Aknova.Domain.Entities;
@@ -12,6 +13,7 @@ public interface IBillingService
     Task<InvoiceDetailDto> CreateInvoiceAsync(CreateInvoiceRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(DateTime? fromDate, DateTime? toDate, string? search, Guid? customerId = null, CancellationToken ct = default);
     Task<InvoiceDetailDto> GetInvoiceByIdAsync(Guid id, CancellationToken ct = default);
+    Task<InvoiceDetailDto> GetInvoiceByPublicTokenAsync(string token, CancellationToken ct = default);
     Task<InvoiceDetailDto> CancelInvoiceAsync(Guid id, CancelInvoiceRequest request, CancellationToken ct = default);
     Task<InvoiceDetailDto> ReturnItemsAsync(Guid id, ReturnInvoiceRequest request, CancellationToken ct = default);
     Task<(byte[] Content, string FileName)> GetInvoicePdfAsync(Guid id, CancellationToken ct = default);
@@ -69,23 +71,61 @@ public sealed class BillingService(
                     $"Insufficient stock for '{product.Name}'. Available: {product.CurrentStock:0.##} {product.Unit}, requested: {item.Quantity:0.##}.");
             }
 
+            var unitPrice = product.WholesalePrice is > 0 &&
+                            product.WholesaleMinQty is > 0 &&
+                            item.Quantity >= product.WholesaleMinQty.Value
+                ? product.WholesalePrice.Value
+                : product.SellingPrice;
+
             calcInputs.Add(new LineCalcInput(
                 product.Id,
                 product.Name,
                 product.HsnSacCode,
                 item.Quantity,
-                product.SellingPrice,
+                unitPrice,
                 item.DiscountAmount,
                 product.TaxRate));
+        }
+
+        decimal loyaltyPointsRedeemed = 0m;
+        decimal loyaltyDiscount = 0m;
+        if (request.RedeemLoyaltyPoints > 0m)
+        {
+            if (customer is null || !settings.EnableLoyaltyPoints)
+                throw new DomainException("Select a saved customer with loyalty rewards enabled to redeem points.");
+
+            if (customer.LoyaltyPoints < request.RedeemLoyaltyPoints)
+                throw new DomainException($"Customer only has {customer.LoyaltyPoints:0.##} loyalty points available.");
+
+            loyaltyPointsRedeemed = Math.Round(request.RedeemLoyaltyPoints, 2);
+            loyaltyDiscount = Math.Round(loyaltyPointsRedeemed * settings.LoyaltyPointValue, 2);
+            customer.LoyaltyPoints = Math.Max(0m, customer.LoyaltyPoints - loyaltyPointsRedeemed);
         }
 
         var applyTax = settings.IsGstRegistered || settings.DefaultTaxRate > 0 || products.Values.Any(p => p.TaxRate > 0);
         var calc = InvoiceCalculator.Calculate(
             calcInputs,
-            request.InvoiceDiscountAmount,
+            request.InvoiceDiscountAmount + loyaltyDiscount,
             applyTax,
             settings.DefaultTaxRate,
             settings.IsTaxInclusive);
+
+        // Enforce cashier discount limit unless Manager/Owner role or valid Manager PIN is supplied
+        var isCashierOnly = tenantContext.Roles.Contains(RoleNames.Cashier)
+            && !tenantContext.Roles.Contains(RoleNames.BusinessOwner)
+            && !tenantContext.Roles.Contains(RoleNames.Manager);
+        var manualDiscount = Math.Max(0m, calc.DiscountAmount - loyaltyDiscount);
+        var discountPercent = calc.Subtotal > 0m ? (manualDiscount / calc.Subtotal) * 100m : 0m;
+        if (isCashierOnly && discountPercent > settings.MaxCashierDiscountPercent)
+        {
+            var validPin = !string.IsNullOrWhiteSpace(settings.ManagerOverridePin)
+                && string.Equals(request.ManagerPin?.Trim(), settings.ManagerOverridePin.Trim(), StringComparison.Ordinal);
+            if (!validPin)
+            {
+                throw new DomainException(
+                    $"Discount ({discountPercent:0.#}%) exceeds cashier limit ({settings.MaxCashierDiscountPercent:0.#}%). Enter Manager Override PIN.");
+            }
+        }
 
         var paymentSum = request.Payments.Sum(p => p.Amount);
         if (paymentSum < 0m)
@@ -118,6 +158,20 @@ public sealed class BillingService(
                 ? InvoiceStatus.PartiallyPaid
                 : InvoiceStatus.Credit;
 
+        var isInterState = settings.IsGstRegistered
+            && !string.IsNullOrWhiteSpace(settings.Gstin)
+            && !string.IsNullOrWhiteSpace(customer?.Gstin)
+            && settings.Gstin.Trim().Length >= 2
+            && customer.Gstin.Trim().Length >= 2
+            && !settings.Gstin.Trim()[..2].Equals(customer.Gstin.Trim()[..2], StringComparison.OrdinalIgnoreCase);
+
+        decimal loyaltyPointsEarned = 0m;
+        if (customer is not null && settings.EnableLoyaltyPoints && settings.LoyaltyEarnPer100 > 0m && calc.GrandTotal > 0m)
+        {
+            loyaltyPointsEarned = Math.Round((calc.GrandTotal / 100m) * settings.LoyaltyEarnPer100, 2);
+            customer.LoyaltyPoints += loyaltyPointsEarned;
+        }
+
         var tz = TimeZoneHelper.Resolve(settings.TimeZoneId);
         var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
         var invoiceNumber = $"{settings.InvoicePrefix}-{localNow:yyyyMM}-{settings.NextInvoiceSequence:D4}";
@@ -132,6 +186,11 @@ public sealed class BillingService(
             InvoiceDate = DateTime.UtcNow,
             Status = status,
             IsGstInvoice = settings.IsGstRegistered,
+            IsInterState = isInterState,
+            PublicToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant(),
+            LoyaltyPointsEarned = loyaltyPointsEarned,
+            LoyaltyPointsRedeemed = loyaltyPointsRedeemed,
+            LoyaltyDiscountAmount = loyaltyDiscount,
             Subtotal = calc.Subtotal,
             DiscountAmount = calc.DiscountAmount,
             TaxAmount = calc.TaxAmount,
@@ -140,6 +199,13 @@ public sealed class BillingService(
             DueAmount = dueAmount,
             Notes = request.Notes?.Trim()
         };
+
+        // Load active batches sorted FEFO (earliest expiry first) for lot-wise stock deduction
+        var activeBatches = await db.ProductBatches
+            .Where(b => productIds.Contains(b.ProductId) && b.RemainingQuantity > 0m)
+            .OrderBy(b => b.ExpiryDate ?? DateOnly.MaxValue)
+            .ThenBy(b => b.CreatedAt)
+            .ToListAsync(ct);
 
         foreach (var line in calc.Lines)
         {
@@ -160,6 +226,23 @@ public sealed class BillingService(
 
             var product = products[line.ProductId];
             product.CurrentStock -= line.Quantity;
+
+            var toDeduct = line.Quantity;
+            var prodBatches = activeBatches.Where(b => b.ProductId == product.Id && b.RemainingQuantity > 0m).ToList();
+            foreach (var batch in prodBatches)
+            {
+                if (toDeduct <= 0m) break;
+                var take = Math.Min(batch.RemainingQuantity, toDeduct);
+                batch.RemainingQuantity -= take;
+                toDeduct -= take;
+            }
+
+            if (prodBatches.Count > 0)
+            {
+                var nextActive = prodBatches.FirstOrDefault(b => b.RemainingQuantity > 0m);
+                product.BatchNumber = nextActive?.BatchNumber;
+                product.ExpiryDate = nextActive?.ExpiryDate;
+            }
 
             db.StockTransactions.Add(new StockTransaction
             {
@@ -278,45 +361,80 @@ public sealed class BillingService(
             .FirstOrDefaultAsync(i => i.Id == id, ct)
             ?? throw new NotFoundException("Invoice not found.");
 
+        if (string.IsNullOrWhiteSpace(invoice.PublicToken))
+        {
+            invoice.PublicToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
+            await db.SaveChangesAsync(ct);
+        }
+
         var settings = await db.BusinessSettings
             .FirstOrDefaultAsync(s => s.BusinessId == businessId, ct)
             ?? throw new NotFoundException("Business settings not found.");
 
-        return new InvoiceDetailDto(
-            invoice.Id,
-            invoice.InvoiceNumber,
-            invoice.InvoiceDate,
-            invoice.Status.ToString(),
-            invoice.IsGstInvoice,
-            settings.BusinessDisplayName,
-            settings.Address,
-            settings.Phone,
-            settings.Email,
-            settings.LogoUrl,
-            settings.IsGstRegistered ? settings.Gstin : null,
-            settings.TaxLabel,
-            settings.InvoiceFooterNote,
-            invoice.CustomerId,
-            invoice.Customer?.Name ?? "Walk-in Customer",
-            invoice.Customer?.Phone,
-            invoice.IsGstInvoice ? invoice.Customer?.Gstin : null,
-            invoice.Subtotal,
-            invoice.DiscountAmount,
-            invoice.TaxAmount,
-            invoice.GrandTotal,
-            invoice.Notes,
-            invoice.CancelledAt,
-            invoice.CancellationReason,
-            invoice.Items.Select(x => new InvoiceItemDto(
-                x.Id, x.ProductId, x.ProductNameSnapshot, x.HsnSacSnapshot,
-                x.Quantity, x.UnitPrice, x.DiscountAmount, x.TaxRate, x.TaxAmount, x.LineTotal, x.ReturnedQuantity)).ToList(),
-            invoice.Payments.Select(p => new InvoicePaymentDto(
-                p.Id, p.PaymentMethod.ToString(), p.Amount, p.ReferenceNumber, p.PaidAt)).ToList(),
-            invoice.PaidAmount,
-            invoice.DueAmount,
-            settings.UpiId,
-            invoice.ReturnedAmount);
+        return MapInvoiceDetail(invoice, settings);
     }
+
+    public async Task<InvoiceDetailDto> GetInvoiceByPublicTokenAsync(string token, CancellationToken ct = default)
+    {
+        var cleanToken = token?.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(cleanToken))
+            throw new NotFoundException("Digital receipt not found.");
+
+        var invoice = await db.Invoices
+            .IgnoreQueryFilters()
+            .Include(i => i.Customer)
+            .Include(i => i.Items)
+            .Include(i => i.Payments)
+            .FirstOrDefaultAsync(i => i.PublicToken == cleanToken, ct)
+            ?? throw new NotFoundException("Digital receipt not found.");
+
+        var settings = await db.BusinessSettings
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(s => s.BusinessId == invoice.BusinessId, ct)
+            ?? throw new NotFoundException("Business details unavailable.");
+
+        return MapInvoiceDetail(invoice, settings);
+    }
+
+    private static InvoiceDetailDto MapInvoiceDetail(Invoice invoice, BusinessSettings settings) => new(
+        invoice.Id,
+        invoice.InvoiceNumber,
+        invoice.InvoiceDate,
+        invoice.Status.ToString(),
+        invoice.IsGstInvoice,
+        settings.BusinessDisplayName,
+        settings.Address,
+        settings.Phone,
+        settings.Email,
+        settings.LogoUrl,
+        settings.IsGstRegistered ? settings.Gstin : null,
+        settings.TaxLabel,
+        settings.InvoiceFooterNote,
+        invoice.CustomerId,
+        invoice.Customer?.Name ?? "Walk-in Customer",
+        invoice.Customer?.Phone,
+        invoice.IsGstInvoice ? invoice.Customer?.Gstin : null,
+        invoice.Subtotal,
+        invoice.DiscountAmount,
+        invoice.TaxAmount,
+        invoice.GrandTotal,
+        invoice.Notes,
+        invoice.CancelledAt,
+        invoice.CancellationReason,
+        invoice.Items.Select(x => new InvoiceItemDto(
+            x.Id, x.ProductId, x.ProductNameSnapshot, x.HsnSacSnapshot,
+            x.Quantity, x.UnitPrice, x.DiscountAmount, x.TaxRate, x.TaxAmount, x.LineTotal, x.ReturnedQuantity)).ToList(),
+        invoice.Payments.Select(p => new InvoicePaymentDto(
+            p.Id, p.PaymentMethod.ToString(), p.Amount, p.ReferenceNumber, p.PaidAt)).ToList(),
+        invoice.PaidAmount,
+        invoice.DueAmount,
+        settings.UpiId,
+        invoice.ReturnedAmount,
+        invoice.PublicToken,
+        invoice.IsInterState,
+        invoice.LoyaltyPointsEarned,
+        invoice.LoyaltyPointsRedeemed,
+        invoice.LoyaltyDiscountAmount);
 
     public async Task<InvoiceDetailDto> CancelInvoiceAsync(Guid id, CancelInvoiceRequest request, CancellationToken ct = default)
     {
@@ -551,7 +669,8 @@ public sealed class BillingService(
             detail.Payments.Select(p => new InvoicePdfPayment(p.PaymentMethod, p.Amount, p.ReferenceNumber)).ToList(),
             detail.PaidAmount,
             detail.DueAmount,
-            detail.ReturnedAmount);
+            detail.ReturnedAmount,
+            detail.IsInterState);
 
         var bytes = pdfService.GenerateInvoicePdf(pdfData);
         return (bytes, $"{detail.InvoiceNumber}.pdf");

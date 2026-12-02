@@ -17,6 +17,12 @@ export const routes: Routes = [
     title: 'Register Business — AKNOVA'
   },
   {
+    path: 'receipt/:token',
+    loadComponent: () =>
+      import('./features/public/digital-receipt/digital-receipt.component').then((m) => m.DigitalReceiptComponent),
+    title: 'Digital Receipt — AKNOVA'
+  },
+  {
     path: 'app',
     loadChildren: () => import('./features/billing-app/billing-app.routes').then((m) => m.BILLING_APP_ROUTES)
   },

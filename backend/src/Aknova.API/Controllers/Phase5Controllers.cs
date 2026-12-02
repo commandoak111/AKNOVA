@@ -111,6 +111,32 @@ public sealed class ReportsController(IReportService reportService) : Controller
         return File(bytes, "text/csv", $"aknova-gst-hsn-{suffix}.csv");
     }
 
+    [HttpGet("export-b2b-csv")]
+    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    public async Task<IActionResult> ExportB2BCsv(
+        [FromQuery] DateOnly? date,
+        [FromQuery] int? year,
+        [FromQuery] int? month,
+        CancellationToken ct)
+    {
+        var bytes = await reportService.ExportB2BInvoicesCsvAsync(date, year, month, ct);
+        var suffix = date.HasValue ? date.Value.ToString("yyyyMMdd") : $"{year ?? DateTime.UtcNow.Year}-{month ?? DateTime.UtcNow.Month:D2}";
+        return File(bytes, "text/csv", $"aknova-b2b-gstin-{suffix}.csv");
+    }
+
+    [HttpGet("export-purchase-itc-csv")]
+    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    public async Task<IActionResult> ExportPurchaseItcCsv(
+        [FromQuery] DateOnly? date,
+        [FromQuery] int? year,
+        [FromQuery] int? month,
+        CancellationToken ct)
+    {
+        var bytes = await reportService.ExportPurchaseItcCsvAsync(date, year, month, ct);
+        var suffix = date.HasValue ? date.Value.ToString("yyyyMMdd") : $"{year ?? DateTime.UtcNow.Year}-{month ?? DateTime.UtcNow.Month:D2}";
+        return File(bytes, "text/csv", $"aknova-purchase-itc-{suffix}.csv");
+    }
+
     [HttpGet("audit-logs")]
     [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
     public async Task<ActionResult<IReadOnlyList<AuditLogDto>>> GetAuditLogs(CancellationToken ct)
@@ -119,12 +145,19 @@ public sealed class ReportsController(IReportService reportService) : Controller
 
 [ApiController]
 [Route("api/public")]
-public sealed class PublicConfigController(IPlatformConfigService configService) : ControllerBase
+public sealed class PublicConfigController(
+    IPlatformConfigService configService,
+    IBillingService billingService) : ControllerBase
 {
     [HttpGet("site-config")]
     [AllowAnonymous]
     public async Task<ActionResult<PublicSiteConfigDto>> GetSiteConfig(CancellationToken ct)
         => Ok(await configService.GetPublicSiteConfigAsync(ct));
+
+    [HttpGet("receipt/{token}")]
+    [AllowAnonymous]
+    public async Task<ActionResult<InvoiceDetailDto>> GetDigitalReceipt(string token, CancellationToken ct)
+        => Ok(await billingService.GetInvoiceByPublicTokenAsync(token, ct));
 }
 
 [ApiController]

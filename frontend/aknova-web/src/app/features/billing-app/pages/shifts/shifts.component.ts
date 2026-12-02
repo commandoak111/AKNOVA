@@ -1,9 +1,10 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, LockKeyhole, Printer, RefreshCw } from 'lucide-angular';
+import { LucideAngularModule, LockKeyhole, Printer, RefreshCw, FileDown } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
+import { downloadBlob } from '../../../../core/utils/download-blob';
 import { CurrentShiftSummary, ShiftClose } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
@@ -88,6 +89,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
               <th class="num">Expected</th>
               <th class="num">Counted</th>
               <th class="num">Variance</th>
+              <th>PDF</th>
             </tr>
           </thead>
           <tbody>
@@ -104,9 +106,14 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                     {{ h.variance | inr:true }}
                   </span>
                 </td>
+                <td>
+                  <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Download Z-Report PDF" (click)="downloadPdf(h)">
+                    <lucide-icon [img]="FileDown" [size]="14" />
+                  </button>
+                </td>
               </tr>
             } @empty {
-              <tr><td colspan="7" class="empty-row">No shift closings recorded yet.</td></tr>
+              <tr><td colspan="8" class="empty-row">No shift closings recorded yet.</td></tr>
             }
           </tbody>
         </table>
@@ -138,6 +145,7 @@ export class ShiftsComponent implements OnInit {
   readonly LockKeyhole = LockKeyhole;
   readonly Printer = Printer;
   readonly RefreshCw = RefreshCw;
+  readonly FileDown = FileDown;
 
   readonly expectedDrawerCash = computed(() =>
     Number((this.openingFloat() + (this.summary()?.netExpectedCashBeforeFloat ?? 0)).toFixed(2))
@@ -185,5 +193,12 @@ export class ShiftsComponent implements OnInit {
 
   printReport(): void {
     window.print();
+  }
+
+  downloadPdf(shift: ShiftClose): void {
+    this.api.downloadShiftPdf(shift.id).subscribe({
+      next: (blob) => downloadBlob(blob, `shift-zreport-${shift.id.slice(0, 8)}.pdf`),
+      error: () => this.toast.error('PDF failed', 'Could not download Z-Report PDF.')
+    });
   }
 }

@@ -19,6 +19,11 @@ public class Invoice : BaseEntity, ITenantEntity
     public decimal PaidAmount { get; set; }
     public decimal DueAmount { get; set; }
     public decimal ReturnedAmount { get; set; }
+    public string? PublicToken { get; set; }
+    public bool IsInterState { get; set; }
+    public decimal LoyaltyPointsEarned { get; set; }
+    public decimal LoyaltyPointsRedeemed { get; set; }
+    public decimal LoyaltyDiscountAmount { get; set; }
     public string? Notes { get; set; }
     public DateTime? CancelledAt { get; set; }
     public Guid? CancelledByUserId { get; set; }

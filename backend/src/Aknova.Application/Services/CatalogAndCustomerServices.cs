@@ -70,6 +70,7 @@ public interface IProductService
     Task<IReadOnlyList<ProductDto>> GetAllAsync(string? search, Guid? categoryId, bool lowStockOnly, CancellationToken ct = default);
     Task<ProductDto> CreateAsync(SaveProductRequest request, CancellationToken ct = default);
     Task<ProductDto> UpdateAsync(Guid id, SaveProductRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<ProductBatchDto>> GetBatchesAsync(Guid productId, CancellationToken ct = default);
     Task<BulkProductImportResult> BulkImportAsync(IReadOnlyList<BulkProductImportItem> items, CancellationToken ct = default);
     Task<BulkProductImportResult> ApplyStarterPackAsync(string packCode, CancellationToken ct = default);
 }
@@ -154,6 +155,8 @@ public sealed class ProductService(
             ReorderLevel = request.ReorderLevel,
             BatchNumber = string.IsNullOrWhiteSpace(request.BatchNumber) ? null : request.BatchNumber.Trim(),
             ExpiryDate = request.ExpiryDate,
+            WholesalePrice = request.WholesalePrice,
+            WholesaleMinQty = request.WholesaleMinQty,
             IsActive = request.IsActive
         };
 
@@ -172,6 +175,19 @@ public sealed class ProductService(
                 ReferenceType = "OpeningStock",
                 Notes = "Initial stock on product creation"
             });
+
+            if (!string.IsNullOrWhiteSpace(product.BatchNumber) || product.ExpiryDate.HasValue)
+            {
+                db.ProductBatches.Add(new ProductBatch
+                {
+                    BusinessId = businessId,
+                    ProductId = product.Id,
+                    BatchNumber = product.BatchNumber ?? "OPENING",
+                    ExpiryDate = product.ExpiryDate,
+                    CostPrice = product.CostPrice,
+                    RemainingQuantity = request.InitialStock
+                });
+            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -207,6 +223,8 @@ public sealed class ProductService(
         product.ReorderLevel = request.ReorderLevel;
         product.BatchNumber = string.IsNullOrWhiteSpace(request.BatchNumber) ? null : request.BatchNumber.Trim();
         product.ExpiryDate = request.ExpiryDate;
+        product.WholesalePrice = request.WholesalePrice;
+        product.WholesaleMinQty = request.WholesaleMinQty;
         product.IsActive = request.IsActive;
 
         await db.SaveChangesAsync(ct);
@@ -256,6 +274,24 @@ public sealed class ProductService(
             db, businessId, userId, activeSub?.Plan.MaxProducts, items, auditService, ct);
     }
 
+    public async Task<IReadOnlyList<ProductBatchDto>> GetBatchesAsync(Guid productId, CancellationToken ct = default)
+    {
+        tenantContext.RequireBusinessId();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var batches = await db.ProductBatches
+            .Where(b => b.ProductId == productId && b.RemainingQuantity > 0m)
+            .OrderBy(b => b.ExpiryDate ?? DateOnly.MaxValue)
+            .ThenBy(b => b.CreatedAt)
+            .ToListAsync(ct);
+
+        return batches.Select(b =>
+        {
+            var isExpired = b.ExpiryDate.HasValue && b.ExpiryDate.Value < today;
+            var isExpiringSoon = b.ExpiryDate.HasValue && b.ExpiryDate.Value >= today && b.ExpiryDate.Value <= today.AddDays(30);
+            return new ProductBatchDto(b.Id, b.ProductId, b.BatchNumber, b.ExpiryDate, b.CostPrice, b.RemainingQuantity, isExpired, isExpiringSoon);
+        }).ToList();
+    }
+
     internal static ProductDto Map(Product p)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -280,7 +316,9 @@ public sealed class ProductService(
             p.BatchNumber,
             p.ExpiryDate,
             isExpiringSoon,
-            isExpired);
+            isExpired,
+            p.WholesalePrice,
+            p.WholesaleMinQty);
     }
 }
 
@@ -320,7 +358,8 @@ public sealed class CustomerService(
                 c.IsActive,
                 c.Invoices.Count(i => i.Status != InvoiceStatus.Cancelled),
                 c.Invoices.Where(i => i.Status != InvoiceStatus.Cancelled).Sum(i => (decimal?)(i.GrandTotal - i.ReturnedAmount)) ?? 0m,
-                c.Invoices.Where(i => i.Status != InvoiceStatus.Cancelled).Sum(i => (decimal?)i.DueAmount) ?? 0m))
+                c.Invoices.Where(i => i.Status != InvoiceStatus.Cancelled).Sum(i => (decimal?)i.DueAmount) ?? 0m,
+                c.LoyaltyPoints))
             .ToListAsync(ct);
     }
 
@@ -341,7 +380,7 @@ public sealed class CustomerService(
         db.Customers.Add(customer);
         await db.SaveChangesAsync(ct);
 
-        return new CustomerDto(customer.Id, customer.Name, customer.Phone, customer.Email, customer.Address, customer.Gstin, customer.IsActive, 0, 0m, 0m);
+        return new CustomerDto(customer.Id, customer.Name, customer.Phone, customer.Email, customer.Address, customer.Gstin, customer.IsActive, 0, 0m, 0m, 0m);
     }
 
     public async Task<CustomerDto> UpdateAsync(Guid id, SaveCustomerRequest request, CancellationToken ct = default)
@@ -455,7 +494,8 @@ public sealed class CustomerService(
             customer.IsActive,
             activeInvoices.Count,
             activeInvoices.Sum(i => i.GrandTotal - i.ReturnedAmount),
-            activeInvoices.Sum(i => i.DueAmount));
+            activeInvoices.Sum(i => i.DueAmount),
+            customer.LoyaltyPoints);
     }
 }
 

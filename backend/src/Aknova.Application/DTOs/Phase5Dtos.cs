@@ -72,7 +72,8 @@ public sealed record GstSlabBreakdownDto(
     decimal TaxableValue,
     decimal TaxAmount,
     decimal CgstAmount,
-    decimal SgstAmount);
+    decimal SgstAmount,
+    decimal IgstAmount = 0m);
 
 public sealed record SalesReportDto(
     string PeriodLabel,

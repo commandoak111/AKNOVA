@@ -31,6 +31,7 @@ public interface IQuotationService
     Task<QuotationDto> CreateAsync(CreateQuotationRequest request, CancellationToken ct = default);
     Task<InvoiceDetailDto> ConvertToInvoiceAsync(Guid id, ConvertQuotationRequest request, CancellationToken ct = default);
     Task<QuotationDto> CancelAsync(Guid id, CancellationToken ct = default);
+    Task<(byte[] Content, string FileName)> GetPdfAsync(Guid id, CancellationToken ct = default);
 }
 
 public interface IShiftService
@@ -38,6 +39,7 @@ public interface IShiftService
     Task<CurrentShiftSummaryDto> GetCurrentSummaryAsync(CancellationToken ct = default);
     Task<ShiftCloseDto> CloseShiftAsync(CloseShiftRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<ShiftCloseDto>> GetHistoryAsync(CancellationToken ct = default);
+    Task<(byte[] Content, string FileName)> GetPdfAsync(Guid id, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -167,12 +169,20 @@ public sealed class PurchaseService(
             prod.CurrentStock += reqItem.Quantity;
             if (reqItem.UnitCost > 0)
                 prod.CostPrice = reqItem.UnitCost;
-            if (!string.IsNullOrWhiteSpace(reqItem.BatchNumber))
-                prod.BatchNumber = reqItem.BatchNumber.Trim();
-            if (reqItem.ExpiryDate.HasValue)
+            var batchNo = string.IsNullOrWhiteSpace(reqItem.BatchNumber) ? $"LOT-{DateTime.UtcNow:yyMMdd}" : reqItem.BatchNumber.Trim();
+            if (reqItem.ExpiryDate.HasValue && (!prod.ExpiryDate.HasValue || reqItem.ExpiryDate.Value < prod.ExpiryDate.Value))
+            {
+                prod.BatchNumber = batchNo;
                 prod.ExpiryDate = reqItem.ExpiryDate.Value;
+            }
+            else if (string.IsNullOrWhiteSpace(prod.BatchNumber))
+            {
+                prod.BatchNumber = batchNo;
+                if (reqItem.ExpiryDate.HasValue)
+                    prod.ExpiryDate = reqItem.ExpiryDate.Value;
+            }
 
-            bill.Items.Add(new PurchaseBillItem
+            var billLine = new PurchaseBillItem
             {
                 BusinessId = businessId,
                 PurchaseBillId = bill.Id,
@@ -183,8 +193,20 @@ public sealed class PurchaseService(
                 TaxRate = reqItem.TaxRate,
                 TaxAmount = lineTax,
                 LineTotal = lineTotal,
-                BatchNumber = string.IsNullOrWhiteSpace(reqItem.BatchNumber) ? null : reqItem.BatchNumber.Trim(),
+                BatchNumber = batchNo,
                 ExpiryDate = reqItem.ExpiryDate
+            };
+            bill.Items.Add(billLine);
+
+            db.ProductBatches.Add(new ProductBatch
+            {
+                BusinessId = businessId,
+                ProductId = prod.Id,
+                BatchNumber = batchNo,
+                ExpiryDate = reqItem.ExpiryDate,
+                CostPrice = reqItem.UnitCost > 0 ? reqItem.UnitCost : prod.CostPrice,
+                RemainingQuantity = reqItem.Quantity,
+                PurchaseBillItemId = billLine.Id
             });
 
             db.StockTransactions.Add(new StockTransaction
@@ -380,7 +402,8 @@ public sealed class QuotationService(
     IAppDbContext db,
     ITenantContext tenantContext,
     IAuditService auditService,
-    IBillingService billingService) : IQuotationService
+    IBillingService billingService,
+    IInvoicePdfService? pdfService = null) : IQuotationService
 {
     public async Task<IReadOnlyList<QuotationDto>> GetQuotationsAsync(CancellationToken ct = default)
     {
@@ -537,6 +560,55 @@ public sealed class QuotationService(
         return MapQuotation(quote);
     }
 
+    public async Task<(byte[] Content, string FileName)> GetPdfAsync(Guid id, CancellationToken ct = default)
+    {
+        if (pdfService is null)
+            throw new DomainException("PDF service unavailable.");
+
+        var businessId = tenantContext.RequireBusinessId();
+        var q = await db.Quotations.Include(x => x.Customer).Include(x => x.Items)
+            .FirstOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new NotFoundException("Quotation not found.");
+        var settings = await db.BusinessSettings.FirstOrDefaultAsync(s => s.BusinessId == businessId, ct)
+            ?? throw new NotFoundException("Business settings not found.");
+        var unitLookup = await db.Products
+            .Where(p => q.Items.Select(i => i.ProductId).Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.Unit, ct);
+
+        var bytes = pdfService.GenerateQuotationPdf(new QuotationPdfData(
+            settings.BusinessDisplayName,
+            settings.Address,
+            settings.Phone,
+            settings.Email,
+            settings.IsGstRegistered,
+            settings.Gstin,
+            settings.TaxLabel,
+            settings.InvoiceFooterNote,
+            q.QuotationNumber,
+            q.QuotationDate,
+            q.ValidUntil,
+            q.Status.ToString(),
+            q.Customer?.Name ?? "Walk-in Customer",
+            q.Customer?.Phone,
+            q.Subtotal,
+            q.DiscountAmount,
+            q.TaxAmount,
+            q.GrandTotal,
+            q.Notes,
+            q.Items.Select(i => new InvoicePdfLineItem(
+                i.ProductNameSnapshot,
+                null,
+                i.Quantity,
+                unitLookup.GetValueOrDefault(i.ProductId, "PCS"),
+                i.UnitPrice,
+                i.DiscountAmount,
+                i.TaxRate,
+                i.TaxAmount,
+                i.LineTotal)).ToList()));
+
+        return (bytes, $"{q.QuotationNumber}.pdf");
+    }
+
     private static QuotationDto MapQuotation(Quotation q) => new(
         q.Id,
         q.QuotationNumber,
@@ -563,7 +635,8 @@ public sealed class QuotationService(
 public sealed class ShiftService(
     IAppDbContext db,
     ITenantContext tenantContext,
-    IAuditService auditService) : IShiftService
+    IAuditService auditService,
+    IInvoicePdfService? pdfService = null) : IShiftService
 {
     public async Task<CurrentShiftSummaryDto> GetCurrentSummaryAsync(CancellationToken ct = default)
     {
@@ -706,5 +779,39 @@ public sealed class ShiftService(
             s.CountedCash,
             s.Variance,
             s.Notes)).ToList();
+    }
+
+    public async Task<(byte[] Content, string FileName)> GetPdfAsync(Guid id, CancellationToken ct = default)
+    {
+        if (pdfService is null)
+            throw new DomainException("PDF service unavailable.");
+
+        var businessId = tenantContext.RequireBusinessId();
+        var s = await db.ShiftCloses.Include(x => x.ClosedByUser)
+            .FirstOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new NotFoundException("Shift close record not found.");
+        var settings = await db.BusinessSettings.FirstOrDefaultAsync(x => x.BusinessId == businessId, ct)
+            ?? throw new NotFoundException("Business settings not found.");
+
+        var bytes = pdfService.GenerateShiftReportPdf(new ShiftClosePdfData(
+            settings.BusinessDisplayName,
+            settings.Address,
+            settings.Phone,
+            s.OpenedAt,
+            s.ClosedAt,
+            s.ClosedByUser?.FullName ?? "Staff",
+            s.OpeningFloat,
+            s.CashSales,
+            s.UpiSales,
+            s.CardSales,
+            s.CreditCollectedCash,
+            s.CashRefunds,
+            s.CashExpenses,
+            s.ExpectedCash,
+            s.CountedCash,
+            s.Variance,
+            s.Notes));
+
+        return (bytes, $"z-report-{s.ClosedAt:yyyyMMdd-HHmm}.pdf");
     }
 }

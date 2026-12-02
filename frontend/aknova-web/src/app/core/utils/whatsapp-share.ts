@@ -54,6 +54,10 @@ export function formatInvoiceShareText(invoice: InvoiceDetail): string {
     }
   }
 
+  if (invoice.publicToken && typeof window !== 'undefined') {
+    lines.push(`View Digital Bill: ${window.location.origin}/receipt/${invoice.publicToken}`);
+  }
+
   if (invoice.invoiceFooterNote) {
     lines.push('');
     lines.push(invoice.invoiceFooterNote);

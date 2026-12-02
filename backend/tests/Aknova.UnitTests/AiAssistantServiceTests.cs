@@ -179,6 +179,8 @@ public sealed class AiAssistantServiceTests : IDisposable
     private sealed class NoOpPdfService : IInvoicePdfService
     {
         public byte[] GenerateInvoicePdf(InvoicePdfData data) => [];
+        public byte[] GenerateQuotationPdf(QuotationPdfData data) => [];
+        public byte[] GenerateShiftReportPdf(ShiftClosePdfData data) => [];
     }
 
     private sealed class TestTenantContext : ITenantContext

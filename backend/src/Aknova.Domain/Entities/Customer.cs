@@ -10,6 +10,7 @@ public class Customer : BaseEntity, ITenantEntity
     public string? Email { get; set; }
     public string? Address { get; set; }
     public string? Gstin { get; set; }
+    public decimal LoyaltyPoints { get; set; }
     public bool IsActive { get; set; } = true;
 
     public ICollection<Invoice> Invoices { get; set; } = new List<Invoice>();

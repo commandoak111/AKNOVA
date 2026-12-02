@@ -2,10 +2,11 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { LucideAngularModule, Plus, ArrowRightLeft, MessageCircle, ShoppingCart, Ban, X } from 'lucide-angular';
+import { LucideAngularModule, Plus, ArrowRightLeft, MessageCircle, ShoppingCart, Ban, X, FileDown } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { normalizeWhatsAppPhone } from '../../../../core/utils/whatsapp-share';
+import { downloadBlob } from '../../../../core/utils/download-blob';
 import { Customer, Product, Quotation } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
@@ -64,6 +65,9 @@ interface QuoteDraftLine {
               <td class="num"><strong>{{ q.grandTotal | inr:true }}</strong></td>
               <td>
                 <div class="row-actions">
+                  <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Download Quotation PDF" (click)="downloadPdf(q)">
+                    <lucide-icon [img]="FileDown" [size]="14" />
+                  </button>
                   <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Share Estimate on WhatsApp" (click)="shareQuote(q)">
                     <lucide-icon [img]="MessageCircle" [size]="14" />
                   </button>
@@ -171,6 +175,7 @@ export class QuotationsComponent implements OnInit {
   readonly ShoppingCart = ShoppingCart;
   readonly Ban = Ban;
   readonly X = X;
+  readonly FileDown = FileDown;
 
   readonly draftEstimate = computed(() => {
     const map = new Map(this.products().map((p) => [p.id, p]));
@@ -272,5 +277,12 @@ export class QuotationsComponent implements OnInit {
     const phone = normalizeWhatsAppPhone(q.customerPhone);
     const text = encodeURIComponent(lines.join('\n'));
     window.open(phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`, '_blank', 'noopener');
+  }
+
+  downloadPdf(q: Quotation): void {
+    this.api.downloadQuotationPdf(q.id).subscribe({
+      next: (blob) => downloadBlob(blob, `${q.quotationNumber}.pdf`),
+      error: () => this.toast.error('PDF failed', 'Could not download quotation PDF.')
+    });
   }
 }

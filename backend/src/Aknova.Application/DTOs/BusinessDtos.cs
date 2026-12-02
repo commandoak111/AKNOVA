@@ -21,7 +21,12 @@ public sealed record BusinessSettingsDto(
     string TimeZoneId,
     string City,
     string State,
-    string? UpiId = null
+    string? UpiId = null,
+    bool EnableLoyaltyPoints = true,
+    decimal LoyaltyEarnPer100 = 1m,
+    decimal LoyaltyPointValue = 1m,
+    decimal MaxCashierDiscountPercent = 10m,
+    string? ManagerOverridePin = null
 );
 
 public sealed record UpdateBusinessSettingsRequest(
@@ -40,6 +45,11 @@ public sealed record UpdateBusinessSettingsRequest(
     [Required, MaxLength(64)] string TimeZoneId,
     [Required, MaxLength(80)] string City,
     [Required, MaxLength(80)] string State,
-    [MaxLength(100)] string? UpiId = null
+    [MaxLength(100)] string? UpiId = null,
+    bool EnableLoyaltyPoints = true,
+    [Range(0, 100)] decimal LoyaltyEarnPer100 = 1m,
+    [Range(0.01, 1000)] decimal LoyaltyPointValue = 1m,
+    [Range(0, 100)] decimal MaxCashierDiscountPercent = 10m,
+    [MaxLength(20)] string? ManagerOverridePin = null
 );
 

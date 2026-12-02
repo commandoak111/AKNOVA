@@ -175,3 +175,14 @@ public sealed record ShiftCloseDto(
     decimal Variance,
     string? Notes
 );
+
+public sealed record ProductBatchDto(
+    Guid Id,
+    Guid ProductId,
+    string BatchNumber,
+    DateOnly? ExpiryDate,
+    decimal CostPrice,
+    decimal RemainingQuantity,
+    bool IsExpired,
+    bool IsExpiringSoon
+);

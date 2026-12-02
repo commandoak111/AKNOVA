@@ -3,7 +3,6 @@ import { ActivatedRoute } from '@angular/router';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
   LucideAngularModule,
-  Search,
   Plus,
   Minus,
   Trash2,
@@ -29,9 +28,6 @@ import {
   Sparkles,
   Wand2,
   Wallet,
-  Mic,
-  MicOff,
-  Camera,
   Wifi,
   WifiOff
 } from 'lucide-angular';
@@ -40,6 +36,7 @@ import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { OfflinePosService } from '../../../../core/services/offline-pos.service';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
+import { downloadBlob } from '../../../../core/utils/download-blob';
 import {
   AiParsedOrderResult,
   AiPosRecommendation,
@@ -54,6 +51,8 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
 import { InvoiceSheetComponent } from '../../../../shared/components/invoice-sheet/invoice-sheet.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.component';
+import { PosCatalogPanelComponent } from './components/pos-catalog-panel.component';
+import { PosScannerModalComponent } from './components/pos-scanner-modal.component';
 
 interface CartLine {
   product: Product;
@@ -80,7 +79,18 @@ interface HeldBill {
 @Component({
   selector: 'app-pos-billing',
   standalone: true,
-  imports: [FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective, UpiQrComponent],
+  imports: [
+    FormsModule,
+    ReactiveFormsModule,
+    LucideAngularModule,
+    InrCurrencyPipe,
+    ModalComponent,
+    InvoiceSheetComponent,
+    TooltipDirective,
+    UpiQrComponent,
+    PosCatalogPanelComponent,
+    PosScannerModalComponent
+  ],
   template: `
     <div class="page-head no-print">
       <div>
@@ -144,129 +154,27 @@ interface HeldBill {
 
     <div class="pos-layout no-print">
       <!-- Product Catalog Picker -->
-      <div class="card catalog-panel">
-        <div class="catalog-toolbar">
-          <div class="search-box">
-            <lucide-icon [img]="Search" [size]="17" class="search-icon" />
-            <input
-              #searchInput
-              type="text"
-              class="form-control"
-              placeholder="Scan barcode or search name/SKU (Enter to quick-add)..."
-              [ngModel]="searchTerm()"
-              (ngModelChange)="searchTerm.set($event)"
-              (keydown.enter)="handleSearchEnter()" />
-            @if (searchTerm()) {
-              <button type="button" class="clear-search-btn" appTooltip="Clear Search" (click)="searchTerm.set('')">
-                <lucide-icon [img]="X" [size]="15" />
-              </button>
-            }
-          </div>
-          <label class="stock-toggle">
-            <input type="checkbox" [ngModel]="inStockOnly()" (ngModelChange)="inStockOnly.set($event)" />
-            <span>In Stock</span>
-          </label>
-          <button
-            type="button"
-            class="btn btn-icon-sm"
-            [class.btn-danger]="voiceListening()"
-            [class.btn-outline]="!voiceListening()"
-            [appTooltip]="voiceListening() ? 'Stop Voice Input (F4 / Alt+V)' : 'Voice Add Items (F4 / Alt+V)'"
-            (click)="toggleVoiceOrder()">
-            <lucide-icon [img]="voiceListening() ? MicOff : Mic" [size]="16" />
-          </button>
-          <button
-            type="button"
-            class="btn btn-outline btn-icon-sm"
-            appTooltip="Camera Barcode Scanner"
-            (click)="openBarcodeScanner()">
-            <lucide-icon [img]="Camera" [size]="16" />
-          </button>
-        </div>
-
-        @if (categories().length > 0) {
-          <div class="category-pills" role="tablist" aria-label="Filter by category">
-            <button
-              type="button"
-              class="cat-pill"
-              [class.active]="selectedCategory() === ''"
-              (click)="selectedCategory.set('')">
-              All ({{ activeProductCount() }})
-            </button>
-            @for (cat of categories(); track cat) {
-              <button
-                type="button"
-                class="cat-pill"
-                [class.active]="selectedCategory() === cat"
-                (click)="selectedCategory.set(cat)">
-                {{ cat }}
-              </button>
-            }
-          </div>
-        }
-
-        <div class="product-grid">
-          @if (catalogLoading()) {
-            @for (n of [1, 2, 3, 4, 5, 6]; track n) {
-              <div class="product-tile">
-                <div class="skeleton skeleton-line" style="width: 60%; margin-bottom: 0.4rem"></div>
-                <div class="skeleton skeleton-line" style="height: 18px; margin-bottom: 0.4rem"></div>
-                <div class="skeleton skeleton-line" style="width: 45%"></div>
-              </div>
-            }
-          } @else if (catalogError()) {
-            <div class="empty-catalog">
-              <p>Could not load product catalog.</p>
-              <button type="button" class="btn btn-primary btn-icon" appTooltip="Retry Loading Catalog" (click)="loadData()">
-                <lucide-icon [img]="RefreshCw" [size]="16" />
-              </button>
-            </div>
-          } @else {
-            @for (p of filteredProducts(); track p.id) {
-              @let inCartQty = cartQtyMap().get(p.id) || 0;
-              <button
-                type="button"
-                class="product-tile"
-                [class.in-cart]="inCartQty > 0"
-                [disabled]="p.currentStock <= 0"
-                (click)="addToCart(p)">
-                <div class="tile-top">
-                  <span class="cat">{{ p.categoryName }}</span>
-                  @if (p.currentStock <= 0) {
-                    <span class="stock out">Out</span>
-                  } @else {
-                    <span class="stock" [class.low]="p.isLowStock">
-                      {{ p.currentStock }} {{ p.unit }}
-                    </span>
-                  }
-                </div>
-                <strong>{{ p.name }}</strong>
-                <div class="tile-meta">
-                  <span>{{ p.sku || p.barcode || 'Standard' }}</span>
-                  @if (inCartQty > 0) {
-                    <span class="in-cart-pill">{{ inCartQty }} in cart</span>
-                  }
-                </div>
-                <div class="tile-bottom">
-                  <span class="price">{{ p.sellingPrice | inr:true }}</span>
-                  @if (settings()?.isGstRegistered || p.taxRate > 0) {
-                    <small>{{ settings()?.isTaxInclusive ? 'incl.' : '+' }}{{ p.taxRate || settings()?.defaultTaxRate || 0 }}%</small>
-                  }
-                </div>
-              </button>
-            } @empty {
-              <div class="empty-catalog">
-                <p>No matching products found.</p>
-                @if (searchTerm() || selectedCategory() || inStockOnly()) {
-                  <button type="button" class="btn btn-outline btn-icon" appTooltip="Reset Catalog Filters" (click)="resetCatalogFilters()">
-                    <lucide-icon [img]="RotateCcw" [size]="15" />
-                  </button>
-                }
-              </div>
-            }
-          }
-        </div>
-      </div>
+      <app-pos-catalog-panel
+        [products]="filteredProducts()"
+        [activeProductCount]="activeProductCount()"
+        [categories]="categories()"
+        [cartQtyMap]="cartQtyMap()"
+        [settings]="settings()"
+        [loading]="catalogLoading()"
+        [error]="catalogError()"
+        [searchTerm]="searchTerm()"
+        [selectedCategory]="selectedCategory()"
+        [inStockOnly]="inStockOnly()"
+        [voiceListening]="voiceListening()"
+        (searchTermChange)="searchTerm.set($event)"
+        (selectedCategoryChange)="selectedCategory.set($event)"
+        (inStockOnlyChange)="inStockOnly.set($event)"
+        (searchEnter)="handleSearchEnter()"
+        (voiceToggle)="toggleVoiceOrder()"
+        (openScanner)="scannerModalOpen.set(true)"
+        (productSelected)="addToCart($event)"
+        (retryLoad)="loadData()"
+        (resetFilters)="resetCatalogFilters()" />
 
       <!-- Cart & Checkout -->
       <div class="card checkout-panel">
@@ -285,7 +193,7 @@ interface HeldBill {
         <div class="customer-row">
           <div class="form-group cust-select-group">
             <label>Customer (Optional Walk-in)</label>
-            <select class="form-control" [ngModel]="selectedCustomerId()" (ngModelChange)="selectedCustomerId.set($event)">
+            <select class="form-control" [ngModel]="selectedCustomerId()" (ngModelChange)="onCustomerChange($event)">
               <option value="">Walk-in Customer</option>
               @for (c of customers(); track c.id) {
                 <option [value]="c.id">{{ c.name }} ({{ c.phone }})</option>
@@ -310,13 +218,40 @@ interface HeldBill {
           </div>
         }
 
+        @if (settings()?.enableLoyaltyPoints && selectedCustomer()) {
+          <div class="loyalty-banner">
+            <div>
+              <strong>Loyalty Points: {{ selectedCustomer()!.loyaltyPoints ?? 0 }}</strong>
+              <small>1 pt = {{ (settings()?.loyaltyPointValue ?? 1) | inr:true }} discount</small>
+            </div>
+            @if ((selectedCustomer()!.loyaltyPoints ?? 0) > 0) {
+              <div class="loyalty-redeem">
+                <label>Redeem</label>
+                <input
+                  type="number"
+                  min="0"
+                  [max]="selectedCustomer()!.loyaltyPoints ?? 0"
+                  class="form-control"
+                  [ngModel]="redeemPoints()"
+                  (ngModelChange)="onRedeemPointsChange(+$event || 0)" />
+              </div>
+            }
+          </div>
+        }
+
         <div class="cart-lines">
           @for (line of cart(); track line.product.id) {
-            @let lineNet = Math.max(0, line.quantity * line.product.sellingPrice - line.discountAmount);
+            @let unitPrice = effectiveUnitPrice(line.product, line.quantity);
+            @let lineNet = Math.max(0, line.quantity * unitPrice - line.discountAmount);
             <div class="cart-item">
               <div class="cart-item-info">
-                <strong>{{ line.product.name }}</strong>
-                <small>{{ line.product.sellingPrice | inr:true }} / {{ line.product.unit }} • Line: <b class="line-total">{{ lineNet | inr:true }}</b></small>
+                <strong>
+                  {{ line.product.name }}
+                  @if (unitPrice < line.product.sellingPrice) {
+                    <span class="badge badge-navy" style="margin-left:0.35rem;font-size:0.65rem">Wholesale</span>
+                  }
+                </strong>
+                <small>{{ unitPrice | inr:true }} / {{ line.product.unit }} • Line: <b class="line-total">{{ lineNet | inr:true }}</b></small>
               </div>
               <div class="qty-controls">
                 <button type="button" appTooltip="Decrease Quantity" (click)="changeQty(line.product.id, -1)">
@@ -392,6 +327,18 @@ interface HeldBill {
               (ngModelChange)="invoiceNotes.set($event)" />
           </div>
         </div>
+
+        @if (cashierDiscountExceeded()) {
+          <div class="pin-override-box">
+            <small>Discount exceeds cashier cap ({{ settings()?.maxCashierDiscountPercent ?? 10 }}%). Enter Manager Override PIN:</small>
+            <input
+              type="password"
+              class="form-control"
+              placeholder="Manager PIN"
+              [ngModel]="managerPin()"
+              (ngModelChange)="managerPin.set($event)" />
+          </div>
+        }
 
         <!-- Payments -->
         <div class="payments-section">
@@ -546,7 +493,10 @@ interface HeldBill {
 
         <div class="totals-summary">
           <div><span>Subtotal</span><span>{{ totals().subtotal | inr:true }}</span></div>
-          <div><span>Discount</span><span>-{{ totals().totalDiscount | inr:true }}</span></div>
+          <div><span>Discount</span><span>-{{ totals().manualDiscount | inr:true }}</span></div>
+          @if (totals().loyaltyDiscount > 0) {
+            <div><span>Loyalty Redeemed ({{ redeemPoints() }} pts)</span><span>-{{ totals().loyaltyDiscount | inr:true }}</span></div>
+          }
           <div>
             <span>{{ settings()?.taxLabel || 'Tax' }} {{ settings()?.isTaxInclusive ? '(Included)' : '' }}</span>
             <span>{{ totals().taxAmount | inr:true }}</span>
@@ -589,9 +539,10 @@ interface HeldBill {
       <div class="confirm-sale-box">
         <div class="confirm-items-list">
           @for (line of cart(); track line.product.id) {
+            @let unitPrice = effectiveUnitPrice(line.product, line.quantity);
             <div class="confirm-item-row">
               <span>{{ line.quantity }} × {{ line.product.name }}</span>
-              <strong>{{ ((line.quantity * line.product.sellingPrice) - line.discountAmount) | inr:true }}</strong>
+              <strong>{{ Math.max(0, (line.quantity * unitPrice) - line.discountAmount) | inr:true }}</strong>
             </div>
           }
         </div>
@@ -776,37 +727,10 @@ interface HeldBill {
     </app-modal>
 
     <!-- Camera Barcode Scanner Modal -->
-    <app-modal
+    <app-pos-scanner-modal
       [open]="scannerModalOpen()"
-      title="Camera Barcode Scanner"
-      subtitle="Point camera at product barcode / QR, or type/paste barcode below."
-      maxWidth="460px"
-      (closed)="closeBarcodeScanner()">
-      <div class="paste-order-box">
-        @if (scannerError()) {
-          <div class="unmatched-box">
-            <small>{{ scannerError() }}</small>
-          </div>
-        } @else {
-          <div class="scanner-viewport">
-            <video #scannerVideo autoplay playsinline muted class="scanner-video"></video>
-          </div>
-        }
-        <div class="form-group" style="margin-bottom:0">
-          <label>Manual Barcode / SKU Entry</label>
-          <div style="display:flex;gap:0.5rem">
-            <input
-              type="text"
-              class="form-control"
-              placeholder="Scan or type barcode..."
-              [ngModel]="manualBarcode()"
-              (ngModelChange)="manualBarcode.set($event)"
-              (keydown.enter)="submitManualBarcode()" />
-            <button type="button" class="btn btn-primary btn-sm" (click)="submitManualBarcode()">Add</button>
-          </div>
-        </div>
-      </div>
-    </app-modal>
+      (closed)="scannerModalOpen.set(false)"
+      (codeScanned)="onBarcodeScanned($event)" />
 
     <!-- Generated Invoice Modal -->
     <app-modal
@@ -882,143 +806,40 @@ interface HeldBill {
       }
     }
 
-    .catalog-toolbar {
+    .loyalty-banner {
       display: flex;
+      justify-content: space-between;
       align-items: center;
       gap: 0.75rem;
-      margin-bottom: 0.75rem;
-      flex-wrap: wrap;
-    }
-
-    .search-box {
-      position: relative;
-      flex: 1;
-      min-width: 210px;
-
-      .search-icon { position: absolute; left: 0.8rem; top: 50%; transform: translateY(-50%); color: #64748b; }
-      input { padding-left: 2.4rem; padding-right: 2.2rem; }
-    }
-
-    .clear-search-btn {
-      position: absolute;
-      right: 0.55rem;
-      top: 50%;
-      transform: translateY(-50%);
-      background: #f1f5f9;
-      border: none;
-      border-radius: 999px;
-      width: 24px;
-      height: 24px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      color: #475569;
-      cursor: pointer;
-
-      &:hover { background: #e2e8f0; color: #0f172a; }
-    }
-
-    .stock-toggle {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      padding: 0.45rem 0.75rem;
-      border: 1px solid #e2e8f0;
+      padding: 0.55rem 0.75rem;
+      margin-bottom: 0.65rem;
       border-radius: 10px;
-      background: #f8fafc;
-      font-size: 0.84rem;
-      font-weight: 600;
-      color: #334155;
-      cursor: pointer;
-      user-select: none;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      strong { display: block; font-size: 0.82rem; color: #047857; }
+      small { font-size: 0.72rem; color: #065f46; }
     }
 
-    .category-pills {
+    .loyalty-redeem {
       display: flex;
+      align-items: center;
       gap: 0.4rem;
-      overflow-x: auto;
-      padding-bottom: 0.45rem;
+      label { margin: 0; font-size: 0.75rem; font-weight: 600; color: #065f46; }
+      input { width: 76px; padding: 0.3rem 0.45rem; font-size: 0.82rem; }
+    }
+
+    .pin-override-box {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.55rem 0.75rem;
       margin-bottom: 0.75rem;
-      scrollbar-width: thin;
-    }
-
-    .cat-pill {
-      flex-shrink: 0;
-      padding: 0.35rem 0.75rem;
-      border-radius: 999px;
-      border: 1px solid #cbd5e1;
-      background: #ffffff;
-      color: #475569;
-      font-size: 0.78rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-
-      &:hover { border-color: #6d28d9; color: #6d28d9; }
-      &.active { background: #1e3a8a; border-color: #1e3a8a; color: #ffffff; }
-    }
-
-    .product-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
-      gap: 0.55rem;
-      max-height: clamp(380px, calc(100 * var(--app-vh) - 245px), 780px);
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      padding-right: 0.35rem;
-
-      @media (max-width: 1024px) {
-        max-height: 400px;
-      }
-
-      @media (max-width: 520px) {
-        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-      }
-    }
-
-    .product-tile {
-      text-align: left;
-      padding: 0.85rem;
-      border-radius: 12px;
-      border: 1px solid #e2e8f0;
-      background: #ffffff;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      gap: 0.4rem;
-      min-width: 0;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
-
-      &:hover:not(:disabled) { border-color: #6d28d9; box-shadow: 0 4px 10px rgba(109, 40, 217, 0.08); }
-      &.in-cart { border-color: #6d28d9; background: #faf5ff; }
-      &:disabled { opacity: 0.55; cursor: not-allowed; }
-
-      .tile-top {
-        display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-size: 0.74rem;
-        .cat { color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .stock { color: #059669; font-weight: 600; flex-shrink: 0; }
-        .stock.low { color: #d97706; }
-        .stock.out { color: #dc2626; }
-      }
-
-      strong { font-size: 0.9rem; color: #0f172a; line-height: 1.3; }
-      .tile-meta {
-        display: flex; justify-content: space-between; align-items: center; gap: 0.35rem; font-size: 0.72rem; color: #64748b;
-        .in-cart-pill {
-          padding: 0.1rem 0.45rem;
-          border-radius: 999px;
-          background: #6d28d9;
-          color: #ffffff;
-          font-weight: 700;
-          font-size: 0.68rem;
-          flex-shrink: 0;
-        }
-      }
-      .tile-bottom {
-        display: flex; justify-content: space-between; align-items: baseline; margin-top: auto;
-        .price { font-weight: 700; color: #1e3a8a; }
-        small { font-size: 0.72rem; color: #64748b; }
-      }
+      border-radius: 9px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      small { font-size: 0.76rem; color: #991b1b; font-weight: 600; }
+      input { width: 120px; flex-shrink: 0; padding: 0.35rem 0.5rem; font-size: 0.84rem; }
     }
 
     .cart-head {
@@ -1614,8 +1435,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   private readonly zone = inject(NgZone);
   readonly offline = inject(OfflinePosService);
 
-  @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
-  @ViewChild('scannerVideo') scannerVideo?: ElementRef<HTMLVideoElement>;
+  @ViewChild(PosCatalogPanelComponent) catalogPanel?: PosCatalogPanelComponent;
   readonly Math = Math;
   readonly autoPrint = signal(localStorage.getItem('aknova_pos_autoprint') === '1');
 
@@ -1631,6 +1451,8 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   readonly inStockOnly = signal(false);
   readonly selectedCustomerId = signal('');
   readonly invoiceDiscount = signal(0);
+  readonly redeemPoints = signal(0);
+  readonly managerPin = signal('');
   readonly invoiceNotes = signal('');
   readonly payments = signal<PaymentEntry[]>([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
   readonly cashReceived = signal<number | null>(null);
@@ -1661,11 +1483,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
 
   readonly voiceListening = signal(false);
   readonly scannerModalOpen = signal(false);
-  readonly scannerError = signal('');
-  readonly manualBarcode = signal('');
   private speechRecognition: { stop: () => void; abort: () => void } | null = null;
-  private cameraStream: MediaStream | null = null;
-  private barcodePollTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly posDueModalOpen = signal(false);
   readonly posDueAmount = signal(0);
@@ -1673,7 +1491,6 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   readonly posDueRef = signal('');
   readonly posDueSaving = signal(false);
 
-  readonly Search = Search;
   readonly Plus = Plus;
   readonly Minus = Minus;
   readonly Trash2 = Trash2;
@@ -1699,9 +1516,6 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   readonly Sparkles = Sparkles;
   readonly Wand2 = Wand2;
   readonly Wallet = Wallet;
-  readonly Mic = Mic;
-  readonly MicOff = MicOff;
-  readonly Camera = Camera;
   readonly Wifi = Wifi;
   readonly WifiOff = WifiOff;
 
@@ -1775,16 +1589,24 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     });
   });
 
+  effectiveUnitPrice(product: Product, qty: number): number {
+    if ((product.wholesalePrice ?? 0) > 0 && (product.wholesaleMinQty ?? 0) > 0 && qty >= product.wholesaleMinQty!) {
+      return product.wholesalePrice!;
+    }
+    return product.sellingPrice;
+  }
+
   readonly totals = computed(() => {
     const cfg = this.settings();
     const lines = this.cart();
+    const cust = this.selectedCustomer();
     const applyTax = Boolean(cfg?.isGstRegistered || (cfg?.defaultTaxRate ?? 0) > 0 || lines.some((l) => l.product.taxRate > 0));
     const inclusive = Boolean(cfg?.isTaxInclusive);
 
     let subtotal = 0;
     let itemDisc = 0;
     const pre = lines.map((l) => {
-      const gross = l.quantity * l.product.sellingPrice;
+      const gross = l.quantity * this.effectiveUnitPrice(l.product, l.quantity);
       const net = Math.max(0, gross - l.discountAmount);
       const rate = applyTax ? (l.product.taxRate > 0 ? l.product.taxRate : cfg?.defaultTaxRate ?? 0) : 0;
       subtotal += gross;
@@ -1793,7 +1615,12 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     });
 
     const netBeforeInv = subtotal - itemDisc;
-    const invDisc = Math.min(Math.max(0, this.invoiceDiscount()), netBeforeInv);
+    const manualInvDisc = Math.min(Math.max(0, this.invoiceDiscount()), netBeforeInv);
+    const eligiblePts = cfg?.enableLoyaltyPoints && cust ? Math.min(Math.max(0, this.redeemPoints()), cust.loyaltyPoints ?? 0) : 0;
+    const rawLoyaltyDisc = Number((eligiblePts * (cfg?.loyaltyPointValue ?? 1)).toFixed(2));
+    const loyaltyDiscount = Math.min(Math.max(0, netBeforeInv - manualInvDisc), rawLoyaltyDisc);
+    const invDisc = manualInvDisc + loyaltyDiscount;
+
     let taxAmount = 0;
     for (const row of pre) {
       const share = netBeforeInv > 0 ? invDisc * (row.net / netBeforeInv) : 0;
@@ -1803,12 +1630,22 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       }
     }
 
+    const manualDiscount = itemDisc + manualInvDisc;
     const totalDiscount = itemDisc + invDisc;
     const grandTotal = inclusive
       ? Math.max(0, subtotal - totalDiscount)
       : Math.max(0, subtotal - totalDiscount + taxAmount);
 
-    return { subtotal, totalDiscount, taxAmount, grandTotal };
+    return { subtotal, manualDiscount, loyaltyDiscount, totalDiscount, taxAmount, grandTotal };
+  });
+
+  readonly cashierDiscountExceeded = computed(() => {
+    const isCashierOnly = this.auth.hasAnyRole(['Cashier']) && !this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
+    if (!isCashierOnly) return false;
+    const t = this.totals();
+    if (t.subtotal <= 0) return false;
+    const pct = (t.manualDiscount / t.subtotal) * 100;
+    return pct > (this.settings()?.maxCashierDiscountPercent ?? 100);
   });
 
   readonly paymentBalance = computed(() => {
@@ -1820,7 +1657,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'F2') {
       event.preventDefault();
-      this.searchInput?.nativeElement.focus();
+      this.catalogPanel?.focusSearch();
     } else if (
       (event.key === 'F4' || (event.altKey && event.key.toLowerCase() === 'v')) &&
       !event.ctrlKey &&
@@ -1947,9 +1784,24 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     this.inStockOnly.set(false);
   }
 
+  onCustomerChange(customerId: string): void {
+    this.selectedCustomerId.set(customerId);
+    this.redeemPoints.set(0);
+    this.syncSinglePaymentAmount();
+  }
+
+  onRedeemPointsChange(rawPoints: number): void {
+    const maxPts = this.selectedCustomer()?.loyaltyPoints ?? 0;
+    const clamped = Math.min(maxPts, Math.max(0, Number(rawPoints) || 0));
+    this.redeemPoints.set(clamped);
+    this.syncSinglePaymentAmount();
+  }
+
   clearCart(): void {
     this.cart.set([]);
     this.invoiceDiscount.set(0);
+    this.redeemPoints.set(0);
+    this.managerPin.set('');
     this.invoiceNotes.set('');
     this.cashReceived.set(null);
     this.payments.set([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
@@ -1959,7 +1811,6 @@ export class PosBillingComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.stopVoiceRecognition();
-    this.stopCameraStream();
   }
 
   handleSearchEnter(): void {
@@ -2196,6 +2047,11 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     const items = this.cart();
     if (items.length === 0) return null;
 
+    if (this.cashierDiscountExceeded() && !this.managerPin().trim()) {
+      this.toast.error('Manager PIN required', 'Enter the Manager Override PIN because discount exceeds your cashier cap.');
+      return null;
+    }
+
     const balance = this.paymentBalance();
     const hasCustomer = Boolean(this.selectedCustomerId());
 
@@ -2227,6 +2083,8 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       customerId: this.selectedCustomerId() || null,
       invoiceDiscountAmount: this.invoiceDiscount(),
       notes: this.invoiceNotes().trim() || undefined,
+      redeemLoyaltyPoints: this.redeemPoints() > 0 ? this.redeemPoints() : undefined,
+      managerPin: this.managerPin().trim() || undefined,
       items: items.map((l) => ({
         productId: l.product.id,
         quantity: l.quantity,
@@ -2298,21 +2156,26 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       customerGstin: cust?.gstin,
       subtotal: t.subtotal,
       discountAmount: t.totalDiscount,
+      loyaltyPointsRedeemed: this.redeemPoints(),
+      loyaltyDiscountAmount: t.loyaltyDiscount,
       taxAmount: t.taxAmount,
       grandTotal: t.grandTotal,
       notes: payload.notes,
-      items: items.map((l, idx) => ({
-        id: `off-it-${idx}`,
-        productId: l.product.id,
-        productName: l.product.name,
-        hsnSac: l.product.hsnSacCode,
-        quantity: l.quantity,
-        unitPrice: l.product.sellingPrice,
-        discountAmount: l.discountAmount,
-        taxRate: l.product.taxRate,
-        taxAmount: 0,
-        lineTotal: Math.max(0, l.quantity * l.product.sellingPrice - l.discountAmount)
-      })),
+      items: items.map((l, idx) => {
+        const unitPrice = this.effectiveUnitPrice(l.product, l.quantity);
+        return {
+          id: `off-it-${idx}`,
+          productId: l.product.id,
+          productName: l.product.name,
+          hsnSac: l.product.hsnSacCode,
+          quantity: l.quantity,
+          unitPrice,
+          discountAmount: l.discountAmount,
+          taxRate: l.product.taxRate,
+          taxAmount: 0,
+          lineTotal: Math.max(0, l.quantity * unitPrice - l.discountAmount)
+        };
+      }),
       payments: validPayments.map((p, idx) => ({
         id: `off-pay-${idx}`,
         paymentMethod: p.method,
@@ -2357,6 +2220,8 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     this.cart.set([]);
     this.selectedCustomerId.set('');
     this.invoiceDiscount.set(0);
+    this.redeemPoints.set(0);
+    this.managerPin.set('');
     this.invoiceNotes.set('');
     this.cashReceived.set(null);
     this.payments.set([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
@@ -2382,12 +2247,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     const inv = this.createdInvoice();
     if (!inv) return;
     this.api.downloadInvoicePdf(inv.id).subscribe((blob) => {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${inv.invoiceNumber}.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, `${inv.invoiceNumber}.pdf`);
     });
   }
 
@@ -2572,98 +2432,11 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     this.voiceListening.set(false);
   }
 
-  async openBarcodeScanner(): Promise<void> {
-    this.scannerError.set('');
-    this.manualBarcode.set('');
-    this.scannerModalOpen.set(true);
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      this.scannerError.set('Camera access is unavailable here. Use manual barcode entry below.');
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      this.cameraStream = stream;
-      setTimeout(() => {
-        const videoEl = this.scannerVideo?.nativeElement;
-        if (!videoEl || !this.cameraStream) return;
-        videoEl.srcObject = this.cameraStream;
-        void videoEl.play();
-        this.startBarcodePolling(videoEl);
-      }, 60);
-    } catch {
-      this.scannerError.set('Camera permission denied or no camera found. Use manual barcode entry below.');
-    }
-  }
-
-  private startBarcodePolling(videoEl: HTMLVideoElement): void {
-    const Detector = (window as unknown as {
-      BarcodeDetector?: new (opts: { formats: string[] }) => {
-        detect: (src: HTMLVideoElement) => Promise<{ rawValue: string }[]>;
-      };
-    }).BarcodeDetector;
-
-    if (!Detector) {
-      this.scannerError.set('Camera live preview active (browser lacks BarcodeDetector). Enter barcode below.');
-      return;
-    }
-
-    const detector = new Detector({
-      formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code']
-    });
-    let lastCode = '';
-    let lastScannedAt = 0;
-
-    this.barcodePollTimer = setInterval(async () => {
-      if (videoEl.readyState < 2) return;
-      try {
-        const codes = await detector.detect(videoEl);
-        const raw = codes[0]?.rawValue?.trim();
-        if (!raw) return;
-        const now = Date.now();
-        if (raw === lastCode && now - lastScannedAt < 1200) return;
-        lastCode = raw;
-        lastScannedAt = now;
-        this.handleScannedCode(raw);
-      } catch {
-        // Skip transient frame decode errors
-      }
-    }, 260);
-  }
-
-  submitManualBarcode(): void {
-    const code = this.manualBarcode().trim();
-    if (!code) return;
-    if (this.handleScannedCode(code)) {
-      this.manualBarcode.set('');
-    }
-  }
-
-  private handleScannedCode(rawCode: string): boolean {
+  onBarcodeScanned(rawCode: string): void {
     if (this.tryAddByCodeOrSingleMatch(rawCode, false)) {
       this.toast.success('Barcode Scanned', `Added item matching "${rawCode}"`);
-      return true;
-    }
-    this.toast.error('Not found / out of stock', `No active stock match for "${rawCode}"`);
-    return false;
-  }
-
-  closeBarcodeScanner(): void {
-    this.stopCameraStream();
-    this.scannerModalOpen.set(false);
-  }
-
-  private stopCameraStream(): void {
-    if (this.barcodePollTimer) {
-      clearInterval(this.barcodePollTimer);
-      this.barcodePollTimer = null;
-    }
-    if (this.cameraStream) {
-      for (const track of this.cameraStream.getTracks()) {
-        track.stop();
-      }
-      this.cameraStream = null;
+    } else {
+      this.toast.error('Not found / out of stock', `No active stock match for "${rawCode}"`);
     }
   }
 

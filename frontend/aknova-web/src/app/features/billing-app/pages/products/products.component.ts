@@ -1,14 +1,15 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, RotateCcw, RefreshCw, Sparkles, Barcode, Printer } from 'lucide-angular';
+import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, RotateCcw, RefreshCw, Sparkles, Barcode, Printer, Layers } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
-import { BulkProductImportItem, BulkProductImportResult, Category, Product, StarterPack } from '../../../../core/models/api.models';
+import { BulkProductImportItem, BulkProductImportResult, Category, Product, ProductBatch, StarterPack } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-import';
 import { encodeCode39Bars } from '../../../../core/utils/barcode-svg';
+import { downloadBlob } from '../../../../core/utils/download-blob';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
 @Component({
@@ -122,7 +123,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 </td>
                 <td>{{ p.categoryName }}</td>
                 <td>{{ p.costPrice | inr:true }}</td>
-                <td><strong>{{ p.sellingPrice | inr:true }}</strong></td>
+                <td>
+                  <strong>{{ p.sellingPrice | inr:true }}</strong>
+                  @if ((p.wholesalePrice ?? 0) > 0 && (p.wholesaleMinQty ?? 0) > 0) {
+                    <div class="sub">Bulk {{ p.wholesaleMinQty }}+: {{ p.wholesalePrice | inr:true }}</div>
+                  }
+                </td>
                 <td>{{ p.taxRate }}%</td>
                 <td>
                   <span class="badge" [class.badge-warning]="p.isLowStock" [class.badge-success]="!p.isLowStock">
@@ -136,9 +142,14 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 </td>
                 @if (canEdit) {
                   <td>
-                    <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Product" (click)="openEdit(p)">
-                      <lucide-icon [img]="Pencil" [size]="15" />
-                    </button>
+                    <div style="display:flex;gap:0.35rem">
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="View FEFO Batch Lots" (click)="openBatches(p)">
+                        <lucide-icon [img]="Layers" [size]="15" />
+                      </button>
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Product" (click)="openEdit(p)">
+                        <lucide-icon [img]="Pencil" [size]="15" />
+                      </button>
+                    </div>
                   </td>
                 }
               </tr>
@@ -186,6 +197,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             <div class="form-group"><label>Opening Stock</label><input type="number" step="0.01" class="form-control" formControlName="initialStock" /></div>
           }
           <div class="form-group"><label>Reorder Level</label><input type="number" step="0.01" class="form-control" formControlName="reorderLevel" /></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="form-group"><label>Wholesale Price (Optional)</label><input type="number" step="0.01" min="0" class="form-control" formControlName="wholesalePrice" placeholder="e.g. 90" /></div>
+          <div class="form-group"><label>Wholesale Min Qty</label><input type="number" step="1" min="0" class="form-control" formControlName="wholesaleMinQty" placeholder="e.g. 10" /></div>
         </div>
 
         <div class="grid-2">
@@ -363,6 +379,47 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         </div>
       }
     </app-modal>
+
+    <app-modal
+      [open]="batchesModalOpen()"
+      [title]="'FEFO Batch Lots — ' + (selectedBatchProduct()?.name || '')"
+      subtitle="Batches are automatically deducted Earliest-Expiry-First (FEFO) during POS billing."
+      maxWidth="640px"
+      (closed)="batchesModalOpen.set(false)">
+      <div class="table-wrapper">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Batch #</th>
+              <th>Expiry Date</th>
+              <th class="num">Cost Price</th>
+              <th class="num">Remaining Qty</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (b of productBatches(); track b.id) {
+              <tr>
+                <td><strong>{{ b.batchNumber }}</strong></td>
+                <td>{{ b.expiryDate || '—' }}</td>
+                <td class="num">{{ b.costPrice | inr:true }}</td>
+                <td class="num"><strong>{{ b.remainingQuantity }}</strong></td>
+                <td>
+                  <span class="badge"
+                    [class.badge-danger]="b.isExpired"
+                    [class.badge-warning]="!b.isExpired && b.isExpiringSoon"
+                    [class.badge-success]="!b.isExpired && !b.isExpiringSoon">
+                    {{ b.isExpired ? 'Expired' : b.isExpiringSoon ? 'Expiring Soon' : 'Active' }}
+                  </span>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="empty-row">No remaining batch lots found for this product.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </app-modal>
   `,
   styles: [`
     .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
@@ -440,6 +497,10 @@ export class ProductsComponent implements OnInit {
   readonly stickerModalOpen = signal(false);
   readonly stickerCounts = signal<Record<string, number>>({});
 
+  readonly batchesModalOpen = signal(false);
+  readonly selectedBatchProduct = signal<Product | null>(null);
+  readonly productBatches = signal<ProductBatch[]>([]);
+
   readonly stickerLabels = computed(() => {
     const counts = this.stickerCounts();
     const labels: { name: string; code: string; price: number; expiry?: string | null; bars: ReturnType<typeof encodeCode39Bars> }[] = [];
@@ -484,6 +545,7 @@ export class ProductsComponent implements OnInit {
   readonly Sparkles = Sparkles;
   readonly Barcode = Barcode;
   readonly Printer = Printer;
+  readonly Layers = Layers;
 
   get canEdit(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
@@ -498,6 +560,8 @@ export class ProductsComponent implements OnInit {
     unit: ['PCS', [Validators.required]],
     costPrice: [0, [Validators.min(0)]],
     sellingPrice: [0, [Validators.min(0.01)]],
+    wholesalePrice: [null as number | null, [Validators.min(0)]],
+    wholesaleMinQty: [null as number | null, [Validators.min(1)]],
     taxRate: [0, [Validators.min(0)]],
     initialStock: [0, [Validators.min(0)]],
     reorderLevel: [5, [Validators.min(0)]],
@@ -590,12 +654,7 @@ export class ProductsComponent implements OnInit {
 
   downloadSampleCsv(): void {
     const blob = new Blob([SAMPLE_PRODUCT_CSV], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'aknova-products-sample.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, 'aknova-products-sample.csv');
   }
 
   onCsvFileSelected(event: Event): void {
@@ -647,6 +706,8 @@ export class ProductsComponent implements OnInit {
       unit: 'PCS',
       costPrice: 0,
       sellingPrice: 0,
+      wholesalePrice: null,
+      wholesaleMinQty: null,
       taxRate: 0,
       initialStock: 0,
       reorderLevel: 5,
@@ -668,6 +729,8 @@ export class ProductsComponent implements OnInit {
       unit: p.unit,
       costPrice: p.costPrice,
       sellingPrice: p.sellingPrice,
+      wholesalePrice: p.wholesalePrice ?? null,
+      wholesaleMinQty: p.wholesaleMinQty ?? null,
       taxRate: p.taxRate,
       initialStock: p.currentStock,
       reorderLevel: p.reorderLevel,
@@ -676,6 +739,16 @@ export class ProductsComponent implements OnInit {
       isActive: p.isActive
     });
     this.modalOpen.set(true);
+  }
+
+  openBatches(p: Product): void {
+    this.selectedBatchProduct.set(p);
+    this.productBatches.set([]);
+    this.batchesModalOpen.set(true);
+    this.api.getProductBatches(p.id).subscribe({
+      next: (list) => this.productBatches.set(list),
+      error: () => this.toast.error('Batch load failed', 'Could not load FEFO batch lots.')
+    });
   }
 
   save(): void {

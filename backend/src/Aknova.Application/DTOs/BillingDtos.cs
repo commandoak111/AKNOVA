@@ -30,7 +30,9 @@ public sealed record ProductDto(
     string? BatchNumber = null,
     DateOnly? ExpiryDate = null,
     bool IsExpiringSoon = false,
-    bool IsExpired = false
+    bool IsExpired = false,
+    decimal? WholesalePrice = null,
+    decimal? WholesaleMinQty = null
 );
 
 public sealed record SaveProductRequest(
@@ -47,7 +49,9 @@ public sealed record SaveProductRequest(
     [Range(0, 10000000)] decimal ReorderLevel,
     bool IsActive = true,
     [MaxLength(60)] string? BatchNumber = null,
-    DateOnly? ExpiryDate = null
+    DateOnly? ExpiryDate = null,
+    [Range(0.01, 10000000)] decimal? WholesalePrice = null,
+    [Range(0.001, 1000000)] decimal? WholesaleMinQty = null
 );
 
 public sealed record CustomerDto(
@@ -60,7 +64,8 @@ public sealed record CustomerDto(
     bool IsActive,
     int InvoiceCount,
     decimal TotalSpent,
-    decimal PendingDue = 0m
+    decimal PendingDue = 0m,
+    decimal LoyaltyPoints = 0m
 );
 
 public sealed record CollectDuePaymentRequest(
@@ -116,7 +121,9 @@ public sealed record CreateInvoiceRequest(
     [Range(0, 10000000)] decimal InvoiceDiscountAmount,
     [MaxLength(500)] string? Notes,
     [Required, MinLength(1)] IReadOnlyList<CreateInvoiceItemRequest> Items,
-    IReadOnlyList<CreateInvoicePaymentRequest> Payments
+    IReadOnlyList<CreateInvoicePaymentRequest> Payments,
+    [Range(0, 1000000)] decimal RedeemLoyaltyPoints = 0m,
+    [MaxLength(20)] string? ManagerPin = null
 );
 
 public sealed record CancelInvoiceRequest(
@@ -203,7 +210,12 @@ public sealed record InvoiceDetailDto(
     decimal PaidAmount = 0m,
     decimal DueAmount = 0m,
     string? BusinessUpiId = null,
-    decimal ReturnedAmount = 0m
+    decimal ReturnedAmount = 0m,
+    string? PublicToken = null,
+    bool IsInterState = false,
+    decimal LoyaltyPointsEarned = 0m,
+    decimal LoyaltyPointsRedeemed = 0m,
+    decimal LoyaltyDiscountAmount = 0m
 );
 
 public sealed record DashboardSummaryDto(

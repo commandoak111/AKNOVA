@@ -128,7 +128,7 @@ public sealed class PartialReturnsAndGstReportTests : IDisposable
             new ReturnInvoiceRequest([new ReturnInvoiceItemRequest(item5.Id, 1m)], "Returned 1"));
 
         var reports = new ReportService(_db, _tenantContext);
-        var today = TimeZoneHelper.GetLocalToday(TimeZoneHelper.Resolve(null));
+        var today = TimeZoneHelper.GetLocalToday(TimeZoneHelper.Resolve("Asia/Kolkata"));
         var report = await reports.GetDailyReportAsync(today);
 
         Assert.Equal(341m, report.NetRevenue);
@@ -196,6 +196,8 @@ public sealed class PartialReturnsAndGstReportTests : IDisposable
     private sealed class NoOpPdfService : IInvoicePdfService
     {
         public byte[] GenerateInvoicePdf(InvoicePdfData data) => [];
+        public byte[] GenerateQuotationPdf(QuotationPdfData data) => [];
+        public byte[] GenerateShiftReportPdf(ShiftClosePdfData data) => [];
     }
 
     private sealed class TestTenantContext : ITenantContext

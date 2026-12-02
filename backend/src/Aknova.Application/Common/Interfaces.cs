@@ -40,6 +40,7 @@ public interface IAppDbContext
     DbSet<Quotation> Quotations { get; }
     DbSet<QuotationItem> QuotationItems { get; }
     DbSet<ShiftClose> ShiftCloses { get; }
+    DbSet<ProductBatch> ProductBatches { get; }
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<Enquiry> Enquiries { get; }
     DbSet<PlatformSettings> PlatformSettings { get; }
@@ -109,11 +110,55 @@ public record InvoicePdfData(
     IReadOnlyList<InvoicePdfPayment> Payments,
     decimal PaidAmount = 0m,
     decimal DueAmount = 0m,
-    decimal ReturnedAmount = 0m);
+    decimal ReturnedAmount = 0m,
+    bool IsInterState = false);
+
+public record QuotationPdfData(
+    string BusinessName,
+    string Address,
+    string Phone,
+    string Email,
+    bool IsGstRegistered,
+    string? Gstin,
+    string TaxLabel,
+    string InvoiceFooterNote,
+    string QuotationNumber,
+    DateTime QuotationDate,
+    DateOnly ValidUntil,
+    string Status,
+    string CustomerName,
+    string? CustomerPhone,
+    decimal Subtotal,
+    decimal DiscountAmount,
+    decimal TaxAmount,
+    decimal GrandTotal,
+    string? Notes,
+    IReadOnlyList<InvoicePdfLineItem> Items);
+
+public record ShiftClosePdfData(
+    string BusinessName,
+    string Address,
+    string Phone,
+    DateTime OpenedAt,
+    DateTime ClosedAt,
+    string ClosedByName,
+    decimal OpeningFloat,
+    decimal CashSales,
+    decimal UpiSales,
+    decimal CardSales,
+    decimal CreditCollectedCash,
+    decimal CashRefunds,
+    decimal CashExpenses,
+    decimal ExpectedCash,
+    decimal CountedCash,
+    decimal Variance,
+    string? Notes);
 
 public interface IInvoicePdfService
 {
     byte[] GenerateInvoicePdf(InvoicePdfData data);
+    byte[] GenerateQuotationPdf(QuotationPdfData data);
+    byte[] GenerateShiftReportPdf(ShiftClosePdfData data);
 }
 
 public interface IAiLlmClient

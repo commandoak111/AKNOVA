@@ -1,13 +1,14 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, FileSpreadsheet, HardDriveDownload, BarChart3, RefreshCw, Receipt, TrendingUp } from 'lucide-angular';
+import { LucideAngularModule, FileSpreadsheet, HardDriveDownload, BarChart3, RefreshCw, Receipt, TrendingUp, Building2, FileCheck } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { SalesReport } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
+import { downloadBlob } from '../../../../core/utils/download-blob';
 
 @Component({
   selector: 'app-reports',
@@ -17,7 +18,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     <div class="page-head">
       <div>
         <h1>Sales Reports &amp; GST Summary</h1>
-        <p>Inspect net revenue after returns, GST slab split (CGST/SGST), payment mix, and CA exports.</p>
+        <p>Inspect net revenue after returns, GST slab split (CGST/SGST/IGST), payment mix, and CA exports.</p>
       </div>
       <div class="head-actions">
         <button type="button" class="btn btn-primary btn-icon" appTooltip="Export Sales Report CSV" (click)="exportCsv()">
@@ -25,6 +26,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         </button>
         <button type="button" class="btn btn-outline btn-icon" appTooltip="Export CA-Ready GST HSN CSV" (click)="exportGstCsv()">
           <lucide-icon [img]="Receipt" [size]="17" />
+        </button>
+        <button type="button" class="btn btn-outline btn-icon" appTooltip="Export B2B GSTIN Invoices CSV" (click)="exportB2BCsv()">
+          <lucide-icon [img]="Building2" [size]="17" />
+        </button>
+        <button type="button" class="btn btn-outline btn-icon" appTooltip="Export Purchase ITC Register CSV" (click)="exportPurchaseItcCsv()">
+          <lucide-icon [img]="FileCheck" [size]="17" />
         </button>
         @if (isOwner) {
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Download Full JSON Backup" (click)="downloadBackup()">
@@ -189,6 +196,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                     <th class="num">Taxable Value</th>
                     <th class="num">CGST</th>
                     <th class="num">SGST</th>
+                    <th class="num">IGST</th>
                     <th class="num">Total GST</th>
                   </tr>
                 </thead>
@@ -199,6 +207,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                       <td class="num">{{ s.taxableValue | inr:true }}</td>
                       <td class="num">{{ s.cgstAmount | inr:true }}</td>
                       <td class="num">{{ s.sgstAmount | inr:true }}</td>
+                      <td class="num">{{ (s.igstAmount ?? 0) | inr:true }}</td>
                       <td class="num"><strong>{{ s.taxAmount | inr:true }}</strong></td>
                     </tr>
                   }
@@ -277,6 +286,8 @@ export class ReportsComponent implements OnInit {
   readonly RefreshCw = RefreshCw;
   readonly Receipt = Receipt;
   readonly TrendingUp = TrendingUp;
+  readonly Building2 = Building2;
+  readonly FileCheck = FileCheck;
 
   readonly chartBars = computed(() => {
     const series = this.report()?.dailySeries ?? [];
@@ -339,53 +350,47 @@ export class ReportsComponent implements OnInit {
   }
 
   exportCsv(): void {
-    const req$ =
-      this.mode() === 'daily'
-        ? this.api.exportSalesCsv(this.selectedDate())
-        : this.api.exportSalesCsv(undefined, this.selectedYear(), this.selectedMonth());
-
-    const fileName =
-      this.mode() === 'daily'
-        ? `aknova-sales-${this.selectedDate()}.csv`
-        : `aknova-sales-${this.selectedYear()}-${this.selectedMonth()}.csv`;
-
-    req$.subscribe({
-      next: (blob) => this.saveBlob(blob, fileName),
-      error: () => this.toast.error('Export failed', 'Could not download sales CSV.')
-    });
+    this.runCsvExport('sales', (d, y, m) => this.api.exportSalesCsv(d, y, m), 'sales CSV');
   }
 
   exportGstCsv(): void {
+    this.runCsvExport('gst-hsn', (d, y, m) => this.api.exportGstSummaryCsv(d, y, m), 'GST HSN CSV');
+  }
+
+  exportB2BCsv(): void {
+    this.runCsvExport('b2b-gstin', (d, y, m) => this.api.exportB2BCsv(d, y, m), 'B2B GSTIN CSV');
+  }
+
+  exportPurchaseItcCsv(): void {
+    this.runCsvExport('purchase-itc', (d, y, m) => this.api.exportPurchaseItcCsv(d, y, m), 'Purchase ITC CSV');
+  }
+
+  private runCsvExport(
+    prefix: string,
+    fetcher: (date?: string, year?: number, month?: number) => ReturnType<BillingApiService['exportSalesCsv']>,
+    label: string
+  ): void {
     const req$ =
       this.mode() === 'daily'
-        ? this.api.exportGstSummaryCsv(this.selectedDate())
-        : this.api.exportGstSummaryCsv(undefined, this.selectedYear(), this.selectedMonth());
+        ? fetcher(this.selectedDate())
+        : fetcher(undefined, this.selectedYear(), this.selectedMonth());
 
     const fileName =
       this.mode() === 'daily'
-        ? `aknova-gst-hsn-${this.selectedDate()}.csv`
-        : `aknova-gst-hsn-${this.selectedYear()}-${this.selectedMonth()}.csv`;
+        ? `aknova-${prefix}-${this.selectedDate()}.csv`
+        : `aknova-${prefix}-${this.selectedYear()}-${this.selectedMonth()}.csv`;
 
     req$.subscribe({
-      next: (blob) => this.saveBlob(blob, fileName),
-      error: () => this.toast.error('Export failed', 'Could not download GST HSN CSV.')
+      next: (blob) => downloadBlob(blob, fileName),
+      error: () => this.toast.error('Export failed', `Could not download ${label}.`)
     });
   }
 
   downloadBackup(): void {
     this.api.downloadBackup().subscribe({
-      next: (blob) => this.saveBlob(blob, `aknova-backup-${new Date().toISOString().slice(0, 10)}.json`),
+      next: (blob) => downloadBlob(blob, `aknova-backup-${new Date().toISOString().slice(0, 10)}.json`),
       error: () => this.toast.error('Backup failed', 'Could not download JSON backup.')
     });
-  }
-
-  private saveBlob(blob: Blob, fileName: string): void {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    URL.revokeObjectURL(url);
   }
 }
 

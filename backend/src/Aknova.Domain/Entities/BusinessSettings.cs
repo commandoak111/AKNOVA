@@ -21,6 +21,11 @@ public class BusinessSettings : BaseEntity, ITenantEntity
     public string CurrencyCode { get; set; } = "INR";
     public string TimeZoneId { get; set; } = "Asia/Kolkata";
     public string? UpiId { get; set; }
+    public bool EnableLoyaltyPoints { get; set; } = true;
+    public decimal LoyaltyEarnPer100 { get; set; } = 1m;
+    public decimal LoyaltyPointValue { get; set; } = 1m;
+    public decimal MaxCashierDiscountPercent { get; set; } = 10m;
+    public string? ManagerOverridePin { get; set; }
 
     public Business Business { get; set; } = null!;
 }

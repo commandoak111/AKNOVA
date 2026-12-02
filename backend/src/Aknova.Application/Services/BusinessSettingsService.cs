@@ -68,6 +68,11 @@ public sealed class BusinessSettingsService(
         settings.InvoiceFooterNote = request.InvoiceFooterNote?.Trim() ?? string.Empty;
         settings.TimeZoneId = string.IsNullOrWhiteSpace(request.TimeZoneId) ? "Asia/Kolkata" : request.TimeZoneId.Trim();
         settings.UpiId = string.IsNullOrWhiteSpace(request.UpiId) ? null : request.UpiId.Trim();
+        settings.EnableLoyaltyPoints = request.EnableLoyaltyPoints;
+        settings.LoyaltyEarnPer100 = request.LoyaltyEarnPer100;
+        settings.LoyaltyPointValue = request.LoyaltyPointValue;
+        settings.MaxCashierDiscountPercent = request.MaxCashierDiscountPercent;
+        settings.ManagerOverridePin = string.IsNullOrWhiteSpace(request.ManagerOverridePin) ? null : request.ManagerOverridePin.Trim();
 
         settings.Business.Name = settings.BusinessDisplayName;
         settings.Business.City = request.City.Trim();
@@ -116,6 +121,11 @@ public sealed class BusinessSettingsService(
         s.TimeZoneId,
         s.Business.City,
         s.Business.State,
-        s.UpiId);
+        s.UpiId,
+        s.EnableLoyaltyPoints,
+        s.LoyaltyEarnPer100,
+        s.LoyaltyPointValue,
+        s.MaxCashierDiscountPercent,
+        s.ManagerOverridePin);
 }
 

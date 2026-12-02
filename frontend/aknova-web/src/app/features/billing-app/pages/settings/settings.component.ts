@@ -69,6 +69,22 @@ import { ToastService } from '../../../../core/services/toast.service';
           </div>
         </div>
 
+        <div class="tax-box">
+          <label class="check-row">
+            <input type="checkbox" formControlName="enableLoyaltyPoints" />
+            <span>Enable Customer Loyalty Points (earn &amp; redeem points at POS billing)</span>
+          </label>
+          <div class="grid-2 tax-fields" style="margin-bottom: 0.9rem">
+            <div class="form-group"><label>Points Earned per ₹100 Spent</label><input type="number" step="0.01" min="0" class="form-control" formControlName="loyaltyEarnPer100" /></div>
+            <div class="form-group"><label>Value per Point (₹ Discount)</label><input type="number" step="0.01" min="0" class="form-control" formControlName="loyaltyPointValue" /></div>
+          </div>
+
+          <div class="grid-2 tax-fields">
+            <div class="form-group"><label>Cashier Max Discount Cap (%)</label><input type="number" step="0.5" min="0" max="100" class="form-control" formControlName="maxCashierDiscountPercent" /></div>
+            <div class="form-group"><label>Manager Override PIN (When Exceeding Cap)</label><input type="password" class="form-control" formControlName="managerOverridePin" placeholder="e.g. 1234" /></div>
+          </div>
+        </div>
+
         <div class="form-group"><label>Invoice Footer Note</label><input type="text" class="form-control" formControlName="invoiceFooterNote" /></div>
 
         <button type="submit" class="btn btn-primary btn-lg" [disabled]="saving()">
@@ -112,7 +128,12 @@ export class BusinessSettingsComponent implements OnInit {
     timeZoneId: ['Asia/Kolkata', [Validators.required]],
     city: ['', [Validators.required]],
     state: ['', [Validators.required]],
-    upiId: ['']
+    upiId: [''],
+    enableLoyaltyPoints: [true],
+    loyaltyEarnPer100: [1, [Validators.min(0)]],
+    loyaltyPointValue: [1, [Validators.min(0)]],
+    maxCashierDiscountPercent: [10, [Validators.min(0), Validators.max(100)]],
+    managerOverridePin: ['1234']
   });
 
   ngOnInit(): void {
@@ -133,7 +154,12 @@ export class BusinessSettingsComponent implements OnInit {
         timeZoneId: s.timeZoneId || 'Asia/Kolkata',
         city: s.city,
         state: s.state,
-        upiId: s.upiId || ''
+        upiId: s.upiId || '',
+        enableLoyaltyPoints: s.enableLoyaltyPoints ?? true,
+        loyaltyEarnPer100: s.loyaltyEarnPer100 ?? 1,
+        loyaltyPointValue: s.loyaltyPointValue ?? 1,
+        maxCashierDiscountPercent: s.maxCashierDiscountPercent ?? 10,
+        managerOverridePin: s.managerOverridePin || '1234'
       });
     });
   }

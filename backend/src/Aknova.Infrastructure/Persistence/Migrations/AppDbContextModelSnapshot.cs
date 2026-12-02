@@ -163,6 +163,9 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                         .HasMaxLength(180)
                         .HasColumnType("character varying(180)");
 
+                    b.Property<bool>("EnableLoyaltyPoints")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Gstin")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
@@ -186,6 +189,22 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Property<string>("LogoUrl")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("LoyaltyEarnPer100")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<decimal>("LoyaltyPointValue")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<string>("ManagerOverridePin")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal>("MaxCashierDiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
 
                     b.Property<int>("NextInvoiceSequence")
                         .HasColumnType("integer");
@@ -281,6 +300,10 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
+
+                    b.Property<decimal>("LoyaltyPoints")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -459,6 +482,21 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsGstInvoice")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsInterState")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("LoyaltyDiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("LoyaltyPointsEarned")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("LoyaltyPointsRedeemed")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -466,6 +504,10 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("PaidAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("PublicToken")
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)");
 
                     b.Property<decimal>("ReturnedAmount")
                         .HasPrecision(18, 2)
@@ -490,6 +532,10 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.HasIndex("CreatedByUserId");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("PublicToken")
+                        .IsUnique()
+                        .HasFilter("\"PublicToken\" IS NOT NULL");
 
                     b.HasIndex("BusinessId", "InvoiceDate");
 
@@ -736,6 +782,14 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<decimal?>("WholesaleMinQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<decimal?>("WholesalePrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CategoryId");
@@ -749,6 +803,52 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                         .HasFilter("\"Sku\" IS NOT NULL");
 
                     b.ToTable("Products");
+                });
+
+            modelBuilder.Entity("Aknova.Domain.Entities.ProductBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BatchNumber")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("CostPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PurchaseBillItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("RemainingQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("BusinessId", "ProductId", "ExpiryDate");
+
+                    b.ToTable("ProductBatches");
                 });
 
             modelBuilder.Entity("Aknova.Domain.Entities.PurchaseBill", b =>
@@ -1527,6 +1627,17 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Navigation("Category");
                 });
 
+            modelBuilder.Entity("Aknova.Domain.Entities.ProductBatch", b =>
+                {
+                    b.HasOne("Aknova.Domain.Entities.Product", "Product")
+                        .WithMany("Batches")
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+                });
+
             modelBuilder.Entity("Aknova.Domain.Entities.PurchaseBill", b =>
                 {
                     b.HasOne("Aknova.Domain.Entities.User", "CreatedByUser")
@@ -1708,6 +1819,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Aknova.Domain.Entities.Product", b =>
                 {
+                    b.Navigation("Batches");
+
                     b.Navigation("StockTransactions");
                 });
 

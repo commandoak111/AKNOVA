@@ -15,6 +15,8 @@ public interface IReportService
     Task<SalesReportDto> GetMonthlyReportAsync(int year, int month, CancellationToken ct = default);
     Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default);
     Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default);
+    Task<byte[]> ExportB2BInvoicesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default);
+    Task<byte[]> ExportPurchaseItcCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default);
     Task<IReadOnlyList<AuditLogDto>> GetAuditLogsAsync(CancellationToken ct = default);
     Task<byte[]> ExportTenantBackupJsonAsync(CancellationToken ct = default);
 }
@@ -142,6 +144,62 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
+    public async Task<byte[]> ExportB2BInvoicesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default)
+    {
+        var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, ct);
+
+        var invoices = await db.Invoices
+            .Include(i => i.Customer)
+            .Where(i => i.Status != InvoiceStatus.Cancelled &&
+                        i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc &&
+                        i.Customer != null && i.Customer.Gstin != null && i.Customer.Gstin != "")
+            .OrderByDescending(i => i.InvoiceDate)
+            .ToListAsync(ct);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("InvoiceNumber,InvoiceDate,CustomerName,CustomerGSTIN,SupplyType,TaxableValue,CGST,SGST,IGST,InvoiceValue");
+
+        foreach (var inv in invoices)
+        {
+            var localDt = TimeZoneInfo.ConvertTimeFromUtc(inv.InvoiceDate, tz);
+            var netTotal = Math.Max(0m, inv.GrandTotal - inv.ReturnedAmount);
+            var ratio = inv.GrandTotal > 0m ? netTotal / inv.GrandTotal : 0m;
+            var netTax = Math.Round(inv.TaxAmount * ratio, 2);
+            var taxable = Math.Max(0m, netTotal - netTax);
+            var cgst = inv.IsInterState ? 0m : Math.Round(netTax / 2m, 2);
+            var sgst = inv.IsInterState ? 0m : Math.Round(netTax - cgst, 2);
+            var igst = inv.IsInterState ? netTax : 0m;
+            var supplyType = inv.IsInterState ? "INTER-STATE" : "INTRA-STATE";
+            sb.AppendLine(
+                $"{CsvEscape(inv.InvoiceNumber)},{localDt:yyyy-MM-dd},{CsvEscape(inv.Customer!.Name)},{CsvEscape(inv.Customer.Gstin!)},{supplyType},{taxable:F2},{cgst:F2},{sgst:F2},{igst:F2},{netTotal:F2}");
+        }
+
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    public async Task<byte[]> ExportPurchaseItcCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default)
+    {
+        var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, ct);
+
+        var bills = await db.PurchaseBills
+            .Include(b => b.Supplier)
+            .Where(b => b.BillDate >= startUtc && b.BillDate < endUtc)
+            .OrderByDescending(b => b.BillDate)
+            .ToListAsync(ct);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("BillNumber,BillDate,SupplierName,SupplierGSTIN,TaxableSubtotal,InputTaxCreditGST,GrandTotal,PaidAmount,PendingPayable");
+
+        foreach (var b in bills)
+        {
+            var localDt = TimeZoneInfo.ConvertTimeFromUtc(b.BillDate, tz);
+            sb.AppendLine(
+                $"{CsvEscape(b.BillNumber)},{localDt:yyyy-MM-dd},{CsvEscape(b.Supplier?.Name ?? "Supplier")},{CsvEscape(b.Supplier?.Gstin ?? "")},{b.Subtotal:F2},{b.TaxAmount:F2},{b.GrandTotal:F2},{b.PaidAmount:F2},{b.DueAmount:F2}");
+        }
+
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
     public async Task<IReadOnlyList<AuditLogDto>> GetAuditLogsAsync(CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
@@ -236,10 +294,11 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             .Where(p => soldProductIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.CostPrice, ct);
 
-        var activeItems = paid.SelectMany(i => i.Items)
-            .Where(it => it.Quantity > it.ReturnedQuantity)
-            .Select(it =>
+        var activeItems = paid.SelectMany(i => i.Items.Select(it => new { Invoice = i, Item = it }))
+            .Where(x => x.Item.Quantity > x.Item.ReturnedQuantity)
+            .Select(x =>
             {
+                var it = x.Item;
                 var netQty = it.Quantity - it.ReturnedQuantity;
                 var ratio = it.Quantity > 0m ? netQty / it.Quantity : 0m;
                 var netLine = Math.Round(it.LineTotal * ratio, 2, MidpointRounding.AwayFromZero);
@@ -249,6 +308,7 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
                     it.ProductId,
                     it.ProductNameSnapshot,
                     it.TaxRate,
+                    x.Invoice.IsInterState,
                     NetQty = netQty,
                     NetLine = netLine,
                     NetTax = netTax,
@@ -295,15 +355,17 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             .OrderBy(g => g.Key)
             .Select(g =>
             {
-                var tax = Math.Round(g.Sum(x => x.NetTax), 2);
-                var cgst = Math.Round(tax / 2m, 2);
-                var sgst = Math.Round(tax - cgst, 2);
+                var intraTax = Math.Round(g.Where(x => !x.IsInterState).Sum(x => x.NetTax), 2);
+                var igst = Math.Round(g.Where(x => x.IsInterState).Sum(x => x.NetTax), 2);
+                var cgst = Math.Round(intraTax / 2m, 2);
+                var sgst = Math.Round(intraTax - cgst, 2);
                 return new GstSlabBreakdownDto(
                     g.Key,
                     Math.Round(g.Sum(x => x.TaxableValue), 2),
-                    tax,
+                    Math.Round(intraTax + igst, 2),
                     cgst,
-                    sgst);
+                    sgst,
+                    igst);
             })
             .ToList();
 

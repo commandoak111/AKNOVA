@@ -21,6 +21,7 @@ import {
   InvoiceSummary,
   PaymentMethod,
   Product,
+  ProductBatch,
   PurchaseBill,
   Quotation,
   SalesReport,
@@ -134,8 +135,18 @@ export class BillingApiService {
     notes?: string;
     items: { productId: string; quantity: number; discountAmount: number }[];
     payments: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[];
+    redeemLoyaltyPoints?: number;
+    managerPin?: string;
   }): Observable<InvoiceDetail> {
     return this.http.post<InvoiceDetail>(`${this.api}/invoices`, payload);
+  }
+
+  getPublicReceipt(token: string): Observable<InvoiceDetail> {
+    return this.http.get<InvoiceDetail>(`${this.api}/public/receipt/${token}`);
+  }
+
+  getProductBatches(productId: string): Observable<ProductBatch[]> {
+    return this.http.get<ProductBatch[]>(`${this.api}/products/${productId}/batches`);
   }
 
   cancelInvoice(id: string, reason: string): Observable<InvoiceDetail> {
@@ -168,20 +179,28 @@ export class BillingApiService {
     return this.http.get(`${this.api}/reports/backup`, { responseType: 'blob' });
   }
 
-  exportSalesCsv(date?: string, year?: number, month?: number): Observable<Blob> {
+  private buildReportParams(date?: string, year?: number, month?: number): HttpParams {
     let params = new HttpParams();
     if (date) params = params.set('date', date);
     if (year) params = params.set('year', year);
     if (month) params = params.set('month', month);
-    return this.http.get(`${this.api}/reports/export-csv`, { params, responseType: 'blob' });
+    return params;
+  }
+
+  exportSalesCsv(date?: string, year?: number, month?: number): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-csv`, { params: this.buildReportParams(date, year, month), responseType: 'blob' });
   }
 
   exportGstSummaryCsv(date?: string, year?: number, month?: number): Observable<Blob> {
-    let params = new HttpParams();
-    if (date) params = params.set('date', date);
-    if (year) params = params.set('year', year);
-    if (month) params = params.set('month', month);
-    return this.http.get(`${this.api}/reports/export-gst-csv`, { params, responseType: 'blob' });
+    return this.http.get(`${this.api}/reports/export-gst-csv`, { params: this.buildReportParams(date, year, month), responseType: 'blob' });
+  }
+
+  exportB2BCsv(date?: string, year?: number, month?: number): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-b2b-csv`, { params: this.buildReportParams(date, year, month), responseType: 'blob' });
+  }
+
+  exportPurchaseItcCsv(date?: string, year?: number, month?: number): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-purchase-itc-csv`, { params: this.buildReportParams(date, year, month), responseType: 'blob' });
   }
 
   getAuditLogs(): Observable<AuditLog[]> {
@@ -332,6 +351,10 @@ export class BillingApiService {
     return this.http.post<Quotation>(`${this.api}/quotations/${id}/cancel`, {});
   }
 
+  downloadQuotationPdf(id: string): Observable<Blob> {
+    return this.http.get(`${this.api}/quotations/${id}/pdf`, { responseType: 'blob' });
+  }
+
   // Shift Closing / Z-Report
   getCurrentShiftSummary(): Observable<CurrentShiftSummary> {
     return this.http.get<CurrentShiftSummary>(`${this.api}/shifts/current-summary`);
@@ -343,6 +366,10 @@ export class BillingApiService {
 
   getShiftHistory(): Observable<ShiftClose[]> {
     return this.http.get<ShiftClose[]>(`${this.api}/shifts/history`);
+  }
+
+  downloadShiftPdf(id: string): Observable<Blob> {
+    return this.http.get(`${this.api}/shifts/${id}/pdf`, { responseType: 'blob' });
   }
 }
 

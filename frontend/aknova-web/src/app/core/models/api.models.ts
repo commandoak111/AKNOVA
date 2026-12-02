@@ -57,6 +57,11 @@ export interface BusinessSettings {
   city: string;
   state: string;
   upiId?: string | null;
+  enableLoyaltyPoints?: boolean;
+  loyaltyEarnPer100?: number;
+  loyaltyPointValue?: number;
+  maxCashierDiscountPercent?: number;
+  managerOverridePin?: string | null;
 }
 
 export interface Category {
@@ -87,6 +92,8 @@ export interface Product {
   expiryDate?: string | null;
   isExpiringSoon?: boolean;
   isExpired?: boolean;
+  wholesalePrice?: number | null;
+  wholesaleMinQty?: number | null;
 }
 
 export interface Customer {
@@ -100,6 +107,7 @@ export interface Customer {
   invoiceCount: number;
   totalSpent: number;
   pendingDue: number;
+  loyaltyPoints?: number;
 }
 
 export interface StockTransaction {
@@ -189,6 +197,11 @@ export interface InvoiceDetail {
   dueAmount: number;
   businessUpiId?: string | null;
   returnedAmount?: number;
+  publicToken?: string | null;
+  isInterState?: boolean;
+  loyaltyPointsEarned?: number;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscountAmount?: number;
 }
 
 export interface DashboardSummary {
@@ -250,6 +263,7 @@ export interface GstSlabBreakdown {
   taxAmount: number;
   cgstAmount: number;
   sgstAmount: number;
+  igstAmount?: number;
 }
 
 export interface SalesReport {
@@ -589,5 +603,17 @@ export interface ShiftClose {
   variance: number;
   notes?: string | null;
 }
+
+export interface ProductBatch {
+  id: string;
+  productId: string;
+  batchNumber: string;
+  expiryDate?: string | null;
+  costPrice: number;
+  remainingQuantity: number;
+  isExpired: boolean;
+  isExpiringSoon: boolean;
+}
+
 
 

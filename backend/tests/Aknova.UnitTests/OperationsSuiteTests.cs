@@ -103,7 +103,7 @@ public sealed class OperationsSuiteTests : IDisposable
         Assert.Equal(1, dash.ExpiringSoonCount);
 
         // Verify Reports: Output tax 30 - ITC 50 = -20 NetGstPayable; Gross profit 200 - Expense 80 = 120 NetProfitAfterExpenses
-        var today = TimeZoneHelper.GetLocalToday(TimeZoneHelper.Resolve(null));
+        var today = TimeZoneHelper.GetLocalToday(TimeZoneHelper.Resolve("Asia/Kolkata"));
         var report = await new ReportService(_db, _tenantContext).GetDailyReportAsync(today);
         Assert.Equal(50m, report.InputTaxCredit);
         Assert.Equal(-20m, report.NetGstPayable);
@@ -195,6 +195,8 @@ public sealed class OperationsSuiteTests : IDisposable
     private sealed class NoOpPdfService : IInvoicePdfService
     {
         public byte[] GenerateInvoicePdf(InvoicePdfData data) => [];
+        public byte[] GenerateQuotationPdf(QuotationPdfData data) => [];
+        public byte[] GenerateShiftReportPdf(ShiftClosePdfData data) => [];
     }
 
     private sealed class TestTenantContext : ITenantContext

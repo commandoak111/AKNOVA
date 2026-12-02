@@ -57,6 +57,11 @@ public sealed class ProductsController(IProductService productService) : Control
     public async Task<ActionResult<ProductDto>> Update(Guid id, [FromBody] SaveProductRequest request, CancellationToken ct)
         => Ok(await productService.UpdateAsync(id, request, ct));
 
+    [HttpGet("{id:guid}/batches")]
+    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
+    public async Task<ActionResult<IReadOnlyList<ProductBatchDto>>> GetBatches(Guid id, CancellationToken ct)
+        => Ok(await productService.GetBatchesAsync(id, ct));
+
     [HttpPost("bulk-import")]
     [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
     public async Task<ActionResult<BulkProductImportResult>> BulkImport(

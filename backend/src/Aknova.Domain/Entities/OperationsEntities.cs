@@ -126,3 +126,16 @@ public class ShiftClose : BaseEntity, ITenantEntity
 
     public User ClosedByUser { get; set; } = null!;
 }
+
+public class ProductBatch : BaseEntity, ITenantEntity
+{
+    public Guid BusinessId { get; set; }
+    public Guid ProductId { get; set; }
+    public string BatchNumber { get; set; } = string.Empty;
+    public DateOnly? ExpiryDate { get; set; }
+    public decimal CostPrice { get; set; }
+    public decimal RemainingQuantity { get; set; }
+    public Guid? PurchaseBillItemId { get; set; }
+
+    public Product Product { get; set; } = null!;
+}

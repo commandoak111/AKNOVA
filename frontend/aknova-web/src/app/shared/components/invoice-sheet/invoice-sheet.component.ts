@@ -72,6 +72,9 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
             @for (p of invoice.payments; track p.id) {
               <div><span>Paid ({{ p.paymentMethod }})</span><span>{{ p.amount | inr:true }}</span></div>
             }
+            @if (invoice.dueAmount > 0) {
+              <div class="t-due"><span>BALANCE DUE</span><strong>{{ invoice.dueAmount | inr:true }}</strong></div>
+            }
           </div>
           <div class="t-divider"></div>
           <div class="t-center t-foot">
@@ -100,7 +103,11 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
               <div>Date: {{ invoice.invoiceDate | date:'dd MMM yyyy, h:mm a' }}</div>
               <div>
                 Status:
-                <span class="badge" [class.badge-success]="invoice.status === 'Paid'" [class.badge-danger]="invoice.status === 'Cancelled'">
+                <span
+                  class="badge"
+                  [class.badge-success]="invoice.status === 'Paid'"
+                  [class.badge-warning]="invoice.status === 'PartiallyPaid'"
+                  [class.badge-danger]="invoice.status === 'Cancelled' || invoice.status === 'Credit'">
                   {{ invoice.status }}
                 </span>
               </div>
@@ -176,6 +183,10 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
               <div><span>Discount</span><span>-{{ invoice.discountAmount | inr:true }}</span></div>
               <div><span>{{ invoice.taxLabel }}</span><span>{{ invoice.taxAmount | inr:true }}</span></div>
               <div class="grand"><span>Grand Total</span><span>{{ invoice.grandTotal | inr:true }}</span></div>
+              @if (invoice.dueAmount > 0) {
+                <div class="paid-row"><span>Paid</span><span>{{ invoice.paidAmount | inr:true }}</span></div>
+                <div class="due-row"><span>Balance Due</span><strong>{{ invoice.dueAmount | inr:true }}</strong></div>
+              }
             </div>
           </div>
 
@@ -214,6 +225,7 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
         small { display: block; font-size: 10px; }
       }
       .t-grand { font-size: 14px; font-weight: 800; padding-top: 0.25rem; }
+      .t-due { color: #dc2626; font-weight: 700; margin-top: 0.15rem; }
       .t-foot { margin-top: 0.35rem; small { color: #475569; } }
     }
 
@@ -309,6 +321,9 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
         font-weight: 800;
         color: #1e3a8a;
       }
+
+      .paid-row { color: #059669; font-size: 0.86rem; }
+      .due-row { color: #dc2626; font-weight: 700; font-size: 0.94rem; }
     }
 
     .sheet-footer {

@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { LucideAngularModule, Layers, LogIn, AlertTriangle, ArrowLeft } from 'lucide-angular';
+import { LucideAngularModule, Layers, LogIn, AlertTriangle, ArrowLeft, Sparkles } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { environment } from '../../../../environments/environment';
@@ -45,11 +45,22 @@ import { environment } from '../../../../environments/environment';
               </div>
             }
 
-            <button type="submit" class="btn btn-primary btn-lg submit-btn" [disabled]="loading()">
+            <button type="submit" class="btn btn-primary btn-lg submit-btn" [disabled]="loading() || demoLoading()">
               <lucide-icon [img]="LogIn" [size]="17" />
               <span>{{ loading() ? 'Signing in...' : 'Sign In' }}</span>
             </button>
           </form>
+
+          <div class="demo-box">
+            <div class="demo-info">
+              <strong>Interactive Live Store Demo</strong>
+              <small>Instant 1-click access to Kaveri Fresh Mart (sample products, GST bills &amp; AI).</small>
+            </div>
+            <button type="button" class="btn btn-accent demo-btn" [disabled]="loading() || demoLoading()" (click)="tryDemo()">
+              <lucide-icon [img]="Sparkles" [size]="15" />
+              <span>{{ demoLoading() ? 'Opening Demo...' : 'Launch Live Demo' }}</span>
+            </button>
+          </div>
 
           <div class="auth-footer">
             <span>New retail shop?</span>
@@ -150,6 +161,26 @@ import { environment } from '../../../../environments/environment';
         font-weight: 600;
       }
     }
+
+    .demo-box {
+      margin-top: 1.15rem;
+      padding: 0.9rem 1rem;
+      border-radius: 12px;
+      border: 1px solid #ddd6fe;
+      background: linear-gradient(135deg, #f5f3ff 0%, #eff6ff 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+
+      .demo-info {
+        strong { display: block; font-size: 0.88rem; color: #0f172a; }
+        small { display: block; font-size: 0.78rem; color: #475569; margin-top: 0.1rem; }
+      }
+
+      .demo-btn {
+        width: 100%;
+      }
+    }
   `]
 })
 export class LoginComponent {
@@ -163,14 +194,34 @@ export class LoginComponent {
   readonly LogIn = LogIn;
   readonly AlertTriangle = AlertTriangle;
   readonly ArrowLeft = ArrowLeft;
+  readonly Sparkles = Sparkles;
 
   readonly loading = signal(false);
+  readonly demoLoading = signal(false);
   readonly errorMsg = signal('');
 
   readonly form = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
     password: ['', [Validators.required]]
   });
+
+  tryDemo(): void {
+    if (this.loading() || this.demoLoading()) return;
+    this.demoLoading.set(true);
+    this.errorMsg.set('');
+
+    this.auth.demoLogin().subscribe({
+      next: (res) => {
+        this.demoLoading.set(false);
+        this.toast.success(`Live Demo Ready (${res.user.businessName || 'AKNOVA'})`);
+        this.router.navigate(['/app/dashboard']);
+      },
+      error: (err) => {
+        this.demoLoading.set(false);
+        this.errorMsg.set(err?.error?.detail || 'Could not start demo session.');
+      }
+    });
+  }
 
   onSubmit(): void {
     if (this.form.invalid) {

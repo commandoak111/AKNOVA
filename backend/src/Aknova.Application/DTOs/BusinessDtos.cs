@@ -20,7 +20,8 @@ public sealed record BusinessSettingsDto(
     string CurrencyCode,
     string TimeZoneId,
     string City,
-    string State
+    string State,
+    string? UpiId = null
 );
 
 public sealed record UpdateBusinessSettingsRequest(
@@ -38,6 +39,7 @@ public sealed record UpdateBusinessSettingsRequest(
     [MaxLength(400)] string InvoiceFooterNote,
     [Required, MaxLength(64)] string TimeZoneId,
     [Required, MaxLength(80)] string City,
-    [Required, MaxLength(80)] string State
+    [Required, MaxLength(80)] string State,
+    [MaxLength(100)] string? UpiId = null
 );
 

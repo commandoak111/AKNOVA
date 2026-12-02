@@ -29,6 +29,12 @@ export class AuthService {
       .pipe(tap((res) => this.setSession(res)));
   }
 
+  demoLogin(): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${this.apiUrl}/demo-login`, {})
+      .pipe(tap((res) => this.setSession(res)));
+  }
+
   registerBusiness(payload: RegisterBusinessPayload): Observable<AuthResponse> {
     return this.http
       .post<AuthResponse>(`${this.apiUrl}/register-business`, payload)

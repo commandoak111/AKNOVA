@@ -33,7 +33,7 @@ public sealed partial class AiAssistantService(
     public async Task<AiInsightsDto> GetInsightsAsync(CancellationToken ct = default)
     {
         var ctx = await LoadStoreContextAsync(lookbackDays: 35, ct);
-        var paidInvoices = ctx.RecentInvoices.Where(i => i.Status == InvoiceStatus.Paid).ToList();
+        var paidInvoices = ctx.RecentInvoices.Where(i => i.Status != InvoiceStatus.Cancelled).ToList();
 
         var forecast = ComputeSalesForecast(paidInvoices, ctx.TimeZone, ctx.LocalToday);
         var reorders = ComputeReorderPredictions(ctx.ActiveProducts, paidInvoices, ctx.TimeZone, ctx.LocalToday);
@@ -62,7 +62,7 @@ public sealed partial class AiAssistantService(
             cleanQuestion = "Give me a business briefing";
 
         var ctx = await LoadStoreContextAsync(lookbackDays: 35, ct);
-        var paidInvoices = ctx.RecentInvoices.Where(i => i.Status == InvoiceStatus.Paid).ToList();
+        var paidInvoices = ctx.RecentInvoices.Where(i => i.Status != InvoiceStatus.Cancelled).ToList();
         var (todayStartUtc, _) = TimeZoneHelper.GetLocalDayRangeUtc(ctx.LocalToday, ctx.TimeZone);
         var (monthStartUtc, _) = TimeZoneHelper.GetLocalMonthRangeUtc(ctx.LocalToday.Year, ctx.LocalToday.Month, ctx.TimeZone);
 
@@ -238,7 +238,7 @@ public sealed partial class AiAssistantService(
 
         var recentPaidInvoices = await db.Invoices
             .Include(i => i.Items)
-            .Where(i => i.Status == InvoiceStatus.Paid)
+            .Where(i => i.Status != InvoiceStatus.Cancelled)
             .OrderByDescending(i => i.InvoiceDate)
             .Take(150)
             .ToListAsync(ct);

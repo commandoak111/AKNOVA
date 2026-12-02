@@ -71,6 +71,7 @@ public interface IProductService
     Task<ProductDto> CreateAsync(SaveProductRequest request, CancellationToken ct = default);
     Task<ProductDto> UpdateAsync(Guid id, SaveProductRequest request, CancellationToken ct = default);
     Task<BulkProductImportResult> BulkImportAsync(IReadOnlyList<BulkProductImportItem> items, CancellationToken ct = default);
+    Task<BulkProductImportResult> ApplyStarterPackAsync(string packCode, CancellationToken ct = default);
 }
 
 public sealed class ProductService(
@@ -230,137 +231,25 @@ public sealed class ProductService(
             .OrderByDescending(s => s.CreatedAt)
             .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
 
-        var currentCount = await db.Products.CountAsync(ct);
+        return await StarterPackCatalog.ImportItemsForTenantAsync(
+            db, businessId, userId, activeSub?.Plan.MaxProducts, items, auditService, ct);
+    }
 
-        var existingCategories = await db.Categories.ToListAsync(ct);
-        var categoryMap = new Dictionary<string, Category>(StringComparer.OrdinalIgnoreCase);
-        foreach (var cat in existingCategories)
-        {
-            categoryMap[cat.Name.Trim()] = cat;
-        }
+    public async Task<BulkProductImportResult> ApplyStarterPackAsync(string packCode, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var userId = tenantContext.RequireUserId();
 
-        var existingSkus = (await db.Products
-            .Where(p => p.Sku != null)
-            .Select(p => p.Sku!)
-            .ToListAsync(ct))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var items = StarterPackCatalog.GetPackItems(packCode)
+            ?? throw new DomainException("Unknown starter catalog pack code.");
 
-        var errors = new List<BulkImportRowError>();
-        var importedCount = 0;
-        var categoriesCreated = 0;
+        var activeSub = await db.Subscriptions
+            .Include(s => s.Plan)
+            .OrderByDescending(s => s.CreatedAt)
+            .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
 
-        for (var i = 0; i < items.Count; i++)
-        {
-            var row = items[i];
-            var rowNum = i + 1;
-            var name = (row.Name ?? string.Empty).Trim();
-
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                errors.Add(new BulkImportRowError(rowNum, "(Blank)", "Product name is required."));
-                continue;
-            }
-
-            if (row.SellingPrice <= 0)
-            {
-                errors.Add(new BulkImportRowError(rowNum, name, "Selling price must be greater than 0."));
-                continue;
-            }
-
-            if (row.CostPrice < 0 || row.TaxRate < 0 || row.TaxRate > 100 || row.InitialStock < 0 || row.ReorderLevel < 0)
-            {
-                errors.Add(new BulkImportRowError(rowNum, name, "Numeric prices, tax rate (0-100), and stock must be valid."));
-                continue;
-            }
-
-            if (activeSub is not null && currentCount + importedCount >= activeSub.Plan.MaxProducts)
-            {
-                errors.Add(new BulkImportRowError(
-                    rowNum,
-                    name,
-                    $"Plan product limit ({activeSub.Plan.MaxProducts}) reached on {activeSub.Plan.Name} plan."));
-                continue;
-            }
-
-            var sku = string.IsNullOrWhiteSpace(row.Sku) ? null : row.Sku.Trim().ToUpperInvariant();
-            if (sku is not null && !existingSkus.Add(sku))
-            {
-                errors.Add(new BulkImportRowError(rowNum, name, $"Duplicate SKU '{sku}'."));
-                continue;
-            }
-
-            var categoryName = string.IsNullOrWhiteSpace(row.CategoryName) ? "General" : row.CategoryName.Trim();
-            if (categoryName.Length > 100)
-                categoryName = categoryName[..100];
-
-            if (!categoryMap.TryGetValue(categoryName, out var category))
-            {
-                category = new Category
-                {
-                    BusinessId = businessId,
-                    Name = categoryName,
-                    IsActive = true
-                };
-                db.Categories.Add(category);
-                categoryMap[categoryName] = category;
-                categoriesCreated++;
-            }
-
-            var unit = string.IsNullOrWhiteSpace(row.Unit) ? "PCS" : row.Unit.Trim().ToUpperInvariant();
-            if (unit.Length > 20)
-                unit = unit[..20];
-
-            var product = new Product
-            {
-                BusinessId = businessId,
-                CategoryId = category.Id,
-                Name = name.Length > 160 ? name[..160] : name,
-                Sku = sku,
-                Barcode = string.IsNullOrWhiteSpace(row.Barcode) ? null : row.Barcode.Trim(),
-                HsnSacCode = string.IsNullOrWhiteSpace(row.HsnSacCode) ? null : row.HsnSacCode.Trim(),
-                Unit = unit,
-                CostPrice = row.CostPrice,
-                SellingPrice = row.SellingPrice,
-                TaxRate = row.TaxRate,
-                CurrentStock = row.InitialStock,
-                ReorderLevel = row.ReorderLevel,
-                IsActive = true
-            };
-
-            db.Products.Add(product);
-
-            if (row.InitialStock > 0)
-            {
-                db.StockTransactions.Add(new StockTransaction
-                {
-                    BusinessId = businessId,
-                    ProductId = product.Id,
-                    CreatedByUserId = userId,
-                    TransactionType = StockTransactionType.Opening,
-                    QuantityDelta = row.InitialStock,
-                    StockAfter = row.InitialStock,
-                    ReferenceType = "BulkImport",
-                    Notes = "Opening stock via CSV bulk import"
-                });
-            }
-
-            importedCount++;
-        }
-
-        if (importedCount > 0 || categoriesCreated > 0)
-        {
-            await db.SaveChangesAsync(ct);
-            await auditService.LogAsync(
-                "ProductsBulkImported",
-                nameof(Product),
-                businessId.ToString(),
-                null,
-                new { importedCount, categoriesCreated, skippedCount = errors.Count },
-                businessId,
-                ct);
-        }
-
-        return new BulkProductImportResult(importedCount, categoriesCreated, errors.Count, errors);
+        return await StarterPackCatalog.ImportItemsForTenantAsync(
+            db, businessId, userId, activeSub?.Plan.MaxProducts, items, auditService, ct);
     }
 
     internal static ProductDto Map(Product p) => new(
@@ -386,9 +275,13 @@ public interface ICustomerService
     Task<IReadOnlyList<CustomerDto>> GetAllAsync(string? search, CancellationToken ct = default);
     Task<CustomerDto> CreateAsync(SaveCustomerRequest request, CancellationToken ct = default);
     Task<CustomerDto> UpdateAsync(Guid id, SaveCustomerRequest request, CancellationToken ct = default);
+    Task<CustomerDto> CollectDuePaymentAsync(Guid id, CollectDuePaymentRequest request, CancellationToken ct = default);
 }
 
-public sealed class CustomerService(IAppDbContext db, ITenantContext tenantContext) : ICustomerService
+public sealed class CustomerService(
+    IAppDbContext db,
+    ITenantContext tenantContext,
+    IAuditService? auditService = null) : ICustomerService
 {
     public async Task<IReadOnlyList<CustomerDto>> GetAllAsync(string? search, CancellationToken ct = default)
     {
@@ -411,8 +304,9 @@ public sealed class CustomerService(IAppDbContext db, ITenantContext tenantConte
                 c.Address,
                 c.Gstin,
                 c.IsActive,
-                c.Invoices.Count(i => i.Status == InvoiceStatus.Paid),
-                c.Invoices.Where(i => i.Status == InvoiceStatus.Paid).Sum(i => (decimal?)i.GrandTotal) ?? 0m))
+                c.Invoices.Count(i => i.Status != InvoiceStatus.Cancelled),
+                c.Invoices.Where(i => i.Status != InvoiceStatus.Cancelled).Sum(i => (decimal?)i.GrandTotal) ?? 0m,
+                c.Invoices.Where(i => i.Status != InvoiceStatus.Cancelled).Sum(i => (decimal?)i.DueAmount) ?? 0m))
             .ToListAsync(ct);
     }
 
@@ -433,7 +327,7 @@ public sealed class CustomerService(IAppDbContext db, ITenantContext tenantConte
         db.Customers.Add(customer);
         await db.SaveChangesAsync(ct);
 
-        return new CustomerDto(customer.Id, customer.Name, customer.Phone, customer.Email, customer.Address, customer.Gstin, customer.IsActive, 0, 0m);
+        return new CustomerDto(customer.Id, customer.Name, customer.Phone, customer.Email, customer.Address, customer.Gstin, customer.IsActive, 0, 0m, 0m);
     }
 
     public async Task<CustomerDto> UpdateAsync(Guid id, SaveCustomerRequest request, CancellationToken ct = default)
@@ -451,7 +345,92 @@ public sealed class CustomerService(IAppDbContext db, ITenantContext tenantConte
 
         await db.SaveChangesAsync(ct);
 
-        var paidInvoices = customer.Invoices.Where(i => i.Status == InvoiceStatus.Paid).ToList();
+        return MapCustomer(customer);
+    }
+
+    public async Task<CustomerDto> CollectDuePaymentAsync(Guid id, CollectDuePaymentRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        if (request.Amount <= 0m)
+            throw new DomainException("Payment amount must be greater than zero.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        var customer = await db.Customers
+            .Include(c => c.Invoices)
+            .FirstOrDefaultAsync(c => c.Id == id, ct)
+            ?? throw new NotFoundException("Customer not found.");
+
+        var openDueInvoices = customer.Invoices
+            .Where(i => i.Status != InvoiceStatus.Cancelled && i.DueAmount > 0m)
+            .Where(i => !request.InvoiceId.HasValue || i.Id == request.InvoiceId.Value)
+            .OrderBy(i => i.InvoiceDate)
+            .ToList();
+
+        if (openDueInvoices.Count == 0)
+            throw new DomainException("No pending credit dues found for this customer.");
+
+        var totalPending = openDueInvoices.Sum(i => i.DueAmount);
+        if (request.Amount > totalPending + 0.01m)
+            throw new DomainException($"Collected amount (₹{request.Amount:N2}) exceeds pending due balance (₹{totalPending:N2}).");
+
+        var remainingToAllocate = Math.Min(totalPending, Math.Round(request.Amount, 2));
+        var reference = string.IsNullOrWhiteSpace(request.ReferenceNumber) ? "Credit Due Collection" : request.ReferenceNumber.Trim();
+        var settledNumbers = new List<string>();
+
+        foreach (var inv in openDueInvoices)
+        {
+            if (remainingToAllocate <= 0m) break;
+            var apply = Math.Min(inv.DueAmount, remainingToAllocate);
+            inv.PaidAmount = Math.Round(inv.PaidAmount + apply, 2);
+            inv.DueAmount = Math.Max(0m, Math.Round(inv.DueAmount - apply, 2));
+            if (inv.DueAmount <= 0.01m)
+            {
+                inv.PaidAmount = inv.GrandTotal;
+                inv.DueAmount = 0m;
+                inv.Status = InvoiceStatus.Paid;
+            }
+            else
+            {
+                inv.Status = InvoiceStatus.PartiallyPaid;
+            }
+
+            db.Payments.Add(new Payment
+            {
+                BusinessId = businessId,
+                InvoiceId = inv.Id,
+                PaymentMethod = request.PaymentMethod,
+                Amount = apply,
+                ReferenceNumber = reference,
+                PaidAt = DateTime.UtcNow
+            });
+
+            settledNumbers.Add(inv.InvoiceNumber);
+            remainingToAllocate = Math.Round(remainingToAllocate - apply, 2);
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        if (auditService is not null)
+        {
+            await auditService.LogAsync(
+                "CustomerDueCollected",
+                nameof(Customer),
+                customer.Id.ToString(),
+                new { PendingBefore = totalPending },
+                new { Collected = request.Amount, Method = request.PaymentMethod.ToString(), Invoices = settledNumbers },
+                businessId,
+                ct);
+        }
+
+        await tx.CommitAsync(ct);
+
+        return MapCustomer(customer);
+    }
+
+    private static CustomerDto MapCustomer(Customer customer)
+    {
+        var activeInvoices = customer.Invoices.Where(i => i.Status != InvoiceStatus.Cancelled).ToList();
         return new CustomerDto(
             customer.Id,
             customer.Name,
@@ -460,8 +439,9 @@ public sealed class CustomerService(IAppDbContext db, ITenantContext tenantConte
             customer.Address,
             customer.Gstin,
             customer.IsActive,
-            paidInvoices.Count,
-            paidInvoices.Sum(i => i.GrandTotal));
+            activeInvoices.Count,
+            activeInvoices.Sum(i => i.GrandTotal),
+            activeInvoices.Sum(i => i.DueAmount));
     }
 }
 

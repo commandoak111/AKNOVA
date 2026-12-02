@@ -26,6 +26,15 @@ export interface RegisterBusinessPayload {
   isGstRegistered: boolean;
   gstin?: string;
   planCode?: string;
+  starterPackCode?: string;
+}
+
+export interface StarterPack {
+  code: string;
+  name: string;
+  industry: string;
+  description: string;
+  itemCount: number;
 }
 
 export interface BusinessSettings {
@@ -47,6 +56,7 @@ export interface BusinessSettings {
   timeZoneId: string;
   city: string;
   state: string;
+  upiId?: string | null;
 }
 
 export interface Category {
@@ -85,6 +95,7 @@ export interface Customer {
   isActive: boolean;
   invoiceCount: number;
   totalSpent: number;
+  pendingDue: number;
 }
 
 export interface StockTransaction {
@@ -101,12 +112,13 @@ export interface StockTransaction {
 }
 
 export type PaymentMethod = 'Cash' | 'UPI' | 'Card';
+export type InvoiceStatus = 'Paid' | 'Cancelled' | 'PartiallyPaid' | 'Credit';
 
 export interface InvoiceSummary {
   id: string;
   invoiceNumber: string;
   invoiceDate: string;
-  status: 'Paid' | 'Cancelled';
+  status: InvoiceStatus;
   customerName: string;
   customerPhone?: string | null;
   subtotal: number;
@@ -114,6 +126,9 @@ export interface InvoiceSummary {
   taxAmount: number;
   grandTotal: number;
   paymentMethodsSummary: string;
+  paidAmount: number;
+  dueAmount: number;
+  customerId?: string | null;
 }
 
 export interface InvoiceItem {
@@ -141,7 +156,7 @@ export interface InvoiceDetail {
   id: string;
   invoiceNumber: string;
   invoiceDate: string;
-  status: 'Paid' | 'Cancelled';
+  status: InvoiceStatus;
   isGstInvoice: boolean;
   businessName: string;
   businessAddress: string;
@@ -164,6 +179,9 @@ export interface InvoiceDetail {
   cancellationReason?: string | null;
   items: InvoiceItem[];
   payments: InvoicePayment[];
+  paidAmount: number;
+  dueAmount: number;
+  businessUpiId?: string | null;
 }
 
 export interface DashboardSummary {
@@ -176,6 +194,8 @@ export interface DashboardSummary {
   totalCustomers: number;
   lowStockProducts: Product[];
   recentInvoices: InvoiceSummary[];
+  totalPendingDues: number;
+  pendingDueCustomers: number;
 }
 
 export interface TenantUser {

@@ -57,6 +57,7 @@ import { ToastService } from '../../../../core/services/toast.service';
 
         <div class="grid-3">
           <div class="form-group"><label>Invoice Prefix *</label><input type="text" class="form-control" formControlName="invoicePrefix" placeholder="INV" /></div>
+          <div class="form-group"><label>Merchant UPI ID (For QR &amp; Reminders)</label><input type="text" class="form-control" formControlName="upiId" placeholder="e.g. yourshop@okicici" /></div>
           <div class="form-group">
             <label>Shop Timezone *</label>
             <select class="form-control" formControlName="timeZoneId">
@@ -66,8 +67,9 @@ import { ToastService } from '../../../../core/services/toast.service';
               <option value="Asia/Singapore">Singapore (Asia/Singapore)</option>
             </select>
           </div>
-          <div class="form-group"><label>Invoice Footer Note</label><input type="text" class="form-control" formControlName="invoiceFooterNote" /></div>
         </div>
+
+        <div class="form-group"><label>Invoice Footer Note</label><input type="text" class="form-control" formControlName="invoiceFooterNote" /></div>
 
         <button type="submit" class="btn btn-primary btn-lg" [disabled]="saving()">
           <lucide-icon [img]="Save" [size]="17" />
@@ -109,7 +111,8 @@ export class BusinessSettingsComponent implements OnInit {
     invoiceFooterNote: [''],
     timeZoneId: ['Asia/Kolkata', [Validators.required]],
     city: ['', [Validators.required]],
-    state: ['', [Validators.required]]
+    state: ['', [Validators.required]],
+    upiId: ['']
   });
 
   ngOnInit(): void {
@@ -129,7 +132,8 @@ export class BusinessSettingsComponent implements OnInit {
         invoiceFooterNote: s.invoiceFooterNote,
         timeZoneId: s.timeZoneId || 'Asia/Kolkata',
         city: s.city,
-        state: s.state
+        state: s.state,
+        upiId: s.upiId || ''
       });
     });
   }

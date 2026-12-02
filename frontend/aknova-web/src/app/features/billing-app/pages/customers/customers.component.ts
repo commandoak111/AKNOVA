@@ -2,21 +2,22 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, UserPlus, Pencil, Search, ShoppingCart, X, Receipt, Eye, FileDown, Printer, MessageCircle, ArrowLeft, FileText, ScrollText, RefreshCw } from 'lucide-angular';
+import { LucideAngularModule, UserPlus, Pencil, Search, ShoppingCart, X, Receipt, Eye, FileDown, Printer, MessageCircle, ArrowLeft, FileText, ScrollText, RefreshCw, Wallet } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
-import { Customer, InvoiceDetail, InvoiceSummary } from '../../../../core/models/api.models';
+import { Customer, InvoiceDetail, InvoiceSummary, PaymentMethod } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { InvoiceSheetComponent } from '../../../../shared/components/invoice-sheet/invoice-sheet.component';
-import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
+import { buildWhatsAppDueReminderUrl, buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
+import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.component';
 
 @Component({
   selector: 'app-customers',
   standalone: true,
-  imports: [DatePipe, RouterLink, FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective],
+  imports: [DatePipe, RouterLink, FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective, UpiQrComponent],
   template: `
     <div class="page-head">
       <div>
@@ -44,6 +45,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           </button>
         }
       </div>
+      <label class="due-toggle">
+        <input type="checkbox" [ngModel]="duesOnly()" (ngModelChange)="duesOnly.set($event)" />
+        <span>Pending Dues Only</span>
+      </label>
+      @if (totalPendingDues() > 0) {
+        <span class="badge badge-danger">Pending Udhaar: {{ totalPendingDues() | inr:true }}</span>
+      }
       <span class="count-hint">{{ visibleCustomers().length }} customer(s)</span>
     </div>
 
@@ -57,17 +65,18 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             <th>GSTIN</th>
             <th>Invoices</th>
             <th>Total Spent</th>
+            <th>Pending Due</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
           @if (loading()) {
             @for (n of [1, 2, 3, 4]; track n) {
-              <tr><td colspan="7"><div class="skeleton skeleton-line"></div></td></tr>
+              <tr><td colspan="8"><div class="skeleton skeleton-line"></div></td></tr>
             }
           } @else if (loadError()) {
             <tr>
-              <td colspan="7" class="empty-row">
+              <td colspan="8" class="empty-row">
                 Could not load customers.
                 <button type="button" class="btn btn-outline btn-icon-sm" style="margin-left: 0.5rem" appTooltip="Retry Loading Customers" (click)="load()">
                   <lucide-icon [img]="RefreshCw" [size]="14" />
@@ -84,10 +93,25 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 <td>{{ c.invoiceCount }}</td>
                 <td><strong>{{ c.totalSpent | inr:true }}</strong></td>
                 <td>
+                  @if (c.pendingDue > 0) {
+                    <span class="badge badge-danger">{{ c.pendingDue | inr:true }}</span>
+                  } @else {
+                    <span class="badge badge-success">Settled</span>
+                  }
+                </td>
+                <td>
                   <div class="row-actions">
                     <a [routerLink]="['/app/pos']" [queryParams]="{ customerId: c.id }" class="btn btn-primary btn-icon-sm" appTooltip="Start New POS Bill for Customer">
                       <lucide-icon [img]="ShoppingCart" [size]="15" />
                     </a>
+                    @if (c.pendingDue > 0) {
+                      <button type="button" class="btn btn-accent btn-icon-sm" appTooltip="Collect Credit / Due Payment" (click)="openCollectDue(c)">
+                        <lucide-icon [img]="Wallet" [size]="15" />
+                      </button>
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Send WhatsApp Due Reminder" (click)="sendDueReminder(c)">
+                        <lucide-icon [img]="MessageCircle" [size]="15" />
+                      </button>
+                    }
                     <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="View Purchase History" (click)="openHistory(c)">
                       <lucide-icon [img]="Receipt" [size]="15" />
                     </button>
@@ -100,12 +124,54 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="7" class="empty-row">No customers found.</td></tr>
+              <tr><td colspan="8" class="empty-row">No customers found.</td></tr>
             }
           }
         </tbody>
       </table>
     </div>
+
+    <app-modal
+      [open]="collectOpen()"
+      [title]="collectCustomer() ? 'Collect Credit Due — ' + collectCustomer()!.name : 'Collect Credit Due'"
+      [subtitle]="collectCustomer() ? 'Pending Balance: ₹' + collectCustomer()!.pendingDue.toFixed(2) + ' • Settled oldest bill first (FIFO)' : ''"
+      maxWidth="460px"
+      (closed)="collectOpen.set(false)">
+      <form [formGroup]="collectForm" (ngSubmit)="submitDueCollection()">
+        <div class="form-group">
+          <label>Collection Amount (₹) *</label>
+          <input type="number" step="0.01" min="0.01" class="form-control" formControlName="amount" />
+        </div>
+        <div class="form-group">
+          <label>Payment Mode *</label>
+          <select class="form-control" formControlName="paymentMethod">
+            <option value="Cash">Cash</option>
+            <option value="UPI">UPI</option>
+            <option value="Card">Card</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Reference / Note (Optional)</label>
+          <input type="text" class="form-control" formControlName="referenceNumber" placeholder="e.g. UPI Ref or Cash receipt" />
+        </div>
+        @if (businessUpiId() && (+collectForm.controls.amount.value || 0) > 0) {
+          <div style="margin-bottom: 0.85rem">
+            <app-upi-qr
+              [upiId]="businessUpiId()"
+              [businessName]="businessName()"
+              [amount]="+collectForm.controls.amount.value || 0"
+              [note]="'Credit settlement - ' + (collectCustomer()?.name || 'Customer')"
+              [compact]="true" />
+          </div>
+        }
+        <div class="cancel-actions">
+          <button type="button" class="btn btn-outline" (click)="collectOpen.set(false)">Cancel</button>
+          <button type="submit" class="btn btn-primary" [disabled]="collecting()">
+            {{ collecting() ? 'Recording...' : 'Record Payment' }}
+          </button>
+        </div>
+      </form>
+    </app-modal>
 
     <app-modal [open]="modalOpen()" [title]="editingId() ? 'Edit Customer' : 'Add Customer'" (closed)="modalOpen.set(false)">
       <form [formGroup]="form" (ngSubmit)="save()">
@@ -202,6 +268,8 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     .filter-bar { padding: 0.9rem 1.15rem; display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1.25rem; }
     .search-wrap { position: relative; flex: 1; min-width: 165px; .search-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.3rem; padding-right: 2.1rem; } }
     .clear-btn { position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); background: #f1f5f9; border: none; border-radius: 999px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; color: #475569; cursor: pointer; }
+    .due-toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; font-weight: 600; color: #334155; cursor: pointer; }
+    .cancel-actions { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem; }
     .count-hint { font-size: 0.84rem; color: #64748b; font-weight: 600; }
     .row-actions { display: flex; gap: 0.45rem; flex-wrap: wrap; }
     .empty-row { text-align: center; padding: 2rem; color: #64748b; }
@@ -225,9 +293,16 @@ export class CustomersComponent implements OnInit {
   readonly loading = signal(true);
   readonly loadError = signal(false);
   readonly search = signal('');
+  readonly duesOnly = signal(false);
   readonly modalOpen = signal(false);
   readonly editingId = signal<string | null>(null);
   readonly saving = signal(false);
+
+  readonly collectOpen = signal(false);
+  readonly collecting = signal(false);
+  readonly collectCustomer = signal<Customer | null>(null);
+  readonly businessUpiId = signal<string | null>(null);
+  readonly businessName = signal('AKNOVA Store');
 
   readonly historyOpen = signal(false);
   readonly historyLoading = signal(false);
@@ -236,15 +311,22 @@ export class CustomersComponent implements OnInit {
   readonly selectedInvoice = signal<InvoiceDetail | null>(null);
   readonly thermalPreview = signal(false);
 
+  readonly totalPendingDues = computed(() =>
+    this.customers().reduce((sum, c) => sum + (c.pendingDue || 0), 0)
+  );
+
   readonly visibleCustomers = computed(() => {
     const q = this.search().trim().toLowerCase();
-    if (!q) return this.customers();
-    return this.customers().filter(
-      (c) =>
+    const onlyDue = this.duesOnly();
+    return this.customers().filter((c) => {
+      if (onlyDue && c.pendingDue <= 0) return false;
+      if (!q) return true;
+      return (
         c.name.toLowerCase().includes(q) ||
         c.phone.toLowerCase().includes(q) ||
         (c.gstin?.toLowerCase().includes(q) ?? false)
-    );
+      );
+    });
   });
 
   readonly UserPlus = UserPlus;
@@ -261,6 +343,7 @@ export class CustomersComponent implements OnInit {
   readonly FileText = FileText;
   readonly ScrollText = ScrollText;
   readonly RefreshCw = RefreshCw;
+  readonly Wallet = Wallet;
 
   get canEdit(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
@@ -275,8 +358,21 @@ export class CustomersComponent implements OnInit {
     isActive: [true]
   });
 
+  readonly collectForm = this.fb.nonNullable.group({
+    amount: [0, [Validators.min(0.01)]],
+    paymentMethod: ['Cash' as PaymentMethod, [Validators.required]],
+    referenceNumber: ['']
+  });
+
   ngOnInit(): void {
     this.load();
+    this.api.getBusinessSettings().subscribe({
+      next: (s) => {
+        this.businessUpiId.set(s.upiId || null);
+        this.businessName.set(s.businessDisplayName || this.auth.user()?.businessName || 'AKNOVA Store');
+      },
+      error: () => {}
+    });
   }
 
   load(): void {
@@ -335,6 +431,48 @@ export class CustomersComponent implements OnInit {
         this.toast.error('Save failed', err?.error?.detail || 'Could not save customer.');
       }
     });
+  }
+
+  openCollectDue(customer: Customer): void {
+    this.collectCustomer.set(customer);
+    this.collectForm.reset({
+      amount: customer.pendingDue,
+      paymentMethod: 'Cash',
+      referenceNumber: ''
+    });
+    this.collectOpen.set(true);
+  }
+
+  submitDueCollection(): void {
+    const target = this.collectCustomer();
+    if (!target || this.collectForm.invalid) {
+      this.collectForm.markAllAsTouched();
+      return;
+    }
+
+    const val = this.collectForm.getRawValue();
+    this.collecting.set(true);
+    this.api.collectCustomerDue(target.id, {
+      amount: Number(val.amount),
+      paymentMethod: val.paymentMethod,
+      referenceNumber: val.referenceNumber.trim() || undefined
+    }).subscribe({
+      next: (updated) => {
+        this.collecting.set(false);
+        this.collectOpen.set(false);
+        this.toast.success('Payment recorded', `${updated.name} remaining due: ₹${updated.pendingDue.toFixed(2)}`);
+        this.load();
+      },
+      error: (err) => {
+        this.collecting.set(false);
+        this.toast.error('Collection failed', err?.error?.detail || 'Could not record credit payment.');
+      }
+    });
+  }
+
+  sendDueReminder(customer: Customer): void {
+    const bizName = this.businessName() || this.auth.user()?.businessName || 'AKNOVA Store';
+    window.open(buildWhatsAppDueReminderUrl(customer, bizName, this.businessUpiId()), '_blank', 'noopener');
   }
 
   openHistory(customer: Customer): void {

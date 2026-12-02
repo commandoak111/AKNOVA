@@ -20,6 +20,7 @@ public class BusinessSettings : BaseEntity, ITenantEntity
     public string InvoiceFooterNote { get; set; } = "Thank you for your business!";
     public string CurrencyCode { get; set; } = "INR";
     public string TimeZoneId { get; set; } = "Asia/Kolkata";
+    public string? UpiId { get; set; }
 
     public Business Business { get; set; } = null!;
 }

@@ -11,6 +11,7 @@ public interface IAuthService
 {
     Task<AuthResponse> RegisterBusinessAsync(RegisterBusinessRequest request, CancellationToken ct = default);
     Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
+    Task<AuthResponse> DemoLoginAsync(CancellationToken ct = default);
     Task<UserProfileDto> GetCurrentUserAsync(CancellationToken ct = default);
 }
 
@@ -109,6 +110,24 @@ public sealed class AuthService(
 
         await db.SaveChangesAsync(ct);
 
+        var packItems = StarterPackCatalog.GetPackItems(request.StarterPackCode);
+        if (!string.IsNullOrWhiteSpace(request.StarterPackCode) && packItems is null)
+        {
+            throw new DomainException("Unknown starter catalog pack selected.");
+        }
+
+        if (packItems is not null)
+        {
+            await StarterPackCatalog.ImportItemsForTenantAsync(
+                db,
+                business.Id,
+                user.Id,
+                plan.MaxProducts,
+                packItems,
+                auditService,
+                ct);
+        }
+
         await auditService.LogAsync(
             "BusinessRegistered",
             nameof(Business),
@@ -158,6 +177,49 @@ public sealed class AuthService(
         user.LastLoginAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
+        return BuildAuthResponse(user, user.Business?.Name);
+    }
+
+    public async Task<AuthResponse> DemoLoginAsync(CancellationToken ct = default)
+    {
+        const string demoEmail = "demo@aknova.in";
+
+        var user = await db.Users
+            .IgnoreQueryFilters()
+            .Include(u => u.Business)
+            .Include(u => u.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.Email == demoEmail, ct)
+            ?? throw new NotFoundException("Demo store workspace is currently unavailable.");
+
+        if (!user.IsActive || !user.BusinessId.HasValue || user.Business is not { IsActive: true })
+        {
+            throw new ForbiddenAppException("Demo store workspace is currently inactive.");
+        }
+
+        var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
+        if (roles.Contains(RoleNames.SuperAdmin))
+        {
+            throw new ForbiddenAppException("Demo login cannot grant platform admin access.");
+        }
+
+        user.LastLoginAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync(
+            "DemoLogin",
+            nameof(User),
+            user.Id.ToString(),
+            null,
+            new { user.Email },
+            user.BusinessId,
+            ct);
+
+        return BuildAuthResponse(user, user.Business.Name);
+    }
+
+    private AuthResponse BuildAuthResponse(User user, string? businessName)
+    {
         var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
         var token = jwtService.GenerateToken(user, roles);
 
@@ -166,7 +228,7 @@ public sealed class AuthService(
             new UserProfileDto(
                 user.Id,
                 user.BusinessId,
-                user.Business?.Name,
+                businessName,
                 user.FullName,
                 user.Email,
                 user.Phone,

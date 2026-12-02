@@ -1,10 +1,10 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, RotateCcw, RefreshCw } from 'lucide-angular';
+import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, RotateCcw, RefreshCw, Sparkles } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
-import { BulkProductImportItem, BulkProductImportResult, Category, Product } from '../../../../core/models/api.models';
+import { BulkProductImportItem, BulkProductImportResult, Category, Product, StarterPack } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-import';
@@ -22,6 +22,9 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       </div>
       @if (canEdit) {
         <div class="head-actions">
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Load Industry Starter Catalog Pack" (click)="openStarterModal()">
+            <lucide-icon [img]="Sparkles" [size]="17" />
+          </button>
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Import Products from CSV" (click)="openImportModal()">
             <lucide-icon [img]="FileUp" [size]="17" />
           </button>
@@ -246,10 +249,47 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         </div>
       </div>
     </app-modal>
+
+    <app-modal
+      [open]="starterModalOpen()"
+      title="Load Industry Starter Catalog Pack"
+      subtitle="Add ready-to-sell retail products & categories in 1 click (existing SKUs are safely skipped)."
+      maxWidth="640px"
+      (closed)="starterModalOpen.set(false)">
+      <div class="pack-grid">
+        @for (pack of starterPacks(); track pack.code) {
+          <div class="pack-card">
+            <div>
+              <span class="badge badge-purple">{{ pack.industry }}</span>
+              <h3>{{ pack.name }}</h3>
+              <p>{{ pack.description }}</p>
+              <small>{{ pack.itemCount }} ready-to-bill SKUs with HSN &amp; GST</small>
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              [disabled]="applyingPack() !== null"
+              (click)="applyStarterPack(pack.code)">
+              {{ applyingPack() === pack.code ? 'Loading...' : 'Load Pack' }}
+            </button>
+          </div>
+        } @empty {
+          <p class="empty-row">Loading starter packs...</p>
+        }
+      </div>
+    </app-modal>
   `,
   styles: [`
     .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
     .head-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+    .pack-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; @media (max-width: 600px) { grid-template-columns: 1fr; } }
+    .pack-card {
+      padding: 0.9rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem;
+      h3 { margin: 0.45rem 0 0.25rem; font-size: 0.98rem; color: #0f172a; }
+      p { margin: 0 0 0.35rem; font-size: 0.82rem; color: #475569; }
+      small { font-size: 0.75rem; color: #6d28d9; font-weight: 600; }
+    }
     .import-box { display: flex; flex-direction: column; gap: 0.9rem; }
     .import-top { display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap; .file-in { flex: 1; min-width: 210px; } }
     .import-count { margin: 0; font-size: 0.86rem; color: #334155; }
@@ -294,6 +334,10 @@ export class ProductsComponent implements OnInit {
   readonly importing = signal(false);
   readonly importResult = signal<BulkProductImportResult | null>(null);
 
+  readonly starterModalOpen = signal(false);
+  readonly starterPacks = signal<StarterPack[]>([]);
+  readonly applyingPack = signal<string | null>(null);
+
   readonly visibleProducts = computed(() => {
     const q = this.search().trim().toLowerCase();
     const catId = this.categoryId();
@@ -318,6 +362,7 @@ export class ProductsComponent implements OnInit {
   readonly FileDown = FileDown;
   readonly RotateCcw = RotateCcw;
   readonly RefreshCw = RefreshCw;
+  readonly Sparkles = Sparkles;
 
   get canEdit(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
@@ -368,6 +413,37 @@ export class ProductsComponent implements OnInit {
     this.importRows.set([]);
     this.importResult.set(null);
     this.importModalOpen.set(true);
+  }
+
+  openStarterModal(): void {
+    this.starterModalOpen.set(true);
+    if (this.starterPacks().length === 0) {
+      this.api.getStarterPacks().subscribe({
+        next: (packs) => this.starterPacks.set(packs),
+        error: () => this.toast.error('Load failed', 'Could not load starter catalog packs.')
+      });
+    }
+  }
+
+  applyStarterPack(packCode: string): void {
+    if (this.applyingPack()) return;
+    this.applyingPack.set(packCode);
+    this.api.applyStarterPack(packCode).subscribe({
+      next: (res) => {
+        this.applyingPack.set(null);
+        this.starterModalOpen.set(false);
+        this.toast.success(
+          'Starter pack loaded',
+          `${res.importedCount} product(s) & ${res.categoriesCreated} category(ies) added.`
+        );
+        this.api.getCategories().subscribe((cats) => this.categories.set(cats));
+        this.loadProducts();
+      },
+      error: (err) => {
+        this.applyingPack.set(null);
+        this.toast.error('Failed to load pack', err?.error?.detail || 'Could not apply starter pack.');
+      }
+    });
   }
 
   downloadSampleCsv(): void {

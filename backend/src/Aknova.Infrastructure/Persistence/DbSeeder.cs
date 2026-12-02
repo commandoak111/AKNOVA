@@ -268,6 +268,7 @@ public static class DbSeeder
             DefaultTaxRate = 5m,
             InvoicePrefix = "KFM",
             NextInvoiceSequence = 1,
+            UpiId = "kaverimart@okicici",
             InvoiceFooterNote = "Sample Demo Invoice — Thank you for shopping at Kaveri Fresh Mart!"
         };
 
@@ -399,6 +400,8 @@ public static class DbSeeder
                 DiscountAmount = calc.DiscountAmount,
                 TaxAmount = calc.TaxAmount,
                 GrandTotal = calc.GrandTotal,
+                PaidAmount = bill.Cancel ? 0m : calc.GrandTotal,
+                DueAmount = 0m,
                 Notes = "Sample demo transaction",
                 CancelledAt = bill.Cancel ? bill.Date.AddMinutes(15) : null,
                 CancelledByUserId = bill.Cancel ? managerUser.Id : null,

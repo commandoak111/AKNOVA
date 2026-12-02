@@ -63,6 +63,18 @@ public sealed class ProductsController(IProductService productService) : Control
         [FromBody] IReadOnlyList<BulkProductImportItem> items,
         CancellationToken ct)
         => Ok(await productService.BulkImportAsync(items, ct));
+
+    [HttpGet("starter-packs")]
+    [AllowAnonymous]
+    public ActionResult<IReadOnlyList<StarterPackDto>> GetStarterPacks()
+        => Ok(StarterPackCatalog.GetAllPacks());
+
+    [HttpPost("starter-pack")]
+    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    public async Task<ActionResult<BulkProductImportResult>> ApplyStarterPack(
+        [FromBody] ApplyStarterPackRequest request,
+        CancellationToken ct)
+        => Ok(await productService.ApplyStarterPackAsync(request.PackCode, ct));
 }
 
 [ApiController]
@@ -87,5 +99,13 @@ public sealed class CustomersController(ICustomerService customerService) : Cont
     [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
     public async Task<ActionResult<CustomerDto>> Update(Guid id, [FromBody] SaveCustomerRequest request, CancellationToken ct)
         => Ok(await customerService.UpdateAsync(id, request, ct));
+
+    [HttpPost("{id:guid}/collect-payment")]
+    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
+    public async Task<ActionResult<CustomerDto>> CollectDuePayment(
+        Guid id,
+        [FromBody] CollectDuePaymentRequest request,
+        CancellationToken ct)
+        => Ok(await customerService.CollectDuePaymentAsync(id, request, ct));
 }
 

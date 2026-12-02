@@ -67,6 +67,7 @@ public sealed class BusinessSettingsService(
         settings.InvoicePrefix = request.InvoicePrefix.Trim().ToUpperInvariant();
         settings.InvoiceFooterNote = request.InvoiceFooterNote?.Trim() ?? string.Empty;
         settings.TimeZoneId = string.IsNullOrWhiteSpace(request.TimeZoneId) ? "Asia/Kolkata" : request.TimeZoneId.Trim();
+        settings.UpiId = string.IsNullOrWhiteSpace(request.UpiId) ? null : request.UpiId.Trim();
 
         settings.Business.Name = settings.BusinessDisplayName;
         settings.Business.City = request.City.Trim();
@@ -114,6 +115,7 @@ public sealed class BusinessSettingsService(
         s.CurrencyCode,
         s.TimeZoneId,
         s.Business.City,
-        s.Business.State);
+        s.Business.State,
+        s.UpiId);
 }
 

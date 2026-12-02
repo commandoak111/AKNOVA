@@ -1,4 +1,5 @@
-import { InvoiceDetail } from '../models/api.models';
+import { Customer, InvoiceDetail } from '../models/api.models';
+import { buildUpiPaymentUri } from '../../shared/components/upi-qr/upi-qr.component';
 
 function formatInr(amount: number): string {
   return `₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -40,6 +41,14 @@ export function formatInvoiceShareText(invoice: InvoiceDetail): string {
     lines.push(`Paid via: ${paySummary}`);
   }
 
+  if (invoice.dueAmount > 0) {
+    lines.push(`*Balance Due: ${formatInr(invoice.dueAmount)}*`);
+    if (invoice.businessUpiId) {
+      const upiLink = buildUpiPaymentUri(invoice.businessUpiId, invoice.businessName, invoice.dueAmount, `Invoice ${invoice.invoiceNumber}`);
+      lines.push(`Pay UPI (${invoice.businessUpiId}): ${upiLink}`);
+    }
+  }
+
   if (invoice.invoiceFooterNote) {
     lines.push('');
     lines.push(invoice.invoiceFooterNote);
@@ -59,6 +68,20 @@ export function normalizeWhatsAppPhone(rawPhone?: string | null): string | null 
 export function buildWhatsAppInvoiceUrl(invoice: InvoiceDetail): string {
   const text = encodeURIComponent(formatInvoiceShareText(invoice));
   const phone = normalizeWhatsAppPhone(invoice.customerPhone);
+  return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
+}
+
+export function buildWhatsAppDueReminderUrl(customer: Customer, businessName: string, upiId?: string | null): string {
+  const upiBlock = upiId?.trim()
+    ? `\n\nUPI ID: *${upiId.trim()}*\nPay now: ${buildUpiPaymentUri(upiId, businessName, customer.pendingDue, `Credit settlement - ${customer.name}`)}`
+    : '';
+  const msg =
+    `Hi ${customer.name},\n\n` +
+    `Friendly reminder from *${businessName}*: your pending credit balance is *${formatInr(customer.pendingDue)}*.` +
+    upiBlock +
+    `\n\nPlease share confirmation once paid or visit the store. Thank you!`;
+  const text = encodeURIComponent(msg);
+  const phone = normalizeWhatsAppPhone(customer.phone);
   return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
 }
 

@@ -1,9 +1,11 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { LucideAngularModule, Layers, Building2, AlertTriangle, ArrowLeft } from 'lucide-angular';
+import { LucideAngularModule, Layers, Building2, AlertTriangle, ArrowLeft, PackagePlus } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
+import { BillingApiService } from '../../../core/services/billing-api.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { StarterPack } from '../../../core/models/api.models';
 import { BILLING_PLANS } from '../../marketing/data/marketing.data';
 import { environment } from '../../../../environments/environment';
 
@@ -89,6 +91,16 @@ import { environment } from '../../../../environments/environment';
                   <input type="text" class="form-control" formControlName="gstin" placeholder="e.g. 29ABCDE1234F1Z5" />
                 </div>
               }
+            </div>
+
+            <div class="form-group">
+              <label>Quick-Start Catalog Pack (Optional)</label>
+              <select class="form-control" formControlName="starterPackCode">
+                <option value="">Empty Catalog (Add products later)</option>
+                @for (pack of starterPacks(); track pack.code) {
+                  <option [value]="pack.code">{{ pack.name }} — {{ pack.itemCount }} ready SKUs ({{ pack.industry }})</option>
+                }
+              </select>
             </div>
 
             @if (errorMsg()) {
@@ -222,9 +234,10 @@ import { environment } from '../../../../environments/environment';
     }
   `]
 })
-export class RegisterBusinessComponent {
+export class RegisterBusinessComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(AuthService);
+  private readonly billingApi = inject(BillingApiService);
   private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
 
@@ -234,7 +247,9 @@ export class RegisterBusinessComponent {
   readonly Building2 = Building2;
   readonly AlertTriangle = AlertTriangle;
   readonly ArrowLeft = ArrowLeft;
+  readonly PackagePlus = PackagePlus;
 
+  readonly starterPacks = signal<StarterPack[]>([]);
   readonly loading = signal(false);
   readonly errorMsg = signal('');
 
@@ -246,10 +261,18 @@ export class RegisterBusinessComponent {
     city: ['', [Validators.required]],
     state: ['', [Validators.required]],
     planCode: ['STARTER'],
+    starterPackCode: ['KIRANA'],
     password: ['', [Validators.required, Validators.minLength(8)]],
     isGstRegistered: [false],
     gstin: ['']
   });
+
+  ngOnInit(): void {
+    this.billingApi.getStarterPacks().subscribe({
+      next: (packs) => this.starterPacks.set(packs),
+      error: () => this.starterPacks.set([])
+    });
+  }
 
   onSubmit(): void {
     if (this.form.invalid) {
@@ -278,7 +301,8 @@ export class RegisterBusinessComponent {
         password: raw.password,
         isGstRegistered: raw.isGstRegistered,
         gstin: raw.isGstRegistered ? raw.gstin.trim() : undefined,
-        planCode: raw.planCode
+        planCode: raw.planCode,
+        starterPackCode: raw.starterPackCode || undefined
       })
       .subscribe({
         next: () => {

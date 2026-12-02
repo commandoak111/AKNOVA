@@ -109,7 +109,13 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
             <lucide-icon [img]="Users" [size]="18" />
           </div>
           <strong>{{ summary()!.totalCustomers }}</strong>
-          <small>Saved customer profiles</small>
+          <small [class.warn]="summary()!.totalPendingDues > 0">
+            @if (summary()!.totalPendingDues > 0) {
+              Pending Credit: {{ summary()!.totalPendingDues | inr:true }} ({{ summary()!.pendingDueCustomers }})
+            } @else {
+              Saved customer profiles
+            }
+          </small>
         </div>
       </div>
 

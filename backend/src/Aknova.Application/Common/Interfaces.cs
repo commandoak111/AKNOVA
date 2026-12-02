@@ -99,7 +99,9 @@ public record InvoicePdfData(
     decimal TaxAmount,
     decimal GrandTotal,
     IReadOnlyList<InvoicePdfLineItem> Items,
-    IReadOnlyList<InvoicePdfPayment> Payments);
+    IReadOnlyList<InvoicePdfPayment> Payments,
+    decimal PaidAmount = 0m,
+    decimal DueAmount = 0m);
 
 public interface IInvoicePdfService
 {

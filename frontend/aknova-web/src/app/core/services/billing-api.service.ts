@@ -19,6 +19,7 @@ import {
   PaymentMethod,
   Product,
   SalesReport,
+  StarterPack,
   StockTransaction,
   SubscriptionPlan,
   TenantSubscription,
@@ -206,6 +207,21 @@ export class BillingApiService {
 
   parseNaturalOrder(text: string): Observable<AiParsedOrderResult> {
     return this.http.post<AiParsedOrderResult>(`${this.api}/ai/parse-order`, { text });
+  }
+
+  getStarterPacks(): Observable<StarterPack[]> {
+    return this.http.get<StarterPack[]>(`${this.api}/products/starter-packs`);
+  }
+
+  applyStarterPack(packCode: string): Observable<BulkProductImportResult> {
+    return this.http.post<BulkProductImportResult>(`${this.api}/products/starter-pack`, { packCode });
+  }
+
+  collectCustomerDue(
+    customerId: string,
+    payload: { amount: number; paymentMethod: PaymentMethod; referenceNumber?: string; invoiceId?: string }
+  ): Observable<Customer> {
+    return this.http.post<Customer>(`${this.api}/customers/${customerId}/collect-payment`, payload);
   }
 }
 

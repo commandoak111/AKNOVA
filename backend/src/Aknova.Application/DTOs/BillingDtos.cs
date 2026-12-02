@@ -53,7 +53,15 @@ public sealed record CustomerDto(
     string? Gstin,
     bool IsActive,
     int InvoiceCount,
-    decimal TotalSpent
+    decimal TotalSpent,
+    decimal PendingDue = 0m
+);
+
+public sealed record CollectDuePaymentRequest(
+    [Range(0.01, 100000000)] decimal Amount,
+    [Required] PaymentMethod PaymentMethod,
+    [MaxLength(100)] string? ReferenceNumber = null,
+    Guid? InvoiceId = null
 );
 
 public sealed record SaveCustomerRequest(
@@ -102,7 +110,7 @@ public sealed record CreateInvoiceRequest(
     [Range(0, 10000000)] decimal InvoiceDiscountAmount,
     [MaxLength(500)] string? Notes,
     [Required, MinLength(1)] IReadOnlyList<CreateInvoiceItemRequest> Items,
-    [Required, MinLength(1)] IReadOnlyList<CreateInvoicePaymentRequest> Payments
+    IReadOnlyList<CreateInvoicePaymentRequest> Payments
 );
 
 public sealed record CancelInvoiceRequest(
@@ -141,7 +149,10 @@ public sealed record InvoiceSummaryDto(
     decimal DiscountAmount,
     decimal TaxAmount,
     decimal GrandTotal,
-    string PaymentMethodsSummary
+    string PaymentMethodsSummary,
+    decimal PaidAmount = 0m,
+    decimal DueAmount = 0m,
+    Guid? CustomerId = null
 );
 
 public sealed record InvoiceDetailDto(
@@ -170,7 +181,10 @@ public sealed record InvoiceDetailDto(
     DateTime? CancelledAt,
     string? CancellationReason,
     IReadOnlyList<InvoiceItemDto> Items,
-    IReadOnlyList<InvoicePaymentDto> Payments
+    IReadOnlyList<InvoicePaymentDto> Payments,
+    decimal PaidAmount = 0m,
+    decimal DueAmount = 0m,
+    string? BusinessUpiId = null
 );
 
 public sealed record DashboardSummaryDto(
@@ -182,8 +196,20 @@ public sealed record DashboardSummaryDto(
     int LowStockCount,
     int TotalCustomers,
     IReadOnlyList<ProductDto> LowStockProducts,
-    IReadOnlyList<InvoiceSummaryDto> RecentInvoices
+    IReadOnlyList<InvoiceSummaryDto> RecentInvoices,
+    decimal TotalPendingDues = 0m,
+    int PendingDueCustomers = 0
 );
+
+public sealed record StarterPackDto(
+    string Code,
+    string Name,
+    string Industry,
+    string Description,
+    int ItemCount
+);
+
+public sealed record ApplyStarterPackRequest([Required] string PackCode);
 
 public sealed record BulkProductImportItem(
     [Required, MaxLength(160)] string Name,

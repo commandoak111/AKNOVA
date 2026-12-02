@@ -12,7 +12,8 @@ public sealed record RegisterBusinessRequest(
     [Required, MinLength(8), MaxLength(100)] string Password,
     bool IsGstRegistered = false,
     [MaxLength(20)] string? Gstin = null,
-    [MaxLength(30)] string? PlanCode = "STARTER"
+    [MaxLength(30)] string? PlanCode = "STARTER",
+    [MaxLength(30)] string? StarterPackCode = null
 );
 
 public sealed record LoginRequest(

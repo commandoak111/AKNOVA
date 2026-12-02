@@ -27,7 +27,8 @@ import {
   CirclePlus,
   Loader2,
   Sparkles,
-  Wand2
+  Wand2,
+  Wallet
 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
@@ -46,6 +47,7 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { InvoiceSheetComponent } from '../../../../shared/components/invoice-sheet/invoice-sheet.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
+import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.component';
 
 interface CartLine {
   product: Product;
@@ -72,7 +74,7 @@ interface HeldBill {
 @Component({
   selector: 'app-pos-billing',
   standalone: true,
-  imports: [FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective],
+  imports: [FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective, UpiQrComponent],
   template: `
     <div class="page-head no-print">
       <div>
@@ -246,6 +248,19 @@ interface HeldBill {
           </button>
         </div>
 
+        @if (selectedCustomer() && selectedCustomer()!.pendingDue > 0) {
+          <div class="cust-due-banner">
+            <div>
+              <strong>Pending Credit Due: {{ selectedCustomer()!.pendingDue | inr:true }}</strong>
+              <small>{{ selectedCustomer()!.name }} has unpaid bill balance</small>
+            </div>
+            <button type="button" class="btn btn-accent btn-sm" (click)="openPosCollectDue()">
+              <lucide-icon [img]="Wallet" [size]="14" />
+              <span>Settle Due</span>
+            </button>
+          </div>
+        }
+
         <div class="cart-lines">
           @for (line of cart(); track line.product.id) {
             @let lineNet = Math.max(0, line.quantity * line.product.sellingPrice - line.discountAmount);
@@ -399,6 +414,17 @@ interface HeldBill {
             </div>
           }
 
+          @if (cart().length > 0 && upiAmountAllocated() > 0 && settings()?.upiId) {
+            <div style="margin-top: 0.45rem">
+              <app-upi-qr
+                [upiId]="settings()!.upiId"
+                [businessName]="settings()!.businessDisplayName"
+                [amount]="upiAmountAllocated()"
+                [note]="'POS Bill Payment'"
+                [compact]="true" />
+            </div>
+          }
+
           @if (cart().length > 0 && cashAmountAllocated() > 0) {
             <div class="cash-tender-box">
               <div class="tender-top">
@@ -429,11 +455,37 @@ interface HeldBill {
           }
 
           @if (cart().length > 0 && Math.abs(paymentBalance()) > 0.01) {
-            <div class="pay-balance-warn">
-              Remaining to allocate: <strong>{{ paymentBalance() | inr:true }}</strong>
-              <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Auto-Fill Remaining Balance" (click)="autoBalancePayments()">
-                <lucide-icon [img]="RefreshCw" [size]="13" />
-              </button>
+            @if (selectedCustomerId() && paymentBalance() > 0) {
+              <div class="due-box">
+                <div>
+                  <strong>Credit / Udhaar Due: {{ paymentBalance() | inr:true }}</strong>
+                  <small>Recorded against selected customer balance</small>
+                </div>
+                <div class="due-chips">
+                  <button type="button" (click)="autoBalancePayments()">Full Paid</button>
+                  <button type="button" (click)="setPaidFraction(0.5)">50%</button>
+                  <button type="button" (click)="setPaidFraction(0)">₹0 Credit</button>
+                </div>
+              </div>
+            } @else {
+              <div class="pay-balance-warn">
+                <span>
+                  {{ paymentBalance() > 0 ? 'Remaining: ' : 'Overpaid by: ' }}
+                  <strong>{{ Math.abs(paymentBalance()) | inr:true }}</strong>
+                  @if (paymentBalance() > 0) {
+                    <small>(select customer for Credit/Due)</small>
+                  }
+                </span>
+                <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Auto-Fill Exact Total" (click)="autoBalancePayments()">
+                  <lucide-icon [img]="RefreshCw" [size]="13" />
+                </button>
+              </div>
+            }
+          } @else if (cart().length > 0 && selectedCustomerId() && payments().length === 1) {
+            <div class="credit-hint-row">
+              <span>Quick Credit:</span>
+              <button type="button" (click)="setPaidFraction(0.5)">50% Paid</button>
+              <button type="button" (click)="setPaidFraction(0)">Full Credit (₹0)</button>
             </div>
           }
         </div>
@@ -487,6 +539,47 @@ interface HeldBill {
           }
         </button>
       </form>
+    </app-modal>
+
+    <!-- POS Quick Collect Customer Due Modal -->
+    <app-modal
+      [open]="posDueModalOpen()"
+      [title]="selectedCustomer() ? 'Settle Credit Due — ' + selectedCustomer()!.name : 'Settle Credit Due'"
+      [subtitle]="selectedCustomer() ? 'Pending Balance: ₹' + selectedCustomer()!.pendingDue.toFixed(2) : ''"
+      maxWidth="440px"
+      (closed)="posDueModalOpen.set(false)">
+      <div class="paste-order-box">
+        <div class="form-group">
+          <label>Amount Received (₹) *</label>
+          <input type="number" step="0.01" min="0.01" class="form-control" [ngModel]="posDueAmount()" (ngModelChange)="posDueAmount.set(+$event || 0)" />
+        </div>
+        <div class="form-group">
+          <label>Payment Mode</label>
+          <select class="form-control" [ngModel]="posDueMethod()" (ngModelChange)="posDueMethod.set($event)">
+            <option value="Cash">Cash</option>
+            <option value="UPI">UPI</option>
+            <option value="Card">Card</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Reference / Note (Optional)</label>
+          <input type="text" class="form-control" [ngModel]="posDueRef()" (ngModelChange)="posDueRef.set($event)" placeholder="e.g. UPI Ref #" />
+        </div>
+        @if (settings()?.upiId && posDueAmount() > 0) {
+          <app-upi-qr
+            [upiId]="settings()!.upiId"
+            [businessName]="settings()!.businessDisplayName"
+            [amount]="posDueAmount()"
+            [note]="'Credit settlement - ' + (selectedCustomer()?.name || '')"
+            [compact]="true" />
+        }
+        <div class="paste-apply-row">
+          <button type="button" class="btn btn-outline" (click)="posDueModalOpen.set(false)">Cancel</button>
+          <button type="button" class="btn btn-primary" [disabled]="posDueSaving() || posDueAmount() <= 0" (click)="submitPosCollectDue()">
+            {{ posDueSaving() ? 'Recording...' : 'Record Payment' }}
+          </button>
+        </div>
+      </div>
     </app-modal>
 
     <!-- Held Bills Modal -->
@@ -1099,8 +1192,70 @@ interface HeldBill {
 
     .pay-balance-warn {
       display: flex; justify-content: space-between; align-items: center;
-      font-size: 0.78rem; color: #b45309; background: #fffbeb; padding: 0.3rem 0.55rem; border-radius: 6px;
+      font-size: 0.78rem; color: #b45309; background: #fffbeb; padding: 0.35rem 0.55rem; border-radius: 7px;
+      small { color: #92400e; font-weight: 500; }
       .btn-link { background: transparent; border: none; color: #1e3a8a; font-weight: 700; cursor: pointer; text-decoration: underline; }
+    }
+
+    .due-box {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      padding: 0.45rem 0.6rem;
+      border-radius: 8px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      margin-top: 0.35rem;
+
+      strong { display: block; font-size: 0.8rem; }
+      small { display: block; font-size: 0.71rem; color: #b91c1c; }
+    }
+
+    .due-chips, .credit-hint-row {
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+      flex-wrap: wrap;
+
+      span { font-size: 0.72rem; font-weight: 600; color: #64748b; }
+
+      button {
+        padding: 0.14rem 0.45rem;
+        border-radius: 6px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #1e3a8a;
+        font-size: 0.71rem;
+        font-weight: 700;
+        cursor: pointer;
+
+        &:hover { background: #eff6ff; border-color: #1e3a8a; }
+      }
+    }
+
+    .credit-hint-row {
+      margin-top: 0.35rem;
+      justify-content: flex-end;
+    }
+
+    .cust-due-banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding: 0.45rem 0.65rem;
+      border-radius: 9px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      margin-bottom: 0.6rem;
+
+      strong { display: block; font-size: 0.8rem; }
+      small { display: block; font-size: 0.72rem; color: #b91c1c; }
     }
 
     .totals-summary {
@@ -1276,6 +1431,12 @@ export class PosBillingComponent implements OnInit {
   readonly parsingOrder = signal(false);
   readonly parsedOrderResult = signal<AiParsedOrderResult | null>(null);
 
+  readonly posDueModalOpen = signal(false);
+  readonly posDueAmount = signal(0);
+  readonly posDueMethod = signal<PaymentMethod>('Cash');
+  readonly posDueRef = signal('');
+  readonly posDueSaving = signal(false);
+
   readonly Search = Search;
   readonly Plus = Plus;
   readonly Minus = Minus;
@@ -1301,6 +1462,7 @@ export class PosBillingComponent implements OnInit {
   readonly Loader2 = Loader2;
   readonly Sparkles = Sparkles;
   readonly Wand2 = Wand2;
+  readonly Wallet = Wallet;
 
   readonly custForm = this.fb.nonNullable.group({
     name: ['', [Validators.required]],
@@ -1330,9 +1492,21 @@ export class PosBillingComponent implements OnInit {
     Number(this.cart().reduce((sum, l) => sum + l.quantity, 0).toFixed(2))
   );
 
+  readonly selectedCustomer = computed(() => {
+    const id = this.selectedCustomerId();
+    if (!id) return null;
+    return this.customers().find((c) => c.id === id) ?? null;
+  });
+
   readonly cashAmountAllocated = computed(() =>
     this.payments()
       .filter((p) => p.method === 'Cash')
+      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+  );
+
+  readonly upiAmountAllocated = computed(() =>
+    this.payments()
+      .filter((p) => p.method === 'UPI')
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
   );
 
@@ -1569,6 +1743,13 @@ export class PosBillingComponent implements OnInit {
     });
   }
 
+  setPaidFraction(fraction: number): void {
+    const target = Number((this.totals().grandTotal * fraction).toFixed(2));
+    const method = this.payments()[0]?.method ?? 'Cash';
+    const ref = this.payments()[0]?.referenceNumber ?? '';
+    this.payments.set([{ method, amount: target, referenceNumber: ref }]);
+  }
+
   openQuickCustomer(): void {
     this.custForm.reset({ name: '', phone: '', gstin: '' });
     this.quickCustOpen.set(true);
@@ -1671,13 +1852,21 @@ export class PosBillingComponent implements OnInit {
     const items = this.cart();
     if (items.length === 0) return;
 
-    if (Math.abs(this.paymentBalance()) > 0.01) {
-      this.toast.error('Payment mismatch', 'Payment total must match the Grand Total.');
+    const balance = this.paymentBalance();
+    const hasCustomer = Boolean(this.selectedCustomerId());
+
+    if (balance < -0.01) {
+      this.toast.error('Overpayment', 'Payment total cannot exceed the Grand Total.');
+      return;
+    }
+
+    if (balance > 0.01 && !hasCustomer) {
+      this.toast.error('Customer required for credit', 'Select or add a customer to allow partial payment / due billing.');
       return;
     }
 
     const validPayments = this.payments().filter((p) => p.amount > 0);
-    if (validPayments.length === 0) {
+    if (validPayments.length === 0 && !hasCustomer) {
       this.toast.error('Payment required', 'Enter at least one payment amount.');
       return;
     }
@@ -1817,5 +2006,38 @@ export class PosBillingComponent implements OnInit {
     } else {
       this.toast.error('Out of stock', 'None of the matched items currently have available stock.');
     }
+  }
+
+  openPosCollectDue(): void {
+    const cust = this.selectedCustomer();
+    if (!cust || cust.pendingDue <= 0) return;
+    this.posDueAmount.set(cust.pendingDue);
+    this.posDueMethod.set('Cash');
+    this.posDueRef.set('');
+    this.posDueModalOpen.set(true);
+  }
+
+  submitPosCollectDue(): void {
+    const cust = this.selectedCustomer();
+    const amount = Number(this.posDueAmount());
+    if (!cust || amount <= 0 || this.posDueSaving()) return;
+
+    this.posDueSaving.set(true);
+    this.api.collectCustomerDue(cust.id, {
+      amount,
+      paymentMethod: this.posDueMethod(),
+      referenceNumber: this.posDueRef().trim() || undefined
+    }).subscribe({
+      next: (updated) => {
+        this.posDueSaving.set(false);
+        this.posDueModalOpen.set(false);
+        this.customers.update((list) => list.map((c) => (c.id === updated.id ? updated : c)));
+        this.toast.success('Credit Due Collected', `${updated.name} remaining due: ₹${updated.pendingDue.toFixed(2)}`);
+      },
+      error: (err) => {
+        this.posDueSaving.set(false);
+        this.toast.error('Collection failed', err?.error?.detail || 'Could not record due payment.');
+      }
+    });
   }
 }

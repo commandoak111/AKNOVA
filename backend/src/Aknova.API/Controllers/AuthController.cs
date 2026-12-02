@@ -31,6 +31,12 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("demo-login")]
+    [AllowAnonymous]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<AuthResponse>> DemoLogin(CancellationToken ct)
+        => Ok(await authService.DemoLoginAsync(ct));
+
     [HttpGet("me")]
     [Authorize]
     [ProducesResponseType<UserProfileDto>(StatusCodes.Status200OK)]

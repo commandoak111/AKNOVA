@@ -33,6 +33,7 @@ internal static class EntityConfigurations
             b.Property(x => x.InvoiceFooterNote).HasMaxLength(400);
             b.Property(x => x.CurrencyCode).HasMaxLength(10).IsRequired();
             b.Property(x => x.TimeZoneId).HasMaxLength(64).IsRequired();
+            b.Property(x => x.UpiId).HasMaxLength(100);
             b.HasIndex(x => x.BusinessId).IsUnique();
             b.HasOne(x => x.Business)
                 .WithOne(x => x.Settings)
@@ -140,6 +141,8 @@ internal static class EntityConfigurations
             b.Property(x => x.DiscountAmount).HasPrecision(18, 2);
             b.Property(x => x.TaxAmount).HasPrecision(18, 2);
             b.Property(x => x.GrandTotal).HasPrecision(18, 2);
+            b.Property(x => x.PaidAmount).HasPrecision(18, 2);
+            b.Property(x => x.DueAmount).HasPrecision(18, 2);
             b.Property(x => x.Notes).HasMaxLength(500);
             b.Property(x => x.CancellationReason).HasMaxLength(400);
             b.HasIndex(x => new { x.BusinessId, x.InvoiceNumber }).IsUnique();

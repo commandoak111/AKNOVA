@@ -22,7 +22,9 @@ public enum SubscriptionStatus
 public enum InvoiceStatus
 {
     Paid = 1,
-    Cancelled = 2
+    Cancelled = 2,
+    PartiallyPaid = 3,
+    Credit = 4
 }
 
 public enum PaymentMethod

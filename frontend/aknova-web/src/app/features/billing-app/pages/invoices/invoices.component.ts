@@ -1,21 +1,22 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, Search, Eye, Printer, FileDown, Ban, X, MessageCircle, CalendarCheck, FileText, ScrollText, RefreshCw } from 'lucide-angular';
+import { LucideAngularModule, Search, Eye, Printer, FileDown, Ban, X, MessageCircle, CalendarCheck, FileText, ScrollText, RefreshCw, Wallet } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
-import { InvoiceDetail, InvoiceSummary } from '../../../../core/models/api.models';
+import { InvoiceDetail, InvoiceSummary, PaymentMethod } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { InvoiceSheetComponent } from '../../../../shared/components/invoice-sheet/invoice-sheet.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
+import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.component';
 
 @Component({
   selector: 'app-invoices',
   standalone: true,
-  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective],
+  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective, UpiQrComponent],
   template: `
     <div class="page-head no-print">
       <div>
@@ -53,6 +54,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         <span class="sep">|</span>
         <button type="button" class="chip-btn" [class.active]="statusFilter() === 'ALL'" (click)="statusFilter.set('ALL')">All Status</button>
         <button type="button" class="chip-btn" [class.active]="statusFilter() === 'Paid'" (click)="statusFilter.set('Paid')">Paid</button>
+        <button type="button" class="chip-btn" [class.active]="statusFilter() === 'DUES'" (click)="statusFilter.set('DUES')">Pending Due</button>
         <button type="button" class="chip-btn" [class.active]="statusFilter() === 'Cancelled'" (click)="statusFilter.set('Cancelled')">Cancelled</button>
       </div>
     </div>
@@ -101,20 +103,34 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 <td>{{ inv.customerName }}</td>
                 <td>{{ inv.paymentMethodsSummary }}</td>
                 <td>
-                  <span class="badge" [class.badge-success]="inv.status === 'Paid'" [class.badge-danger]="inv.status === 'Cancelled'">
+                  <span
+                    class="badge"
+                    [class.badge-success]="inv.status === 'Paid'"
+                    [class.badge-warning]="inv.status === 'PartiallyPaid'"
+                    [class.badge-danger]="inv.status === 'Cancelled' || inv.status === 'Credit'">
                     {{ inv.status }}
                   </span>
                 </td>
-                <td><strong>{{ inv.grandTotal | inr:true }}</strong></td>
+                <td>
+                  <strong>{{ inv.grandTotal | inr:true }}</strong>
+                  @if (inv.dueAmount > 0 && inv.status !== 'Cancelled') {
+                    <div class="due-sub">Due: {{ inv.dueAmount | inr:true }}</div>
+                  }
+                </td>
                 <td>
                   <div class="row-actions">
                     <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="View & Print Invoice" (click)="openDetail(inv.id)">
                       <lucide-icon [img]="Eye" [size]="15" />
                     </button>
+                    @if (inv.dueAmount > 0 && inv.customerId && inv.status !== 'Cancelled') {
+                      <button type="button" class="btn btn-accent btn-icon-sm" appTooltip="Collect Credit Due" (click)="openCollectDue(inv)">
+                        <lucide-icon [img]="Wallet" [size]="15" />
+                      </button>
+                    }
                     <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Download PDF" (click)="downloadPdf(inv.id, inv.invoiceNumber)">
                       <lucide-icon [img]="FileDown" [size]="15" />
                     </button>
-                    @if (inv.status === 'Paid' && canCancel) {
+                    @if (inv.status !== 'Cancelled' && canCancel) {
                       <button type="button" class="btn btn-danger btn-icon-sm" appTooltip="Cancel Invoice & Restore Stock" (click)="openCancel(inv)">
                         <lucide-icon [img]="Ban" [size]="15" />
                       </button>
@@ -185,6 +201,48 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         </div>
       }
     </app-modal>
+
+    <app-modal
+      [open]="collectModalOpen()"
+      [title]="collectTarget() ? 'Collect Credit Due — ' + collectTarget()!.invoiceNumber : 'Collect Credit Due'"
+      [subtitle]="collectTarget() ? collectTarget()!.customerName + ' • Invoice Due: ₹' + collectTarget()!.dueAmount.toFixed(2) : ''"
+      maxWidth="440px"
+      (closed)="collectModalOpen.set(false)">
+      @if (collectTarget()) {
+        <div class="collect-box">
+          <div class="form-group">
+            <label>Amount Received (₹) *</label>
+            <input type="number" step="0.01" min="0.01" class="form-control" [ngModel]="collectAmount()" (ngModelChange)="collectAmount.set(+$event || 0)" />
+          </div>
+          <div class="form-group">
+            <label>Payment Mode</label>
+            <select class="form-control" [ngModel]="collectMethod()" (ngModelChange)="collectMethod.set($event)">
+              <option value="Cash">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="Card">Card</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Reference / Note (Optional)</label>
+            <input type="text" class="form-control" [ngModel]="collectRef()" (ngModelChange)="collectRef.set($event)" placeholder="e.g. UPI Ref #" />
+          </div>
+          @if (businessUpiId() && collectAmount() > 0) {
+            <app-upi-qr
+              [upiId]="businessUpiId()"
+              [businessName]="businessName()"
+              [amount]="collectAmount()"
+              [note]="'Invoice ' + collectTarget()!.invoiceNumber"
+              [compact]="true" />
+          }
+          <div class="cancel-actions">
+            <button type="button" class="btn btn-outline" (click)="collectModalOpen.set(false)">Cancel</button>
+            <button type="button" class="btn btn-primary" [disabled]="collecting() || collectAmount() <= 0" (click)="submitCollectDue()">
+              {{ collecting() ? 'Recording...' : 'Record Payment' }}
+            </button>
+          </div>
+        </div>
+      }
+    </app-modal>
   `,
   styles: [`
     .page-head { margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; color: #0f172a; } p { margin: 0; color: #64748b; } }
@@ -208,6 +266,8 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     }
     .cancel-summary { margin: 0 0 1rem; color: #0f172a; }
     .cancel-actions { display: flex; justify-content: flex-end; gap: 0.75rem; }
+    .collect-box { display: flex; flex-direction: column; gap: 0.75rem; }
+    .due-sub { font-size: 0.74rem; color: #dc2626; font-weight: 700; margin-top: 0.1rem; }
   `]
 })
 export class InvoicesComponent implements OnInit {
@@ -222,13 +282,17 @@ export class InvoicesComponent implements OnInit {
   readonly fromDate = signal('');
   readonly toDate = signal('');
   readonly datePreset = signal<'all' | 'today' | '7d' | 'month'>('all');
-  readonly statusFilter = signal<'ALL' | 'Paid' | 'Cancelled'>('ALL');
+  readonly statusFilter = signal<'ALL' | 'Paid' | 'DUES' | 'Cancelled'>('ALL');
 
   readonly visibleInvoices = computed(() => {
     const q = this.search().trim().toLowerCase();
     const status = this.statusFilter();
     return this.invoices().filter((inv) => {
-      if (status !== 'ALL' && inv.status !== status) return false;
+      if (status === 'DUES') {
+        if (inv.status === 'Cancelled' || inv.dueAmount <= 0) return false;
+      } else if (status !== 'ALL' && inv.status !== status) {
+        return false;
+      }
       if (!q) return true;
       return (
         inv.invoiceNumber.toLowerCase().includes(q) ||
@@ -240,7 +304,7 @@ export class InvoicesComponent implements OnInit {
 
   readonly visiblePaidTotal = computed(() =>
     this.visibleInvoices()
-      .filter((inv) => inv.status === 'Paid')
+      .filter((inv) => inv.status !== 'Cancelled')
       .reduce((sum, inv) => sum + inv.grandTotal, 0)
   );
 
@@ -253,6 +317,15 @@ export class InvoicesComponent implements OnInit {
   readonly cancelReason = signal('');
   readonly cancelling = signal(false);
 
+  readonly collectModalOpen = signal(false);
+  readonly collectTarget = signal<InvoiceSummary | null>(null);
+  readonly collectAmount = signal(0);
+  readonly collectMethod = signal<PaymentMethod>('Cash');
+  readonly collectRef = signal('');
+  readonly collecting = signal(false);
+  readonly businessUpiId = signal<string | null>(null);
+  readonly businessName = signal('AKNOVA Store');
+
   readonly Search = Search;
   readonly Eye = Eye;
   readonly Printer = Printer;
@@ -264,6 +337,7 @@ export class InvoicesComponent implements OnInit {
   readonly FileText = FileText;
   readonly ScrollText = ScrollText;
   readonly RefreshCw = RefreshCw;
+  readonly Wallet = Wallet;
 
   get canCancel(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
@@ -271,6 +345,13 @@ export class InvoicesComponent implements OnInit {
 
   ngOnInit(): void {
     this.load();
+    this.api.getBusinessSettings().subscribe({
+      next: (s) => {
+        this.businessUpiId.set(s.upiId || null);
+        this.businessName.set(s.businessDisplayName || this.auth.user()?.businessName || 'AKNOVA Store');
+      },
+      error: () => {}
+    });
   }
 
   applyDatePreset(preset: 'all' | 'today' | '7d' | 'month'): void {
@@ -323,6 +404,39 @@ export class InvoicesComponent implements OnInit {
     this.cancelTarget.set(inv);
     this.cancelReason.set('');
     this.cancelModalOpen.set(true);
+  }
+
+  openCollectDue(inv: InvoiceSummary): void {
+    this.collectTarget.set(inv);
+    this.collectAmount.set(inv.dueAmount);
+    this.collectMethod.set('Cash');
+    this.collectRef.set('');
+    this.collectModalOpen.set(true);
+  }
+
+  submitCollectDue(): void {
+    const inv = this.collectTarget();
+    const amount = Number(this.collectAmount());
+    if (!inv || !inv.customerId || amount <= 0 || this.collecting()) return;
+
+    this.collecting.set(true);
+    this.api.collectCustomerDue(inv.customerId, {
+      amount,
+      paymentMethod: this.collectMethod(),
+      referenceNumber: this.collectRef().trim() || undefined,
+      invoiceId: inv.id
+    }).subscribe({
+      next: () => {
+        this.collecting.set(false);
+        this.collectModalOpen.set(false);
+        this.toast.success('Due collected', `Recorded ₹${amount.toFixed(2)} for #${inv.invoiceNumber}.`);
+        this.load();
+      },
+      error: (err) => {
+        this.collecting.set(false);
+        this.toast.error('Collection failed', err?.error?.detail || 'Could not record due payment.');
+      }
+    });
   }
 
   confirmCancel(): void {

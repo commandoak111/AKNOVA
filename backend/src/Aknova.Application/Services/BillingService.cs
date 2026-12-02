@@ -87,11 +87,35 @@ public sealed class BillingService(
             settings.IsTaxInclusive);
 
         var paymentSum = request.Payments.Sum(p => p.Amount);
-        if (Math.Abs(paymentSum - calc.GrandTotal) > 0.01m)
+        if (paymentSum < 0m)
+        {
+            throw new DomainException("Payment amount cannot be negative.");
+        }
+
+        if (paymentSum > calc.GrandTotal + 0.01m)
         {
             throw new DomainException(
-                $"Total payment amount (₹{paymentSum:N2}) must match invoice grand total (₹{calc.GrandTotal:N2}).");
+                $"Total payment amount (₹{paymentSum:N2}) cannot exceed invoice grand total (₹{calc.GrandTotal:N2}).");
         }
+
+        var paidAmount = Math.Min(calc.GrandTotal, Math.Round(paymentSum, 2));
+        var dueAmount = Math.Max(0m, Math.Round(calc.GrandTotal - paidAmount, 2));
+        if (dueAmount <= 0.01m)
+        {
+            paidAmount = calc.GrandTotal;
+            dueAmount = 0m;
+        }
+
+        if (dueAmount > 0m && customer is null)
+        {
+            throw new DomainException("Please select or add a saved customer to allow credit / partial due billing.");
+        }
+
+        var status = dueAmount == 0m
+            ? InvoiceStatus.Paid
+            : paidAmount > 0m
+                ? InvoiceStatus.PartiallyPaid
+                : InvoiceStatus.Credit;
 
         var tz = TimeZoneHelper.Resolve(settings.TimeZoneId);
         var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
@@ -105,12 +129,14 @@ public sealed class BillingService(
             CreatedByUserId = userId,
             InvoiceNumber = invoiceNumber,
             InvoiceDate = DateTime.UtcNow,
-            Status = InvoiceStatus.Paid,
+            Status = status,
             IsGstInvoice = settings.IsGstRegistered,
             Subtotal = calc.Subtotal,
             DiscountAmount = calc.DiscountAmount,
             TaxAmount = calc.TaxAmount,
             GrandTotal = calc.GrandTotal,
+            PaidAmount = paidAmount,
+            DueAmount = dueAmount,
             Notes = request.Notes?.Trim()
         };
 
@@ -232,7 +258,10 @@ public sealed class BillingService(
             i.DiscountAmount,
             i.TaxAmount,
             i.GrandTotal,
-            string.Join(", ", i.Payments.Select(p => p.PaymentMethod.ToString()).Distinct())))
+            string.Join(", ", i.Payments.Select(p => p.PaymentMethod.ToString()).Distinct()),
+            i.PaidAmount,
+            i.DueAmount,
+            i.CustomerId))
             .ToList();
     }
 
@@ -280,7 +309,10 @@ public sealed class BillingService(
                 x.Id, x.ProductId, x.ProductNameSnapshot, x.HsnSacSnapshot,
                 x.Quantity, x.UnitPrice, x.DiscountAmount, x.TaxRate, x.TaxAmount, x.LineTotal)).ToList(),
             invoice.Payments.Select(p => new InvoicePaymentDto(
-                p.Id, p.PaymentMethod.ToString(), p.Amount, p.ReferenceNumber, p.PaidAt)).ToList());
+                p.Id, p.PaymentMethod.ToString(), p.Amount, p.ReferenceNumber, p.PaidAt)).ToList(),
+            invoice.PaidAmount,
+            invoice.DueAmount,
+            settings.UpiId);
     }
 
     public async Task<InvoiceDetailDto> CancelInvoiceAsync(Guid id, CancelInvoiceRequest request, CancellationToken ct = default)
@@ -326,7 +358,9 @@ public sealed class BillingService(
             }
         }
 
+        var prevStatus = invoice.Status.ToString();
         invoice.Status = InvoiceStatus.Cancelled;
+        invoice.DueAmount = 0m;
         invoice.CancelledAt = DateTime.UtcNow;
         invoice.CancelledByUserId = userId;
         invoice.CancellationReason = request.Reason.Trim();
@@ -337,7 +371,7 @@ public sealed class BillingService(
             "InvoiceCancelled",
             nameof(Invoice),
             invoice.Id.ToString(),
-            new { Status = nameof(InvoiceStatus.Paid) },
+            new { Status = prevStatus },
             new { Status = nameof(InvoiceStatus.Cancelled), invoice.CancellationReason },
             businessId,
             ct);
@@ -384,7 +418,9 @@ public sealed class BillingService(
                 i.TaxRate,
                 i.TaxAmount,
                 i.LineTotal)).ToList(),
-            detail.Payments.Select(p => new InvoicePdfPayment(p.PaymentMethod, p.Amount, p.ReferenceNumber)).ToList());
+            detail.Payments.Select(p => new InvoicePdfPayment(p.PaymentMethod, p.Amount, p.ReferenceNumber)).ToList(),
+            detail.PaidAmount,
+            detail.DueAmount);
 
         var bytes = pdfService.GenerateInvoicePdf(pdfData);
         return (bytes, $"{detail.InvoiceNumber}.pdf");

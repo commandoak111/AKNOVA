@@ -145,6 +145,19 @@ public sealed class QuestPdfInvoiceService : IInvoicePdfService
                                 r.RelativeItem().Text("Grand Total:").Bold().FontSize(12);
                                 r.ConstantItem(90).AlignRight().Text($"₹{data.GrandTotal:N2}").Bold().FontSize(12).FontColor("#1E3A8A");
                             });
+                            if (data.DueAmount > 0m)
+                            {
+                                totals.Item().PaddingTop(2).Row(r =>
+                                {
+                                    r.RelativeItem().Text("Paid:");
+                                    r.ConstantItem(90).AlignRight().Text($"₹{data.PaidAmount:N2}");
+                                });
+                                totals.Item().Row(r =>
+                                {
+                                    r.RelativeItem().Text("Balance Due:").Bold().FontColor("#DC2626");
+                                    r.ConstantItem(90).AlignRight().Text($"₹{data.DueAmount:N2}").Bold().FontColor("#DC2626");
+                                });
+                            }
                         });
                     });
                 });

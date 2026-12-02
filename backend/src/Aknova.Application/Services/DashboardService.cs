@@ -27,7 +27,7 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
         var (monthStart, _) = TimeZoneHelper.GetLocalMonthRangeUtc(localToday.Year, localToday.Month, tz);
 
         var paidMonthInvoices = await db.Invoices
-            .Where(i => i.Status == InvoiceStatus.Paid && i.InvoiceDate >= monthStart)
+            .Where(i => i.Status != InvoiceStatus.Cancelled && i.InvoiceDate >= monthStart)
             .Select(i => new { i.InvoiceDate, i.GrandTotal })
             .ToListAsync(ct);
 
@@ -35,6 +35,13 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
 
         var totalProducts = await db.Products.CountAsync(p => p.IsActive, ct);
         var totalCustomers = await db.Customers.CountAsync(c => c.IsActive, ct);
+
+        var dueInvoices = await db.Invoices
+            .Where(i => i.Status != InvoiceStatus.Cancelled && i.DueAmount > 0m && i.CustomerId != null)
+            .Select(i => new { i.CustomerId, i.DueAmount })
+            .ToListAsync(ct);
+        var totalPendingDues = dueInvoices.Sum(d => d.DueAmount);
+        var pendingDueCustomers = dueInvoices.Select(d => d.CustomerId).Distinct().Count();
 
         var lowStockEntities = await db.Products
             .Include(p => p.Category)
@@ -72,7 +79,12 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
                 i.DiscountAmount,
                 i.TaxAmount,
                 i.GrandTotal,
-                string.Join(", ", i.Payments.Select(p => p.PaymentMethod.ToString()).Distinct()))).ToList());
+                string.Join(", ", i.Payments.Select(p => p.PaymentMethod.ToString()).Distinct()),
+                i.PaidAmount,
+                i.DueAmount,
+                i.CustomerId)).ToList(),
+            totalPendingDues,
+            pendingDueCustomers);
     }
 }
 

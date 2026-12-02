@@ -173,7 +173,7 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             .Where(i => i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc)
             .ToListAsync(ct);
 
-        var paid = invoices.Where(i => i.Status == InvoiceStatus.Paid).ToList();
+        var paid = invoices.Where(i => i.Status != InvoiceStatus.Cancelled).ToList();
         var cancelledCount = invoices.Count(i => i.Status == InvoiceStatus.Cancelled);
 
         var soldProductIds = paid.SelectMany(i => i.Items).Select(it => it.ProductId).Distinct().ToList();
@@ -265,7 +265,7 @@ public sealed class SuperAdminService(
         var totalUsers = await db.Users.CountAsync(ct);
         var totalInvoices = await db.Invoices.IgnoreQueryFilters().CountAsync(ct);
         var billedVolume = await db.Invoices.IgnoreQueryFilters()
-            .Where(i => i.Status == InvoiceStatus.Paid)
+            .Where(i => i.Status != InvoiceStatus.Cancelled)
             .SumAsync(i => (decimal?)i.GrandTotal, ct) ?? 0m;
         var totalEnquiries = await db.Enquiries.CountAsync(ct);
         var openEnquiries = await db.Enquiries.CountAsync(e => e.Status != EnquiryStatus.Resolved, ct);

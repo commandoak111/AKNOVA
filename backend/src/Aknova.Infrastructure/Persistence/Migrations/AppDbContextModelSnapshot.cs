@@ -418,6 +418,10 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<decimal>("ReturnedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
@@ -482,6 +486,10 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(160)");
 
                     b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<decimal>("ReturnedQuantity")
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");
 

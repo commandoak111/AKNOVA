@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
@@ -28,7 +28,10 @@ import {
   Loader2,
   Sparkles,
   Wand2,
-  Wallet
+  Wallet,
+  Mic,
+  MicOff,
+  Camera
 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
@@ -79,7 +82,7 @@ interface HeldBill {
     <div class="page-head no-print">
       <div>
         <h1>POS Sales Billing</h1>
-        <p>Press <kbd>F2</kbd> to scan barcode/search, <kbd>Ctrl+Enter</kbd> to complete sale, or hold &amp; resume bills.</p>
+        <p>Press <kbd>F2</kbd> to search, <kbd>F4</kbd> / <kbd>Alt+V</kbd> for voice add, <kbd>Ctrl+Enter</kbd> to complete sale.</p>
       </div>
       <div class="head-badges">
         <button
@@ -133,6 +136,22 @@ interface HeldBill {
             <input type="checkbox" [ngModel]="inStockOnly()" (ngModelChange)="inStockOnly.set($event)" />
             <span>In Stock</span>
           </label>
+          <button
+            type="button"
+            class="btn btn-icon-sm"
+            [class.btn-danger]="voiceListening()"
+            [class.btn-outline]="!voiceListening()"
+            [appTooltip]="voiceListening() ? 'Stop Voice Input (F4 / Alt+V)' : 'Voice Add Items (F4 / Alt+V)'"
+            (click)="toggleVoiceOrder()">
+            <lucide-icon [img]="voiceListening() ? MicOff : Mic" [size]="16" />
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline btn-icon-sm"
+            appTooltip="Camera Barcode Scanner"
+            (click)="openBarcodeScanner()">
+            <lucide-icon [img]="Camera" [size]="16" />
+          </button>
         </div>
 
         @if (categories().length > 0) {
@@ -514,7 +533,7 @@ interface HeldBill {
             class="btn btn-accent btn-icon-lg complete-btn"
             appTooltip="Complete Sale & Generate Bill (Ctrl+Enter)"
             [disabled]="cart().length === 0 || submitting()"
-            (click)="submitInvoice()">
+            (click)="requestCompleteSale()">
             @if (submitting()) {
               <lucide-icon [img]="Loader2" [size]="20" class="spin-icon" />
             } @else {
@@ -524,6 +543,60 @@ interface HeldBill {
         </div>
       </div>
     </div>
+
+    <!-- Confirm Complete Sale Modal -->
+    <app-modal
+      [open]="confirmSaleModalOpen()"
+      title="Confirm Complete Sale"
+      [subtitle]="(selectedCustomer()?.name || 'Walk-in Customer') + ' • ' + cart().length + ' item(s) (' + totalUnits() + ' units)'"
+      maxWidth="480px"
+      (closed)="confirmSaleModalOpen.set(false)">
+      <div class="confirm-sale-box">
+        <div class="confirm-items-list">
+          @for (line of cart(); track line.product.id) {
+            <div class="confirm-item-row">
+              <span>{{ line.quantity }} × {{ line.product.name }}</span>
+              <strong>{{ ((line.quantity * line.product.sellingPrice) - line.discountAmount) | inr:true }}</strong>
+            </div>
+          }
+        </div>
+
+        <div class="confirm-totals-box">
+          <div>
+            <span>Payment Mode</span>
+            <strong>{{ confirmPaymentSummary() }}</strong>
+          </div>
+          @if (cashChange() > 0) {
+            <div class="confirm-change">
+              <span>Cash Return</span>
+              <strong>{{ cashChange() | inr:true }}</strong>
+            </div>
+          }
+          @if (paymentBalance() > 0.01) {
+            <div class="confirm-due">
+              <span>Credit / Udhaar Due</span>
+              <strong>{{ paymentBalance() | inr:true }}</strong>
+            </div>
+          }
+          <div class="confirm-grand">
+            <span>Grand Total</span>
+            <strong>{{ totals().grandTotal | inr:true }}</strong>
+          </div>
+        </div>
+
+        <div class="confirm-actions">
+          <button type="button" class="btn btn-outline" [disabled]="submitting()" (click)="confirmSaleModalOpen.set(false)">Cancel</button>
+          <button type="button" class="btn btn-primary" [disabled]="submitting()" (click)="submitInvoice()">
+            @if (submitting()) {
+              <lucide-icon [img]="Loader2" [size]="16" class="spin-icon" />
+            } @else {
+              <lucide-icon [img]="CheckCircle2" [size]="16" />
+            }
+            <span>{{ submitting() ? 'Generating Bill...' : 'Confirm & Generate Bill' }}</span>
+          </button>
+        </div>
+      </div>
+    </app-modal>
 
     <!-- Quick Add Customer Modal -->
     <app-modal [open]="quickCustOpen()" title="Quick Add Customer" (closed)="quickCustOpen.set(false)">
@@ -664,6 +737,39 @@ interface HeldBill {
             }
           </div>
         }
+      </div>
+    </app-modal>
+
+    <!-- Camera Barcode Scanner Modal -->
+    <app-modal
+      [open]="scannerModalOpen()"
+      title="Camera Barcode Scanner"
+      subtitle="Point camera at product barcode / QR, or type/paste barcode below."
+      maxWidth="460px"
+      (closed)="closeBarcodeScanner()">
+      <div class="paste-order-box">
+        @if (scannerError()) {
+          <div class="unmatched-box">
+            <small>{{ scannerError() }}</small>
+          </div>
+        } @else {
+          <div class="scanner-viewport">
+            <video #scannerVideo autoplay playsinline muted class="scanner-video"></video>
+          </div>
+        }
+        <div class="form-group" style="margin-bottom:0">
+          <label>Manual Barcode / SKU Entry</label>
+          <div style="display:flex;gap:0.5rem">
+            <input
+              type="text"
+              class="form-control"
+              placeholder="Scan or type barcode..."
+              [ngModel]="manualBarcode()"
+              (ngModelChange)="manualBarcode.set($event)"
+              (keydown.enter)="submitManualBarcode()" />
+            <button type="button" class="btn btn-primary btn-sm" (click)="submitManualBarcode()">Add</button>
+          </div>
+        </div>
       </div>
     </app-modal>
 
@@ -1386,16 +1492,94 @@ interface HeldBill {
       justify-content: flex-end;
       margin-top: 0.35rem;
     }
+
+    .scanner-viewport {
+      border-radius: 10px;
+      overflow: hidden;
+      background: #0f172a;
+      aspect-ratio: 4 / 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .scanner-video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .confirm-sale-box {
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .confirm-items-list {
+      max-height: 185px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      padding: 0.65rem 0.75rem;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+
+    .confirm-item-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.86rem;
+      color: #0f172a;
+    }
+
+    .confirm-totals-box {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      font-size: 0.88rem;
+      color: #475569;
+
+      > div {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .confirm-change strong { color: #059669; }
+      .confirm-due strong { color: #b45309; }
+
+      .confirm-grand {
+        margin-top: 0.25rem;
+        padding-top: 0.5rem;
+        border-top: 1px dashed #cbd5e1;
+        font-size: 1.05rem;
+        font-weight: 800;
+        color: #1e3a8a;
+      }
+    }
+
+    .confirm-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.65rem;
+      padding-top: 0.25rem;
+    }
   `]
 })
-export class PosBillingComponent implements OnInit {
+export class PosBillingComponent implements OnInit, OnDestroy {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
+  private readonly zone = inject(NgZone);
 
   @ViewChild('searchInput') searchInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('scannerVideo') scannerVideo?: ElementRef<HTMLVideoElement>;
   readonly Math = Math;
 
   readonly products = signal<Product[]>([]);
@@ -1414,6 +1598,13 @@ export class PosBillingComponent implements OnInit {
   readonly payments = signal<PaymentEntry[]>([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
   readonly cashReceived = signal<number | null>(null);
   readonly submitting = signal(false);
+  readonly confirmSaleModalOpen = signal(false);
+
+  readonly confirmPaymentSummary = computed(() => {
+    const active = this.payments().filter((p) => p.amount > 0);
+    if (active.length === 0) return 'Full Credit';
+    return active.map((p) => `${p.method} (₹${Number(p.amount).toFixed(2)})`).join(' + ');
+  });
 
   readonly heldBills = signal<HeldBill[]>([]);
   readonly heldModalOpen = signal(false);
@@ -1430,6 +1621,14 @@ export class PosBillingComponent implements OnInit {
   readonly pasteOrderText = signal('');
   readonly parsingOrder = signal(false);
   readonly parsedOrderResult = signal<AiParsedOrderResult | null>(null);
+
+  readonly voiceListening = signal(false);
+  readonly scannerModalOpen = signal(false);
+  readonly scannerError = signal('');
+  readonly manualBarcode = signal('');
+  private speechRecognition: { stop: () => void; abort: () => void } | null = null;
+  private cameraStream: MediaStream | null = null;
+  private barcodePollTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly posDueModalOpen = signal(false);
   readonly posDueAmount = signal(0);
@@ -1463,6 +1662,9 @@ export class PosBillingComponent implements OnInit {
   readonly Sparkles = Sparkles;
   readonly Wand2 = Wand2;
   readonly Wallet = Wallet;
+  readonly Mic = Mic;
+  readonly MicOff = MicOff;
+  readonly Camera = Camera;
 
   readonly custForm = this.fb.nonNullable.group({
     name: ['', [Validators.required]],
@@ -1580,9 +1782,20 @@ export class PosBillingComponent implements OnInit {
     if (event.key === 'F2') {
       event.preventDefault();
       this.searchInput?.nativeElement.focus();
+    } else if (
+      (event.key === 'F4' || (event.altKey && event.key.toLowerCase() === 'v')) &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
+      event.preventDefault();
+      this.toggleVoiceOrder();
     } else if (event.ctrlKey && event.key === 'Enter' && this.cart().length > 0 && !this.submitting()) {
       event.preventDefault();
-      this.submitInvoice();
+      if (this.confirmSaleModalOpen()) {
+        this.submitInvoice();
+      } else {
+        this.requestCompleteSale();
+      }
     }
   }
 
@@ -1633,20 +1846,33 @@ export class PosBillingComponent implements OnInit {
     this.toast.info('Cart cleared');
   }
 
+  ngOnDestroy(): void {
+    this.stopVoiceRecognition();
+    this.stopCameraStream();
+  }
+
   handleSearchEnter(): void {
-    const term = this.searchTerm().trim().toLowerCase();
+    const term = this.searchTerm().trim();
     if (!term) return;
+    if (this.tryAddByCodeOrSingleMatch(term, true)) {
+      this.searchTerm.set('');
+    }
+  }
+
+  private tryAddByCodeOrSingleMatch(rawCode: string, allowFilteredFallback: boolean): boolean {
+    const term = rawCode.trim().toLowerCase();
+    if (!term) return false;
     const active = this.products().filter((p) => p.isActive && p.currentStock > 0);
     const exact = active.find(
       (p) => p.barcode?.toLowerCase() === term || p.sku?.toLowerCase() === term
     );
-    const matches = this.filteredProducts().filter((p) => p.currentStock > 0);
+    const matches = allowFilteredFallback
+      ? this.filteredProducts().filter((p) => p.currentStock > 0)
+      : active.filter((p) => p.name.toLowerCase().includes(term));
     const target = exact ?? (matches.length === 1 ? matches[0] : undefined);
-
-    if (target) {
-      this.addToCart(target);
-      this.searchTerm.set('');
-    }
+    if (!target) return false;
+    this.addToCart(target);
+    return true;
   }
 
   addToCart(product: Product): void {
@@ -1848,28 +2074,43 @@ export class PosBillingComponent implements OnInit {
     }
   }
 
-  submitInvoice(): void {
+  requestCompleteSale(): void {
+    if (this.submitting()) return;
+    if (this.validateBeforeSubmit()) {
+      this.confirmSaleModalOpen.set(true);
+    }
+  }
+
+  private validateBeforeSubmit(): PaymentEntry[] | null {
     const items = this.cart();
-    if (items.length === 0) return;
+    if (items.length === 0) return null;
 
     const balance = this.paymentBalance();
     const hasCustomer = Boolean(this.selectedCustomerId());
 
     if (balance < -0.01) {
       this.toast.error('Overpayment', 'Payment total cannot exceed the Grand Total.');
-      return;
+      return null;
     }
 
     if (balance > 0.01 && !hasCustomer) {
       this.toast.error('Customer required for credit', 'Select or add a customer to allow partial payment / due billing.');
-      return;
+      return null;
     }
 
     const validPayments = this.payments().filter((p) => p.amount > 0);
     if (validPayments.length === 0 && !hasCustomer) {
       this.toast.error('Payment required', 'Enter at least one payment amount.');
-      return;
+      return null;
     }
+
+    return validPayments;
+  }
+
+  submitInvoice(): void {
+    const validPayments = this.validateBeforeSubmit();
+    if (!validPayments) return;
+    const items = this.cart();
 
     this.submitting.set(true);
     this.api
@@ -1891,6 +2132,7 @@ export class PosBillingComponent implements OnInit {
       .subscribe({
         next: (invoice) => {
           this.submitting.set(false);
+          this.confirmSaleModalOpen.set(false);
           this.createdInvoice.set(invoice);
           this.invoiceModalOpen.set(true);
           this.cart.set([]);
@@ -1977,6 +2219,19 @@ export class PosBillingComponent implements OnInit {
     const res = this.parsedOrderResult();
     if (!res || res.matchedItems.length === 0) return;
 
+    const addedCount = this.applyAiMatchesToCart(res);
+    this.pasteOrderModalOpen.set(false);
+    this.pasteOrderText.set('');
+    this.parsedOrderResult.set(null);
+
+    if (addedCount > 0) {
+      this.toast.success('AI Order Applied', `Added ${addedCount} matched product(s) to cart.`);
+    } else {
+      this.toast.error('Out of stock', 'None of the matched items currently have available stock.');
+    }
+  }
+
+  private applyAiMatchesToCart(res: AiParsedOrderResult): number {
     const productMap = new Map(this.products().map((p) => [p.id, p]));
     let addedCount = 0;
 
@@ -1996,15 +2251,202 @@ export class PosBillingComponent implements OnInit {
       addedCount++;
     }
 
-    this.syncSinglePaymentAmount();
-    this.pasteOrderModalOpen.set(false);
-    this.pasteOrderText.set('');
-    this.parsedOrderResult.set(null);
-
     if (addedCount > 0) {
-      this.toast.success('AI Order Applied', `Added ${addedCount} matched product(s) to cart.`);
-    } else {
-      this.toast.error('Out of stock', 'None of the matched items currently have available stock.');
+      this.syncSinglePaymentAmount();
+    }
+    return addedCount;
+  }
+
+  toggleVoiceOrder(): void {
+    if (this.voiceListening()) {
+      this.stopVoiceRecognition();
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+        abort: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+        abort: () => void;
+      };
+    };
+
+    const RecognitionCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!RecognitionCtor) {
+      this.toast.info('Voice unsupported in this browser', 'Opening AI text order entry instead.');
+      this.openPasteOrderModal();
+      return;
+    }
+
+    const recognition = new RecognitionCtor();
+    recognition.lang = 'en-IN';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    this.speechRecognition = recognition;
+    this.voiceListening.set(true);
+    this.toast.info('Listening...', 'Speak items clearly (e.g. "two bread and 3 oil").');
+
+    recognition.onresult = (event) => {
+      const spoken = event.results[0]?.[0]?.transcript?.trim() ?? '';
+      this.zone.run(() => {
+        this.voiceListening.set(false);
+        if (!spoken) return;
+
+        this.api.parseNaturalOrder(spoken).subscribe({
+          next: (res) => {
+            const added = this.applyAiMatchesToCart(res);
+            if (added > 0) {
+              const summary = res.matchedItems
+                .map((m) => `${m.quantity}× ${m.productName}`)
+                .slice(0, 4)
+                .join(', ');
+              this.toast.success('Voice Added', summary);
+            } else {
+              this.pasteOrderText.set(spoken);
+              this.parsedOrderResult.set(res);
+              this.pasteOrderModalOpen.set(true);
+            }
+          },
+          error: () => this.toast.error('Voice parse failed', `Heard "${spoken}" but could not match items.`)
+        });
+      });
+    };
+
+    recognition.onerror = () => {
+      this.zone.run(() => {
+        this.voiceListening.set(false);
+        this.toast.error('Microphone error', 'Allow microphone permission or try AI text order.');
+      });
+    };
+
+    recognition.onend = () => {
+      this.zone.run(() => {
+        this.voiceListening.set(false);
+      });
+    };
+
+    recognition.start();
+  }
+
+  private stopVoiceRecognition(): void {
+    try {
+      this.speechRecognition?.stop();
+    } catch {
+      // Ignore already stopped speech recognition instances
+    }
+    this.speechRecognition = null;
+    this.voiceListening.set(false);
+  }
+
+  async openBarcodeScanner(): Promise<void> {
+    this.scannerError.set('');
+    this.manualBarcode.set('');
+    this.scannerModalOpen.set(true);
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this.scannerError.set('Camera access is unavailable here. Use manual barcode entry below.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      this.cameraStream = stream;
+      setTimeout(() => {
+        const videoEl = this.scannerVideo?.nativeElement;
+        if (!videoEl || !this.cameraStream) return;
+        videoEl.srcObject = this.cameraStream;
+        void videoEl.play();
+        this.startBarcodePolling(videoEl);
+      }, 60);
+    } catch {
+      this.scannerError.set('Camera permission denied or no camera found. Use manual barcode entry below.');
+    }
+  }
+
+  private startBarcodePolling(videoEl: HTMLVideoElement): void {
+    const Detector = (window as unknown as {
+      BarcodeDetector?: new (opts: { formats: string[] }) => {
+        detect: (src: HTMLVideoElement) => Promise<{ rawValue: string }[]>;
+      };
+    }).BarcodeDetector;
+
+    if (!Detector) {
+      this.scannerError.set('Camera live preview active (browser lacks BarcodeDetector). Enter barcode below.');
+      return;
+    }
+
+    const detector = new Detector({
+      formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code']
+    });
+    let lastCode = '';
+    let lastScannedAt = 0;
+
+    this.barcodePollTimer = setInterval(async () => {
+      if (videoEl.readyState < 2) return;
+      try {
+        const codes = await detector.detect(videoEl);
+        const raw = codes[0]?.rawValue?.trim();
+        if (!raw) return;
+        const now = Date.now();
+        if (raw === lastCode && now - lastScannedAt < 1200) return;
+        lastCode = raw;
+        lastScannedAt = now;
+        this.handleScannedCode(raw);
+      } catch {
+        // Skip transient frame decode errors
+      }
+    }, 260);
+  }
+
+  submitManualBarcode(): void {
+    const code = this.manualBarcode().trim();
+    if (!code) return;
+    if (this.handleScannedCode(code)) {
+      this.manualBarcode.set('');
+    }
+  }
+
+  private handleScannedCode(rawCode: string): boolean {
+    if (this.tryAddByCodeOrSingleMatch(rawCode, false)) {
+      this.toast.success('Barcode Scanned', `Added item matching "${rawCode}"`);
+      return true;
+    }
+    this.toast.error('Not found / out of stock', `No active stock match for "${rawCode}"`);
+    return false;
+  }
+
+  closeBarcodeScanner(): void {
+    this.stopCameraStream();
+    this.scannerModalOpen.set(false);
+  }
+
+  private stopCameraStream(): void {
+    if (this.barcodePollTimer) {
+      clearInterval(this.barcodePollTimer);
+      this.barcodePollTimer = null;
+    }
+    if (this.cameraStream) {
+      for (const track of this.cameraStream.getTracks()) {
+        track.stop();
+      }
+      this.cameraStream = null;
     }
   }
 

@@ -1,8 +1,10 @@
 import { Component, HostListener, inject, signal } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { LucideAngularModule, Menu, X, Layers, ArrowRight, Mail, Phone, MapPin, MessageCircle, Sparkles } from 'lucide-angular';
 import { ChatWidgetComponent } from '../../../shared/components/chat-widget/chat-widget.component';
 import { SiteConfigService } from '../../../core/services/site-config.service';
+import { AuthService } from '../../../core/services/auth.service';
+import { ToastService } from '../../../core/services/toast.service';
 
 @Component({
   selector: 'app-marketing-layout',
@@ -13,9 +15,13 @@ import { SiteConfigService } from '../../../core/services/site-config.service';
 })
 export class MarketingLayoutComponent {
   readonly siteConfig = inject(SiteConfigService);
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly toast = inject(ToastService);
   readonly brand = this.siteConfig.brand;
   readonly mobileMenuOpen = signal(false);
   readonly scrollProgress = signal(0);
+  readonly demoLoading = signal(false);
 
   @HostListener('window:scroll')
   onScroll(): void {
@@ -58,5 +64,10 @@ export class MarketingLayoutComponent {
 
   closeMobileMenu(): void {
     this.mobileMenuOpen.set(false);
+  }
+
+  launchLiveDemo(): void {
+    this.closeMobileMenu();
+    this.auth.launchDemo(this.demoLoading);
   }
 }

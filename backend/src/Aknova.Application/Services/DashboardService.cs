@@ -28,7 +28,7 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
 
         var paidMonthInvoices = await db.Invoices
             .Where(i => i.Status != InvoiceStatus.Cancelled && i.InvoiceDate >= monthStart)
-            .Select(i => new { i.InvoiceDate, i.GrandTotal })
+            .Select(i => new { i.InvoiceDate, NetTotal = i.GrandTotal - i.ReturnedAmount })
             .ToListAsync(ct);
 
         var todayList = paidMonthInvoices.Where(i => i.InvoiceDate >= todayStart).ToList();
@@ -60,9 +60,9 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
             .ToListAsync(ct);
 
         return new DashboardSummaryDto(
-            todayList.Sum(x => x.GrandTotal),
+            todayList.Sum(x => x.NetTotal),
             todayList.Count,
-            paidMonthInvoices.Sum(x => x.GrandTotal),
+            paidMonthInvoices.Sum(x => x.NetTotal),
             paidMonthInvoices.Count,
             totalProducts,
             lowStockCount,
@@ -82,7 +82,8 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
                 string.Join(", ", i.Payments.Select(p => p.PaymentMethod.ToString()).Distinct()),
                 i.PaidAmount,
                 i.DueAmount,
-                i.CustomerId)).ToList(),
+                i.CustomerId,
+                i.ReturnedAmount)).ToList(),
             totalPendingDues,
             pendingDueCustomers);
     }

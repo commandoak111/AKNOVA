@@ -65,6 +65,14 @@ public sealed class InvoicesController(IBillingService billingService) : Control
         CancellationToken ct)
         => Ok(await billingService.CancelInvoiceAsync(id, request, ct));
 
+    [HttpPost("{id:guid}/return")]
+    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    public async Task<ActionResult<InvoiceDetailDto>> ReturnItems(
+        Guid id,
+        [FromBody] ReturnInvoiceRequest request,
+        CancellationToken ct)
+        => Ok(await billingService.ReturnItemsAsync(id, request, ct));
+
     [HttpGet("{id:guid}/pdf")]
     [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
     public async Task<IActionResult> DownloadPdf(Guid id, CancellationToken ct)

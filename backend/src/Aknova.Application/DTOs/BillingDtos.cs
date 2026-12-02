@@ -117,6 +117,16 @@ public sealed record CancelInvoiceRequest(
     [Required, MinLength(3), MaxLength(400)] string Reason
 );
 
+public sealed record ReturnInvoiceItemRequest(
+    [Required] Guid InvoiceItemId,
+    [Range(0.001, 100000)] decimal Quantity
+);
+
+public sealed record ReturnInvoiceRequest(
+    [Required, MinLength(1)] IReadOnlyList<ReturnInvoiceItemRequest> Items,
+    [Required, MinLength(3), MaxLength(400)] string Reason
+);
+
 public sealed record InvoiceItemDto(
     Guid Id,
     Guid ProductId,
@@ -127,7 +137,8 @@ public sealed record InvoiceItemDto(
     decimal DiscountAmount,
     decimal TaxRate,
     decimal TaxAmount,
-    decimal LineTotal
+    decimal LineTotal,
+    decimal ReturnedQuantity = 0m
 );
 
 public sealed record InvoicePaymentDto(
@@ -152,7 +163,8 @@ public sealed record InvoiceSummaryDto(
     string PaymentMethodsSummary,
     decimal PaidAmount = 0m,
     decimal DueAmount = 0m,
-    Guid? CustomerId = null
+    Guid? CustomerId = null,
+    decimal ReturnedAmount = 0m
 );
 
 public sealed record InvoiceDetailDto(
@@ -184,7 +196,8 @@ public sealed record InvoiceDetailDto(
     IReadOnlyList<InvoicePaymentDto> Payments,
     decimal PaidAmount = 0m,
     decimal DueAmount = 0m,
-    string? BusinessUpiId = null
+    string? BusinessUpiId = null,
+    decimal ReturnedAmount = 0m
 );
 
 public sealed record DashboardSummaryDto(

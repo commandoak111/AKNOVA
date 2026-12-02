@@ -305,7 +305,7 @@ public sealed class CustomerService(
                 c.Gstin,
                 c.IsActive,
                 c.Invoices.Count(i => i.Status != InvoiceStatus.Cancelled),
-                c.Invoices.Where(i => i.Status != InvoiceStatus.Cancelled).Sum(i => (decimal?)i.GrandTotal) ?? 0m,
+                c.Invoices.Where(i => i.Status != InvoiceStatus.Cancelled).Sum(i => (decimal?)(i.GrandTotal - i.ReturnedAmount)) ?? 0m,
                 c.Invoices.Where(i => i.Status != InvoiceStatus.Cancelled).Sum(i => (decimal?)i.DueAmount) ?? 0m))
             .ToListAsync(ct);
     }
@@ -440,7 +440,7 @@ public sealed class CustomerService(
             customer.Gstin,
             customer.IsActive,
             activeInvoices.Count,
-            activeInvoices.Sum(i => i.GrandTotal),
+            activeInvoices.Sum(i => i.GrandTotal - i.ReturnedAmount),
             activeInvoices.Sum(i => i.DueAmount));
     }
 }

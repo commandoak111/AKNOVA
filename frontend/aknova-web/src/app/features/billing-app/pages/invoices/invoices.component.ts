@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, Search, Eye, Printer, FileDown, Ban, X, MessageCircle, CalendarCheck, FileText, ScrollText, RefreshCw, Wallet } from 'lucide-angular';
+import { LucideAngularModule, Search, Eye, Printer, FileDown, Ban, X, MessageCircle, CalendarCheck, FileText, ScrollText, RefreshCw, Wallet, RotateCcw } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -113,6 +113,9 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
                 </td>
                 <td>
                   <strong>{{ inv.grandTotal | inr:true }}</strong>
+                  @if ((inv.returnedAmount ?? 0) > 0) {
+                    <div class="ret-sub">Returned: -{{ inv.returnedAmount | inr:true }}</div>
+                  }
                   @if (inv.dueAmount > 0 && inv.status !== 'Cancelled') {
                     <div class="due-sub">Due: {{ inv.dueAmount | inr:true }}</div>
                   }
@@ -131,6 +134,9 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
                       <lucide-icon [img]="FileDown" [size]="15" />
                     </button>
                     @if (inv.status !== 'Cancelled' && canCancel) {
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Return Items (Partial)" (click)="openReturn(inv)">
+                        <lucide-icon [img]="RotateCcw" [size]="15" />
+                      </button>
                       <button type="button" class="btn btn-danger btn-icon-sm" appTooltip="Cancel Invoice & Restore Stock" (click)="openCancel(inv)">
                         <lucide-icon [img]="Ban" [size]="15" />
                       </button>
@@ -243,6 +249,84 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
         </div>
       }
     </app-modal>
+
+    <app-modal
+      [open]="returnModalOpen()"
+      [title]="returnTarget() ? 'Partial / Item Return — #' + returnTarget()!.invoiceNumber : 'Return Items'"
+      subtitle="Returned quantities restore stock immediately and reduce credit due before cash/UPI refund."
+      maxWidth="700px"
+      (closed)="returnModalOpen.set(false)">
+      @if (returnTarget()) {
+        <div class="return-box">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th class="num">Billed</th>
+                <th class="num">Returned</th>
+                <th class="num">Return Qty</th>
+                <th class="num">Credit Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of returnTarget()!.items; track item.id) {
+                <tr>
+                  <td>
+                    <strong>{{ item.productName }}</strong>
+                    <div class="item-rate">{{ (item.lineTotal / item.quantity) | inr:true }} / unit</div>
+                  </td>
+                  <td class="num">{{ item.quantity }}</td>
+                  <td class="num">{{ item.returnedQuantity ?? 0 }}</td>
+                  <td class="num" style="width:110px">
+                    @if (returnableQty(item) > 0) {
+                      <input
+                        type="number"
+                        class="form-control qty-ret-input"
+                        min="0"
+                        step="1"
+                        [max]="returnableQty(item)"
+                        [ngModel]="returnQtys()[item.id] || 0"
+                        (ngModelChange)="setReturnQty(item.id, +$event || 0, returnableQty(item))" />
+                    } @else {
+                      <span class="ret-done">Fully returned</span>
+                    }
+                  </td>
+                  <td class="num">
+                    <strong>{{ estimateLineRefund(item) | inr:true }}</strong>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+
+          <div class="return-summary">
+            <span>Estimated Refund / Due Reduction:</span>
+            <strong>{{ totalEstimatedRefund() | inr:true }}</strong>
+          </div>
+
+          <div class="form-group">
+            <label>Return Reason *</label>
+            <input
+              type="text"
+              class="form-control"
+              [ngModel]="returnReason()"
+              (ngModelChange)="returnReason.set($event)"
+              placeholder="e.g. Damaged pack / size exchange / unused" />
+          </div>
+
+          <div class="cancel-actions">
+            <button type="button" class="btn btn-outline" (click)="returnModalOpen.set(false)">Close</button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              [disabled]="returning() || totalEstimatedRefund() <= 0"
+              (click)="confirmReturn()">
+              {{ returning() ? 'Processing...' : 'Confirm Item Return' }}
+            </button>
+          </div>
+        </div>
+      }
+    </app-modal>
   `,
   styles: [`
     .page-head { margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; color: #0f172a; } p { margin: 0; color: #64748b; } }
@@ -267,7 +351,17 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
     .cancel-summary { margin: 0 0 1rem; color: #0f172a; }
     .cancel-actions { display: flex; justify-content: flex-end; gap: 0.75rem; }
     .collect-box { display: flex; flex-direction: column; gap: 0.75rem; }
+    .return-box { display: flex; flex-direction: column; gap: 0.85rem; }
+    .qty-ret-input { width: 88px; text-align: right; padding: 0.35rem 0.5rem; margin-left: auto; }
+    .item-rate { font-size: 0.74rem; color: #64748b; }
+    .ret-done { font-size: 0.75rem; color: #94a3b8; }
+    .return-summary {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 0.65rem 0.9rem; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a;
+      color: #92400e; font-size: 0.9rem;
+    }
     .due-sub { font-size: 0.74rem; color: #dc2626; font-weight: 700; margin-top: 0.1rem; }
+    .ret-sub { font-size: 0.74rem; color: #b45309; font-weight: 700; margin-top: 0.1rem; }
   `]
 })
 export class InvoicesComponent implements OnInit {
@@ -305,7 +399,7 @@ export class InvoicesComponent implements OnInit {
   readonly visiblePaidTotal = computed(() =>
     this.visibleInvoices()
       .filter((inv) => inv.status !== 'Cancelled')
-      .reduce((sum, inv) => sum + inv.grandTotal, 0)
+      .reduce((sum, inv) => sum + Math.max(0, inv.grandTotal - (inv.returnedAmount ?? 0)), 0)
   );
 
   readonly detailModalOpen = signal(false);
@@ -316,6 +410,18 @@ export class InvoicesComponent implements OnInit {
   readonly cancelTarget = signal<InvoiceSummary | null>(null);
   readonly cancelReason = signal('');
   readonly cancelling = signal(false);
+
+  readonly returnModalOpen = signal(false);
+  readonly returnTarget = signal<InvoiceDetail | null>(null);
+  readonly returnQtys = signal<Record<string, number>>({});
+  readonly returnReason = signal('');
+  readonly returning = signal(false);
+
+  readonly totalEstimatedRefund = computed(() => {
+    const target = this.returnTarget();
+    if (!target) return 0;
+    return target.items.reduce((sum, item) => sum + this.estimateLineRefund(item), 0);
+  });
 
   readonly collectModalOpen = signal(false);
   readonly collectTarget = signal<InvoiceSummary | null>(null);
@@ -338,6 +444,7 @@ export class InvoicesComponent implements OnInit {
   readonly ScrollText = ScrollText;
   readonly RefreshCw = RefreshCw;
   readonly Wallet = Wallet;
+  readonly RotateCcw = RotateCcw;
 
   get canCancel(): boolean {
     return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
@@ -404,6 +511,67 @@ export class InvoicesComponent implements OnInit {
     this.cancelTarget.set(inv);
     this.cancelReason.set('');
     this.cancelModalOpen.set(true);
+  }
+
+  openReturn(inv: InvoiceSummary): void {
+    this.api.getInvoice(inv.id).subscribe({
+      next: (detail) => {
+        this.returnTarget.set(detail);
+        this.returnQtys.set({});
+        this.returnReason.set('');
+        this.returnModalOpen.set(true);
+      },
+      error: () => this.toast.error('Load failed', 'Could not fetch invoice items for return.')
+    });
+  }
+
+  returnableQty(item: { quantity: number; returnedQuantity?: number }): number {
+    return Math.max(0, Number((item.quantity - (item.returnedQuantity ?? 0)).toFixed(3)));
+  }
+
+  setReturnQty(itemId: string, qty: number, maxQty: number): void {
+    const clamped = Math.max(0, Math.min(maxQty, qty));
+    this.returnQtys.update((prev) => ({ ...prev, [itemId]: clamped }));
+  }
+
+  estimateLineRefund(item: { id: string; quantity: number; lineTotal: number }): number {
+    const retQty = this.returnQtys()[item.id] ?? 0;
+    if (retQty <= 0 || item.quantity <= 0) return 0;
+    return Number(((item.lineTotal / item.quantity) * retQty).toFixed(2));
+  }
+
+  confirmReturn(): void {
+    const target = this.returnTarget();
+    if (!target || this.returning()) return;
+
+    const items = target.items
+      .map((item) => ({ invoiceItemId: item.id, quantity: this.returnQtys()[item.id] ?? 0 }))
+      .filter((x) => x.quantity > 0);
+
+    if (items.length === 0) {
+      this.toast.error('Quantity needed', 'Enter return quantity for at least one item.');
+      return;
+    }
+
+    const reason = this.returnReason().trim();
+    if (reason.length < 3) {
+      this.toast.error('Reason required', 'Enter a brief return reason (at least 3 characters).');
+      return;
+    }
+
+    this.returning.set(true);
+    this.api.returnInvoiceItems(target.id, { items, reason }).subscribe({
+      next: () => {
+        this.returning.set(false);
+        this.returnModalOpen.set(false);
+        this.toast.success('Items returned', 'Stock restored and invoice totals updated.');
+        this.load();
+      },
+      error: (err) => {
+        this.returning.set(false);
+        this.toast.error('Return failed', err?.error?.detail || 'Could not process partial return.');
+      }
+    });
   }
 
   openCollectDue(inv: InvoiceSummary): void {

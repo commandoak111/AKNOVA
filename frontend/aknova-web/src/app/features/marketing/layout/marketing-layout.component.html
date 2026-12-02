@@ -36,6 +36,10 @@
     </nav>
 
     <div class="header-actions">
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="demoLoading()" (click)="launchLiveDemo()">
+        <lucide-icon [img]="Sparkles" [size]="14" />
+        <span>{{ demoLoading() ? 'Opening...' : 'Live Demo' }}</span>
+      </button>
       <a routerLink="/auth/login" class="btn btn-ghost btn-sm">Login</a>
       <a routerLink="/auth/register" class="btn btn-accent btn-sm">
         <span>Start Free Trial</span>
@@ -57,6 +61,9 @@
       </a>
       }
       <div class="mobile-drawer-actions">
+        <button type="button" class="btn btn-outline" [disabled]="demoLoading()" (click)="launchLiveDemo()">
+          {{ demoLoading() ? 'Opening Demo...' : '1-Click Live Demo' }}
+        </button>
         <a routerLink="/auth/login" class="btn btn-outline" (click)="closeMobileMenu()">Login to App</a>
         <a routerLink="/auth/register" class="btn btn-accent" (click)="closeMobileMenu()">Start Free Trial</a>
       </div>

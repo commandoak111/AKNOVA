@@ -14,6 +14,7 @@ public interface IReportService
     Task<SalesReportDto> GetDailyReportAsync(DateOnly date, CancellationToken ct = default);
     Task<SalesReportDto> GetMonthlyReportAsync(int year, int month, CancellationToken ct = default);
     Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default);
+    Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default);
     Task<IReadOnlyList<AuditLogDto>> GetAuditLogsAsync(CancellationToken ct = default);
     Task<byte[]> ExportTenantBackupJsonAsync(CancellationToken ct = default);
 }
@@ -48,21 +49,27 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return await BuildReportAsync(label, start, end, tz, ct);
     }
 
-    public async Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default)
+    private async Task<(TimeZoneInfo Tz, DateTime StartUtc, DateTime EndUtc)> ResolveDateRangeAsync(
+        DateOnly? date,
+        int? year,
+        int? month,
+        CancellationToken ct)
     {
         var tz = await GetBusinessTimeZoneAsync(ct);
-        DateTime startUtc;
-        DateTime endUtc;
-
         if (date.HasValue)
         {
-            (startUtc, endUtc) = TimeZoneHelper.GetLocalDayRangeUtc(date.Value, tz);
+            var (s, e) = TimeZoneHelper.GetLocalDayRangeUtc(date.Value, tz);
+            return (tz, s, e);
         }
-        else
-        {
-            var localToday = TimeZoneHelper.GetLocalToday(tz);
-            (startUtc, endUtc) = TimeZoneHelper.GetLocalMonthRangeUtc(year ?? localToday.Year, month ?? localToday.Month, tz);
-        }
+
+        var localToday = TimeZoneHelper.GetLocalToday(tz);
+        var (ms, me) = TimeZoneHelper.GetLocalMonthRangeUtc(year ?? localToday.Year, month ?? localToday.Month, tz);
+        return (tz, ms, me);
+    }
+
+    public async Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default)
+    {
+        var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, ct);
 
         var invoices = await db.Invoices
             .Include(i => i.Customer)
@@ -72,7 +79,7 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             .ToListAsync(ct);
 
         var sb = new StringBuilder();
-        sb.AppendLine("InvoiceNumber,LocalDateTime,Status,Customer,Phone,PaymentMethods,Subtotal,Discount,Tax,GrandTotal");
+        sb.AppendLine("InvoiceNumber,LocalDateTime,Status,Customer,Phone,PaymentMethods,Subtotal,Discount,Tax,GrandTotal,Returned,PaidAmount,DueAmount");
 
         foreach (var inv in invoices)
         {
@@ -81,7 +88,55 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             var phone = CsvEscape(inv.Customer?.Phone ?? "");
             var methods = CsvEscape(string.Join(" / ", inv.Payments.Select(p => p.PaymentMethod.ToString()).Distinct()));
             sb.AppendLine(
-                $"{CsvEscape(inv.InvoiceNumber)},{localDt:yyyy-MM-dd HH:mm:ss},{inv.Status},{custName},{phone},{methods},{inv.Subtotal:F2},{inv.DiscountAmount:F2},{inv.TaxAmount:F2},{inv.GrandTotal:F2}");
+                $"{CsvEscape(inv.InvoiceNumber)},{localDt:yyyy-MM-dd HH:mm:ss},{inv.Status},{custName},{phone},{methods},{inv.Subtotal:F2},{inv.DiscountAmount:F2},{inv.TaxAmount:F2},{inv.GrandTotal:F2},{inv.ReturnedAmount:F2},{inv.PaidAmount:F2},{inv.DueAmount:F2}");
+        }
+
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    public async Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default)
+    {
+        var (_, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, ct);
+
+        var activeInvoices = await db.Invoices
+            .Include(i => i.Items)
+            .Where(i => i.Status != InvoiceStatus.Cancelled && i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc)
+            .ToListAsync(ct);
+
+        var rows = activeInvoices
+            .SelectMany(i => i.Items)
+            .Where(it => it.Quantity > it.ReturnedQuantity)
+            .Select(it =>
+            {
+                var netQty = it.Quantity - it.ReturnedQuantity;
+                var ratio = it.Quantity > 0m ? netQty / it.Quantity : 0m;
+                var netTotal = Math.Round(it.LineTotal * ratio, 2);
+                var netTax = Math.Round(it.TaxAmount * ratio, 2);
+                var taxable = Math.Max(0m, netTotal - netTax);
+                return new
+                {
+                    Hsn = string.IsNullOrWhiteSpace(it.HsnSacSnapshot) ? "UNSPECIFIED" : it.HsnSacSnapshot.Trim(),
+                    it.TaxRate,
+                    NetQty = netQty,
+                    TaxableValue = taxable,
+                    TaxAmount = netTax,
+                    InvoiceValue = netTotal
+                };
+            })
+            .GroupBy(x => new { x.Hsn, x.TaxRate })
+            .OrderBy(g => g.Key.TaxRate)
+            .ThenBy(g => g.Key.Hsn);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("HSN_SAC,TaxRatePercent,NetQuantity,TaxableValue,CGST,SGST,TotalGST,TotalValue");
+
+        foreach (var g in rows)
+        {
+            var tax = Math.Round(g.Sum(x => x.TaxAmount), 2);
+            var cgst = Math.Round(tax / 2m, 2);
+            var sgst = Math.Round(tax - cgst, 2);
+            sb.AppendLine(
+                $"{CsvEscape(g.Key.Hsn)},{g.Key.TaxRate:F2},{g.Sum(x => x.NetQty):0.###},{g.Sum(x => x.TaxableValue):F2},{cgst:F2},{sgst:F2},{tax:F2},{g.Sum(x => x.InvoiceValue):F2}");
         }
 
         return Encoding.UTF8.GetBytes(sb.ToString());
@@ -181,14 +236,34 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             .Where(p => soldProductIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.CostPrice, ct);
 
+        var activeItems = paid.SelectMany(i => i.Items)
+            .Where(it => it.Quantity > it.ReturnedQuantity)
+            .Select(it =>
+            {
+                var netQty = it.Quantity - it.ReturnedQuantity;
+                var ratio = it.Quantity > 0m ? netQty / it.Quantity : 0m;
+                var netLine = Math.Round(it.LineTotal * ratio, 2, MidpointRounding.AwayFromZero);
+                var netTax = Math.Round(it.TaxAmount * ratio, 2, MidpointRounding.AwayFromZero);
+                return new
+                {
+                    it.ProductId,
+                    it.ProductNameSnapshot,
+                    it.TaxRate,
+                    NetQty = netQty,
+                    NetLine = netLine,
+                    NetTax = netTax,
+                    TaxableValue = Math.Max(0m, netLine - netTax)
+                };
+            })
+            .ToList();
+
         var cogs = Math.Round(
-            paid.SelectMany(i => i.Items)
-                .Sum(it => it.Quantity * costLookup.GetValueOrDefault(it.ProductId, 0m)),
+            activeItems.Sum(it => it.NetQty * costLookup.GetValueOrDefault(it.ProductId, 0m)),
             2,
             MidpointRounding.AwayFromZero);
 
-        var netRevenue = paid.Sum(i => i.GrandTotal);
-        var totalTax = paid.Sum(i => i.TaxAmount);
+        var netRevenue = Math.Round(paid.Sum(i => i.GrandTotal - i.ReturnedAmount), 2);
+        var totalTax = Math.Round(activeItems.Sum(it => it.NetTax), 2);
         var estimatedProfit = Math.Round((netRevenue - totalTax) - cogs, 2, MidpointRounding.AwayFromZero);
 
         var paymentBreakdown = paid
@@ -198,22 +273,38 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             .OrderByDescending(x => x.Amount)
             .ToList();
 
-        var topProducts = paid
-            .SelectMany(i => i.Items)
+        var topProducts = activeItems
             .GroupBy(it => new { it.ProductId, it.ProductNameSnapshot })
             .Select(g => new TopProductSalesDto(
                 g.Key.ProductId,
                 g.Key.ProductNameSnapshot,
-                g.Sum(x => x.Quantity),
-                g.Sum(x => x.LineTotal)))
+                g.Sum(x => x.NetQty),
+                g.Sum(x => x.NetLine)))
             .OrderByDescending(x => x.Revenue)
             .Take(10)
             .ToList();
 
         var dailySeries = paid
             .GroupBy(i => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(i.InvoiceDate, tz)))
-            .Select(g => new DailySalesBucketDto(g.Key, g.Count(), g.Sum(x => x.GrandTotal)))
+            .Select(g => new DailySalesBucketDto(g.Key, g.Count(), g.Sum(x => x.GrandTotal - x.ReturnedAmount)))
             .OrderBy(x => x.Date)
+            .ToList();
+
+        var taxBreakdown = activeItems
+            .GroupBy(it => it.TaxRate)
+            .OrderBy(g => g.Key)
+            .Select(g =>
+            {
+                var tax = Math.Round(g.Sum(x => x.NetTax), 2);
+                var cgst = Math.Round(tax / 2m, 2);
+                var sgst = Math.Round(tax - cgst, 2);
+                return new GstSlabBreakdownDto(
+                    g.Key,
+                    Math.Round(g.Sum(x => x.TaxableValue), 2),
+                    tax,
+                    cgst,
+                    sgst);
+            })
             .ToList();
 
         return new SalesReportDto(
@@ -228,7 +319,8 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             estimatedProfit,
             paymentBreakdown,
             topProducts,
-            dailySeries);
+            dailySeries,
+            taxBreakdown);
     }
 }
 

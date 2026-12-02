@@ -129,6 +129,7 @@ export interface InvoiceSummary {
   paidAmount: number;
   dueAmount: number;
   customerId?: string | null;
+  returnedAmount?: number;
 }
 
 export interface InvoiceItem {
@@ -142,6 +143,7 @@ export interface InvoiceItem {
   taxRate: number;
   taxAmount: number;
   lineTotal: number;
+  returnedQuantity?: number;
 }
 
 export interface InvoicePayment {
@@ -182,6 +184,7 @@ export interface InvoiceDetail {
   paidAmount: number;
   dueAmount: number;
   businessUpiId?: string | null;
+  returnedAmount?: number;
 }
 
 export interface DashboardSummary {
@@ -235,6 +238,14 @@ export interface TenantSubscription {
   currentProducts: number;
 }
 
+export interface GstSlabBreakdown {
+  taxRate: number;
+  taxableValue: number;
+  taxAmount: number;
+  cgstAmount: number;
+  sgstAmount: number;
+}
+
 export interface SalesReport {
   periodLabel: string;
   paidInvoiceCount: number;
@@ -248,6 +259,7 @@ export interface SalesReport {
   paymentBreakdown: { paymentMethod: string; amount: number; count: number }[];
   topProducts: { productId: string; productName: string; quantitySold: number; revenue: number }[];
   dailySeries: { date: string; invoiceCount: number; totalSales: number }[];
+  taxBreakdown?: GstSlabBreakdown[];
 }
 
 export interface AuditLog {

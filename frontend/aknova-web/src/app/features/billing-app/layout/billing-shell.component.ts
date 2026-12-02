@@ -18,9 +18,11 @@ import {
   LogOut,
   Menu,
   X,
-  Sparkles
+  Sparkles,
+  Download
 } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
+import { PwaInstallService } from '../../../core/services/pwa-install.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { UserRole } from '../../../core/models/api.models';
 import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
@@ -87,6 +89,16 @@ interface NavItem {
             <span class="badge badge-purple">{{ auth.primaryRole() }}</span>
           </div>
           <div class="topbar-actions">
+            @if (!pwa.isStandalone()) {
+              <button
+                type="button"
+                class="btn btn-outline btn-icon"
+                [appTooltip]="pwa.canInstall() ? 'Install AKNOVA App' : 'Install Desktop App (Chrome / Edge)'"
+                tooltipPosition="bottom"
+                (click)="pwa.promptInstall()">
+                <lucide-icon [img]="Download" [size]="17" />
+              </button>
+            }
             <button type="button" class="btn btn-accent btn-icon" appTooltip="AI Store Copilot" tooltipPosition="bottom" (click)="copilotOpen.set(true)">
               <lucide-icon [img]="Sparkles" [size]="17" />
             </button>
@@ -331,6 +343,7 @@ interface NavItem {
 })
 export class BillingShellComponent {
   readonly auth = inject(AuthService);
+  readonly pwa = inject(PwaInstallService);
   readonly brand = inject(SiteConfigService).brand;
   readonly sidebarOpen = signal(false);
   readonly copilotOpen = signal(false);
@@ -341,6 +354,7 @@ export class BillingShellComponent {
   readonly Menu = Menu;
   readonly X = X;
   readonly Sparkles = Sparkles;
+  readonly Download = Download;
 
   private readonly navItems: NavItem[] = [
     { label: 'Dashboard', route: '/app/dashboard', icon: LayoutDashboard, roles: ['BusinessOwner', 'Manager', 'Cashier'] },

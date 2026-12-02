@@ -13,6 +13,7 @@ public interface IBillingService
     Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(DateTime? fromDate, DateTime? toDate, string? search, Guid? customerId = null, CancellationToken ct = default);
     Task<InvoiceDetailDto> GetInvoiceByIdAsync(Guid id, CancellationToken ct = default);
     Task<InvoiceDetailDto> CancelInvoiceAsync(Guid id, CancelInvoiceRequest request, CancellationToken ct = default);
+    Task<InvoiceDetailDto> ReturnItemsAsync(Guid id, ReturnInvoiceRequest request, CancellationToken ct = default);
     Task<(byte[] Content, string FileName)> GetInvoicePdfAsync(Guid id, CancellationToken ct = default);
 }
 
@@ -261,7 +262,8 @@ public sealed class BillingService(
             string.Join(", ", i.Payments.Select(p => p.PaymentMethod.ToString()).Distinct()),
             i.PaidAmount,
             i.DueAmount,
-            i.CustomerId))
+            i.CustomerId,
+            i.ReturnedAmount))
             .ToList();
     }
 
@@ -307,12 +309,13 @@ public sealed class BillingService(
             invoice.CancellationReason,
             invoice.Items.Select(x => new InvoiceItemDto(
                 x.Id, x.ProductId, x.ProductNameSnapshot, x.HsnSacSnapshot,
-                x.Quantity, x.UnitPrice, x.DiscountAmount, x.TaxRate, x.TaxAmount, x.LineTotal)).ToList(),
+                x.Quantity, x.UnitPrice, x.DiscountAmount, x.TaxRate, x.TaxAmount, x.LineTotal, x.ReturnedQuantity)).ToList(),
             invoice.Payments.Select(p => new InvoicePaymentDto(
                 p.Id, p.PaymentMethod.ToString(), p.Amount, p.ReferenceNumber, p.PaidAt)).ToList(),
             invoice.PaidAmount,
             invoice.DueAmount,
-            settings.UpiId);
+            settings.UpiId,
+            invoice.ReturnedAmount);
     }
 
     public async Task<InvoiceDetailDto> CancelInvoiceAsync(Guid id, CancelInvoiceRequest request, CancellationToken ct = default)
@@ -339,9 +342,11 @@ public sealed class BillingService(
 
         foreach (var item in invoice.Items)
         {
-            if (products.TryGetValue(item.ProductId, out var product))
+            var remainingQty = Math.Max(0m, item.Quantity - item.ReturnedQuantity);
+            if (remainingQty > 0m && products.TryGetValue(item.ProductId, out var product))
             {
-                product.CurrentStock += item.Quantity;
+                product.CurrentStock += remainingQty;
+                item.ReturnedQuantity = item.Quantity;
 
                 db.StockTransactions.Add(new StockTransaction
                 {
@@ -349,7 +354,7 @@ public sealed class BillingService(
                     ProductId = product.Id,
                     CreatedByUserId = userId,
                     TransactionType = StockTransactionType.SaleCancellation,
-                    QuantityDelta = item.Quantity,
+                    QuantityDelta = remainingQty,
                     StockAfter = product.CurrentStock,
                     ReferenceType = "InvoiceCancellation",
                     ReferenceId = invoice.Id,
@@ -373,6 +378,131 @@ public sealed class BillingService(
             invoice.Id.ToString(),
             new { Status = prevStatus },
             new { Status = nameof(InvoiceStatus.Cancelled), invoice.CancellationReason },
+            businessId,
+            ct);
+
+        await tx.CommitAsync(ct);
+
+        return await GetInvoiceByIdAsync(invoice.Id, ct);
+    }
+
+    public async Task<InvoiceDetailDto> ReturnItemsAsync(Guid id, ReturnInvoiceRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var userId = tenantContext.RequireUserId();
+
+        if (request.Items is null || request.Items.Count == 0)
+            throw new DomainException("Select at least one item quantity to return.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        var invoice = await db.Invoices
+            .Include(i => i.Items)
+            .FirstOrDefaultAsync(i => i.Id == id, ct)
+            ?? throw new NotFoundException("Invoice not found.");
+
+        if (invoice.Status == InvoiceStatus.Cancelled)
+            throw new DomainException("Cannot process partial return on a cancelled invoice.");
+
+        var itemMap = invoice.Items.ToDictionary(i => i.Id);
+        var groupedReturns = request.Items
+            .GroupBy(r => r.InvoiceItemId)
+            .Select(g => new { InvoiceItemId = g.Key, Quantity = g.Sum(x => x.Quantity) })
+            .Where(g => g.Quantity > 0m)
+            .ToList();
+
+        if (groupedReturns.Count == 0)
+            throw new DomainException("Return quantity must be greater than zero.");
+
+        var productIds = invoice.Items.Select(x => x.ProductId).Distinct().ToList();
+        var products = await db.Products
+            .Where(p => productIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, ct);
+
+        decimal totalRefundValue = 0m;
+        var reason = request.Reason.Trim();
+
+        foreach (var reqItem in groupedReturns)
+        {
+            if (!itemMap.TryGetValue(reqItem.InvoiceItemId, out var invItem))
+                throw new NotFoundException("Returned invoice line item not found.");
+
+            var returnable = invItem.Quantity - invItem.ReturnedQuantity;
+            if (reqItem.Quantity > returnable + 0.0001m)
+            {
+                throw new DomainException(
+                    $"Cannot return {reqItem.Quantity:0.##} of '{invItem.ProductNameSnapshot}' — only {returnable:0.##} remaining.");
+            }
+
+            var returnRatio = invItem.Quantity > 0m ? reqItem.Quantity / invItem.Quantity : 0m;
+            var lineRefund = Math.Round(invItem.LineTotal * returnRatio, 2, MidpointRounding.AwayFromZero);
+
+            invItem.ReturnedQuantity = Math.Min(invItem.Quantity, Math.Round(invItem.ReturnedQuantity + reqItem.Quantity, 3));
+            totalRefundValue += lineRefund;
+
+            if (products.TryGetValue(invItem.ProductId, out var product))
+            {
+                product.CurrentStock += reqItem.Quantity;
+
+                db.StockTransactions.Add(new StockTransaction
+                {
+                    BusinessId = businessId,
+                    ProductId = product.Id,
+                    CreatedByUserId = userId,
+                    TransactionType = StockTransactionType.Return,
+                    QuantityDelta = reqItem.Quantity,
+                    StockAfter = product.CurrentStock,
+                    ReferenceType = "InvoiceReturn",
+                    ReferenceId = invoice.Id,
+                    Notes = $"Returned {reqItem.Quantity:0.##} from {invoice.InvoiceNumber}: {reason}"
+                });
+            }
+        }
+
+        // Proportionally reflect invoice-level discount if present
+        var netItemSum = invoice.Items.Sum(i => i.LineTotal);
+        if (netItemSum > 0m && invoice.GrandTotal < netItemSum)
+        {
+            var ratio = invoice.GrandTotal / netItemSum;
+            totalRefundValue = Math.Round(totalRefundValue * ratio, 2, MidpointRounding.AwayFromZero);
+        }
+
+        var maxAllowedReturn = Math.Max(0m, invoice.GrandTotal - invoice.ReturnedAmount);
+        totalRefundValue = Math.Min(maxAllowedReturn, totalRefundValue);
+        invoice.ReturnedAmount = Math.Round(invoice.ReturnedAmount + totalRefundValue, 2);
+
+        var reduceDue = Math.Min(invoice.DueAmount, totalRefundValue);
+        invoice.DueAmount = Math.Max(0m, Math.Round(invoice.DueAmount - reduceDue, 2));
+        var cashRefund = Math.Max(0m, Math.Round(totalRefundValue - reduceDue, 2));
+        invoice.PaidAmount = Math.Max(0m, Math.Round(invoice.PaidAmount - cashRefund, 2));
+
+        var allReturned = invoice.Items.All(i => i.Quantity - i.ReturnedQuantity <= 0.0001m);
+        if (allReturned)
+        {
+            invoice.Status = InvoiceStatus.Cancelled;
+            invoice.DueAmount = 0m;
+            invoice.CancelledAt = DateTime.UtcNow;
+            invoice.CancelledByUserId = userId;
+            invoice.CancellationReason = $"Full return: {reason}";
+        }
+        else if (invoice.DueAmount <= 0.01m)
+        {
+            invoice.DueAmount = 0m;
+            invoice.Status = InvoiceStatus.Paid;
+        }
+        else if (invoice.PaidAmount > 0m)
+        {
+            invoice.Status = InvoiceStatus.PartiallyPaid;
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync(
+            "InvoiceReturned",
+            nameof(Invoice),
+            invoice.Id.ToString(),
+            null,
+            new { invoice.InvoiceNumber, ReturnValue = totalRefundValue, reason },
             businessId,
             ct);
 
@@ -420,7 +550,8 @@ public sealed class BillingService(
                 i.LineTotal)).ToList(),
             detail.Payments.Select(p => new InvoicePdfPayment(p.PaymentMethod, p.Amount, p.ReferenceNumber)).ToList(),
             detail.PaidAmount,
-            detail.DueAmount);
+            detail.DueAmount,
+            detail.ReturnedAmount);
 
         var bytes = pdfService.GenerateInvoicePdf(pdfData);
         return (bytes, $"{detail.InvoiceNumber}.pdf");

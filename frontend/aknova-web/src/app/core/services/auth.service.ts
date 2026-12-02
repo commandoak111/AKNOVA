@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { Observable, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AuthResponse, RegisterBusinessPayload, UserProfile, UserRole } from '../models/api.models';
+import { ToastService } from './toast.service';
 
 const TOKEN_KEY = 'aknova_access_token';
 const USER_KEY = 'aknova_user_profile';
@@ -12,6 +13,7 @@ const USER_KEY = 'aknova_user_profile';
 export class AuthService {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
+  private readonly toast = inject(ToastService);
   private readonly apiUrl = `${environment.apiUrl}/auth`;
 
   private readonly _token = signal<string | null>(localStorage.getItem(TOKEN_KEY));
@@ -33,6 +35,23 @@ export class AuthService {
     return this.http
       .post<AuthResponse>(`${this.apiUrl}/demo-login`, {})
       .pipe(tap((res) => this.setSession(res)));
+  }
+
+  /**
+   * Authenticates as the public demo business and navigates into the workspace.
+   */
+  launchDemo(busy?: { set(v: boolean): void }, redirectTo = '/app/dashboard'): void {
+    busy?.set(true);
+    this.demoLogin().subscribe({
+      next: () => {
+        busy?.set(false);
+        this.router.navigate([redirectTo]);
+      },
+      error: () => {
+        busy?.set(false);
+        this.toast.error('Demo unavailable', 'Could not reach the billing server. Please try again.');
+      }
+    });
   }
 
   registerBusiness(payload: RegisterBusinessPayload): Observable<AuthResponse> {

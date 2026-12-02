@@ -48,7 +48,12 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
                       <small>Disc: -{{ item.discountAmount | inr:true }}</small>
                     }
                   </td>
-                  <td class="num">{{ item.quantity }}</td>
+                  <td class="num">
+                    {{ item.quantity }}
+                    @if ((item.returnedQuantity ?? 0) > 0) {
+                      <div style="font-size:10px;color:#b45309">(-{{ item.returnedQuantity }} ret)</div>
+                    }
+                  </td>
                   <td class="num">{{ item.lineTotal | inr:true }}</td>
                 </tr>
               }
@@ -65,6 +70,10 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
               <div><span>{{ invoice.taxLabel }}</span><span>{{ invoice.taxAmount | inr:true }}</span></div>
             }
             <div class="t-grand"><span>TOTAL</span><span>{{ invoice.grandTotal | inr:true }}</span></div>
+            @if ((invoice.returnedAmount ?? 0) > 0) {
+              <div><span>Returned</span><span>-{{ invoice.returnedAmount | inr:true }}</span></div>
+              <div class="t-grand"><span>NET TOTAL</span><span>{{ (invoice.grandTotal - (invoice.returnedAmount ?? 0)) | inr:true }}</span></div>
+            }
           </div>
 
           <div class="t-divider"></div>
@@ -154,7 +163,12 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
                       <div class="hsn">HSN/SAC: {{ item.hsnSac }}</div>
                     }
                   </td>
-                  <td class="num">{{ item.quantity }}</td>
+                  <td class="num">
+                    {{ item.quantity }}
+                    @if ((item.returnedQuantity ?? 0) > 0) {
+                      <div class="hsn" style="color:#b45309">Returned: {{ item.returnedQuantity }}</div>
+                    }
+                  </td>
                   <td class="num">{{ item.unitPrice | inr:true }}</td>
                   <td class="num">{{ item.discountAmount | inr:true }}</td>
                   <td class="num">{{ item.taxAmount | inr:true }} ({{ item.taxRate }}%)</td>
@@ -183,6 +197,10 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
               <div><span>Discount</span><span>-{{ invoice.discountAmount | inr:true }}</span></div>
               <div><span>{{ invoice.taxLabel }}</span><span>{{ invoice.taxAmount | inr:true }}</span></div>
               <div class="grand"><span>Grand Total</span><span>{{ invoice.grandTotal | inr:true }}</span></div>
+              @if ((invoice.returnedAmount ?? 0) > 0) {
+                <div class="paid-row" style="color:#b45309"><span>Returned</span><span>-{{ invoice.returnedAmount | inr:true }}</span></div>
+                <div class="grand"><span>Net Bill Total</span><span>{{ (invoice.grandTotal - (invoice.returnedAmount ?? 0)) | inr:true }}</span></div>
+              }
               @if (invoice.dueAmount > 0) {
                 <div class="paid-row"><span>Paid</span><span>{{ invoice.paidAmount | inr:true }}</span></div>
                 <div class="due-row"><span>Balance Due</span><strong>{{ invoice.dueAmount | inr:true }}</strong></div>

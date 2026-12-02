@@ -18,13 +18,17 @@
       </p>
 
       <div class="hero-ctas">
+        <button type="button" class="btn btn-accent btn-lg" [disabled]="demoLoading()" (click)="launchLiveDemo()">
+          <lucide-icon [img]="Sparkles" [size]="18" />
+          <span>{{ demoLoading() ? 'Launching Live Demo...' : 'Try Live Demo (1-Click)' }}</span>
+        </button>
         <a routerLink="/website-services" class="btn btn-primary btn-lg">
           <lucide-icon [img]="Globe" [size]="18" />
           <span>Get a Website</span>
         </a>
-        <a routerLink="/billing-software" class="btn btn-accent btn-lg">
+        <a routerLink="/billing-software" class="btn btn-outline btn-lg">
           <lucide-icon [img]="Receipt" [size]="18" />
-          <span>Try Billing Software</span>
+          <span>Explore Billing Features</span>
         </a>
         <a [href]="whatsappUrl" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-lg">
           <lucide-icon [img]="MessageCircle" [size]="18" />

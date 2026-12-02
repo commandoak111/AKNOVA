@@ -67,6 +67,13 @@ public sealed record TopProductSalesDto(Guid ProductId, string ProductName, deci
 
 public sealed record DailySalesBucketDto(DateOnly Date, int InvoiceCount, decimal TotalSales);
 
+public sealed record GstSlabBreakdownDto(
+    decimal TaxRate,
+    decimal TaxableValue,
+    decimal TaxAmount,
+    decimal CgstAmount,
+    decimal SgstAmount);
+
 public sealed record SalesReportDto(
     string PeriodLabel,
     int PaidInvoiceCount,
@@ -79,7 +86,8 @@ public sealed record SalesReportDto(
     decimal EstimatedProfit,
     IReadOnlyList<PaymentBreakdownDto> PaymentBreakdown,
     IReadOnlyList<TopProductSalesDto> TopProducts,
-    IReadOnlyList<DailySalesBucketDto> DailySeries
+    IReadOnlyList<DailySalesBucketDto> DailySeries,
+    IReadOnlyList<GstSlabBreakdownDto>? TaxBreakdown = null
 );
 
 public sealed record AuditLogDto(

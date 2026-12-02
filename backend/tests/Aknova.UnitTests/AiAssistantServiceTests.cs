@@ -127,6 +127,12 @@ public sealed class AiAssistantServiceTests : IDisposable
         Assert.Equal(2m, parsed.MatchedItems.First(x => x.ProductId == bread.Id).Quantity);
         Assert.Equal(3m, parsed.MatchedItems.First(x => x.ProductId == butter.Id).Quantity);
 
+        // Spoken multi-item order (bare numbers, word numbers, trailing qty, "and")
+        var spoken = await ai.ParseNaturalOrderAsync("two multigrain bread and salted butter 4");
+        Assert.Equal(2, spoken.MatchedItems.Count);
+        Assert.Equal(2m, spoken.MatchedItems.First(x => x.ProductId == bread.Id).Quantity);
+        Assert.Equal(4m, spoken.MatchedItems.First(x => x.ProductId == butter.Id).Quantity);
+
         var recs = await ai.GetPosRecommendationsAsync([bread.Id]);
         Assert.Contains(recs, r => r.ProductId == butter.Id);
 

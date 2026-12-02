@@ -1,8 +1,10 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, FileSpreadsheet, HardDriveDownload, BarChart3, RefreshCw } from 'lucide-angular';
+import { LucideAngularModule, FileSpreadsheet, HardDriveDownload, BarChart3, RefreshCw, Receipt, TrendingUp } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
+import { ToastService } from '../../../../core/services/toast.service';
 import { SalesReport } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
@@ -10,16 +12,19 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 @Component({
   selector: 'app-reports',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, InrCurrencyPipe, TooltipDirective],
+  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, TooltipDirective],
   template: `
     <div class="page-head">
       <div>
-        <h1>Sales Reports &amp; Data Backup</h1>
-        <p>Inspect daily and monthly revenue, profit margin, tax totals, and export CSV/JSON.</p>
+        <h1>Sales Reports &amp; GST Summary</h1>
+        <p>Inspect net revenue after returns, GST slab split (CGST/SGST), payment mix, and CA exports.</p>
       </div>
       <div class="head-actions">
         <button type="button" class="btn btn-primary btn-icon" appTooltip="Export Sales Report CSV" (click)="exportCsv()">
           <lucide-icon [img]="FileSpreadsheet" [size]="17" />
+        </button>
+        <button type="button" class="btn btn-outline btn-icon" appTooltip="Export CA-Ready GST HSN CSV" (click)="exportGstCsv()">
+          <lucide-icon [img]="Receipt" [size]="17" />
         </button>
         @if (isOwner) {
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Download Full JSON Backup" (click)="downloadBackup()">
@@ -106,19 +111,72 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 
       <div class="report-grid">
         <div class="card">
-          <h2><lucide-icon [img]="BarChart3" [size]="18" /> Payment Methods</h2>
-          @if (report()!.paymentBreakdown.length === 0) {
+          <h2><lucide-icon [img]="TrendingUp" [size]="18" /> Daily Revenue Trend</h2>
+          @if (chartBars().length === 0) {
+            <p class="empty">No paid revenue in this period.</p>
+          } @else {
+            <div class="bar-chart">
+              @for (b of chartBars(); track b.date) {
+                <div class="bar-col" [appTooltip]="b.date + ': ₹' + b.totalSales.toFixed(0) + ' (' + b.invoiceCount + ' bills)'">
+                  <div class="bar-val">₹{{ b.compactValue }}</div>
+                  <div class="bar-track">
+                    <div class="bar-fill" [style.height.%]="b.heightPct"></div>
+                  </div>
+                  <div class="bar-lbl">{{ b.date | date:'dd MMM' }}</div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="card">
+          <h2><lucide-icon [img]="BarChart3" [size]="18" /> Payment Methods Mix</h2>
+          @if (paymentMix().length === 0) {
             <p class="empty">No paid invoices in this period.</p>
+          } @else {
+            <div class="mix-bars">
+              @for (p of paymentMix(); track p.paymentMethod) {
+                <div class="mix-row">
+                  <div class="mix-head">
+                    <strong>{{ p.paymentMethod }} <small>({{ p.count }} txns)</small></strong>
+                    <span>{{ p.amount | inr:true }} ({{ p.pct }}%)</span>
+                  </div>
+                  <div class="mix-track">
+                    <div class="mix-fill" [style.width.%]="p.pct"></div>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="card full-span">
+          <div class="card-head-row">
+            <h2><lucide-icon [img]="Receipt" [size]="18" /> GST Tax-Slab Breakdown (Net of Returns)</h2>
+            <button type="button" class="btn btn-outline btn-sm" (click)="exportGstCsv()">Export HSN CSV</button>
+          </div>
+          @if ((report()!.taxBreakdown ?? []).length === 0) {
+            <p class="empty">No taxable sales in this period.</p>
           } @else {
             <div class="table-wrapper">
               <table class="data-table">
-                <thead><tr><th>Method</th><th>Transactions</th><th>Total</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>GST Slab</th>
+                    <th class="num">Taxable Value</th>
+                    <th class="num">CGST</th>
+                    <th class="num">SGST</th>
+                    <th class="num">Total GST</th>
+                  </tr>
+                </thead>
                 <tbody>
-                  @for (p of report()!.paymentBreakdown; track p.paymentMethod) {
+                  @for (s of report()!.taxBreakdown!; track s.taxRate) {
                     <tr>
-                      <td><strong>{{ p.paymentMethod }}</strong></td>
-                      <td>{{ p.count }}</td>
-                      <td><strong>{{ p.amount | inr:true }}</strong></td>
+                      <td><strong>{{ s.taxRate }}%</strong></td>
+                      <td class="num">{{ s.taxableValue | inr:true }}</td>
+                      <td class="num">{{ s.cgstAmount | inr:true }}</td>
+                      <td class="num">{{ s.sgstAmount | inr:true }}</td>
+                      <td class="num"><strong>{{ s.taxAmount | inr:true }}</strong></td>
                     </tr>
                   }
                 </tbody>
@@ -127,20 +185,20 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           }
         </div>
 
-        <div class="card">
-          <h2>Top-Selling Products</h2>
+        <div class="card full-span">
+          <h2>Top-Selling Products (Net Units)</h2>
           @if (report()!.topProducts.length === 0) {
             <p class="empty">No product sales in this period.</p>
           } @else {
             <div class="table-wrapper">
               <table class="data-table">
-                <thead><tr><th>Product</th><th>Qty Sold</th><th>Revenue</th></tr></thead>
+                <thead><tr><th>Product</th><th class="num">Net Qty Sold</th><th class="num">Net Revenue</th></tr></thead>
                 <tbody>
                   @for (item of report()!.topProducts; track item.productId) {
                     <tr>
                       <td><strong>{{ item.productName }}</strong></td>
-                      <td>{{ item.quantitySold }}</td>
-                      <td><strong>{{ item.revenue | inr:true }}</strong></td>
+                      <td class="num">{{ item.quantitySold }}</td>
+                      <td class="num"><strong>{{ item.revenue | inr:true }}</strong></td>
                     </tr>
                   }
                 </tbody>
@@ -162,12 +220,25 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     .profit-kpi strong { color: #059669; }
     .kpi { small { display: block; font-size: 0.8rem; color: #64748b; margin-bottom: 0.35rem; } strong { display: block; font-size: 1.45rem; color: #0f172a; margin-bottom: 0.2rem; } span { font-size: 0.78rem; color: #64748b; } }
     .report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; @media (max-width: 900px) { grid-template-columns: 1fr; } h2 { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 1rem; font-size: 1.05rem; } }
+    .full-span { grid-column: 1 / -1; }
+    .card-head-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.9rem; h2 { margin: 0; } }
+    .bar-chart { display: flex; align-items: flex-end; gap: 0.5rem; height: 175px; padding-top: 0.75rem; overflow-x: auto; }
+    .bar-col { flex: 1; min-width: 40px; max-width: 68px; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; height: 100%; }
+    .bar-val { font-size: 0.7rem; color: #475569; font-weight: 600; white-space: nowrap; }
+    .bar-track { flex: 1; width: 100%; max-width: 30px; background: #f1f5f9; border-radius: 6px 6px 2px 2px; display: flex; align-items: flex-end; overflow: hidden; }
+    .bar-fill { width: 100%; min-height: 4px; background: linear-gradient(180deg, #7c3aed 0%, #1e3a8a 100%); border-radius: 6px 6px 0 0; transition: height 0.25s ease; }
+    .bar-lbl { font-size: 0.68rem; color: #64748b; white-space: nowrap; }
+    .mix-bars { display: flex; flex-direction: column; gap: 0.85rem; }
+    .mix-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; margin-bottom: 0.3rem; small { color: #64748b; font-weight: 500; } span { font-weight: 700; color: #0f172a; } }
+    .mix-track { height: 10px; border-radius: 999px; background: #f1f5f9; overflow: hidden; }
+    .mix-fill { height: 100%; background: linear-gradient(90deg, #1e3a8a, #7c3aed); border-radius: 999px; }
     .empty { color: #64748b; font-size: 0.9rem; }
   `]
 })
 export class ReportsComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  private readonly toast = inject(ToastService);
 
   readonly mode = signal<'daily' | 'monthly'>('daily');
   readonly selectedDate = signal(new Date().toISOString().slice(0, 10));
@@ -181,6 +252,28 @@ export class ReportsComponent implements OnInit {
   readonly HardDriveDownload = HardDriveDownload;
   readonly BarChart3 = BarChart3;
   readonly RefreshCw = RefreshCw;
+  readonly Receipt = Receipt;
+  readonly TrendingUp = TrendingUp;
+
+  readonly chartBars = computed(() => {
+    const series = this.report()?.dailySeries ?? [];
+    if (series.length === 0) return [];
+    const maxVal = Math.max(...series.map((s) => s.totalSales), 1);
+    return series.slice(-14).map((s) => ({
+      ...s,
+      heightPct: Math.max(6, Math.round((s.totalSales / maxVal) * 100)),
+      compactValue: s.totalSales >= 1000 ? `${(s.totalSales / 1000).toFixed(1)}k` : `${Math.round(s.totalSales)}`
+    }));
+  });
+
+  readonly paymentMix = computed(() => {
+    const breakdown = this.report()?.paymentBreakdown ?? [];
+    const total = breakdown.reduce((sum, p) => sum + p.amount, 0) || 1;
+    return breakdown.map((p) => ({
+      ...p,
+      pct: Math.round((p.amount / total) * 100)
+    }));
+  });
 
   readonly months = [
     { value: 1, label: 'January' }, { value: 2, label: 'February' }, { value: 3, label: 'March' },
@@ -228,28 +321,48 @@ export class ReportsComponent implements OnInit {
         ? this.api.exportSalesCsv(this.selectedDate())
         : this.api.exportSalesCsv(undefined, this.selectedYear(), this.selectedMonth());
 
-    req$.subscribe((blob) => {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download =
-        this.mode() === 'daily'
-          ? `aknova-sales-${this.selectedDate()}.csv`
-          : `aknova-sales-${this.selectedYear()}-${this.selectedMonth()}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
+    const fileName =
+      this.mode() === 'daily'
+        ? `aknova-sales-${this.selectedDate()}.csv`
+        : `aknova-sales-${this.selectedYear()}-${this.selectedMonth()}.csv`;
+
+    req$.subscribe({
+      next: (blob) => this.saveBlob(blob, fileName),
+      error: () => this.toast.error('Export failed', 'Could not download sales CSV.')
+    });
+  }
+
+  exportGstCsv(): void {
+    const req$ =
+      this.mode() === 'daily'
+        ? this.api.exportGstSummaryCsv(this.selectedDate())
+        : this.api.exportGstSummaryCsv(undefined, this.selectedYear(), this.selectedMonth());
+
+    const fileName =
+      this.mode() === 'daily'
+        ? `aknova-gst-hsn-${this.selectedDate()}.csv`
+        : `aknova-gst-hsn-${this.selectedYear()}-${this.selectedMonth()}.csv`;
+
+    req$.subscribe({
+      next: (blob) => this.saveBlob(blob, fileName),
+      error: () => this.toast.error('Export failed', 'Could not download GST HSN CSV.')
     });
   }
 
   downloadBackup(): void {
-    this.api.downloadBackup().subscribe((blob) => {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `aknova-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+    this.api.downloadBackup().subscribe({
+      next: (blob) => this.saveBlob(blob, `aknova-backup-${new Date().toISOString().slice(0, 10)}.json`),
+      error: () => this.toast.error('Backup failed', 'Could not download JSON backup.')
     });
+  }
+
+  private saveBlob(blob: Blob, fileName: string): void {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 }
 

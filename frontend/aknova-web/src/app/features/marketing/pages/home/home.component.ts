@@ -1,5 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import {
   LucideAngularModule,
   ArrowRight,
@@ -41,6 +41,7 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { EnquiryFormComponent } from '../../../../shared/components/enquiry-form/enquiry-form.component';
 import { SiteConfigService } from '../../../../core/services/site-config.service';
+import { AuthService } from '../../../../core/services/auth.service';
 
 @Component({
   selector: 'app-home',
@@ -57,7 +58,9 @@ import { SiteConfigService } from '../../../../core/services/site-config.service
 })
 export class HomeComponent {
   readonly siteConfig = inject(SiteConfigService);
+  private readonly auth = inject(AuthService);
   readonly brand = this.siteConfig.brand;
+  readonly demoLoading = signal(false);
   readonly websitePackages = this.siteConfig.websitePackages;
   readonly billingHighlights = BILLING_FEATURES.slice(0, 6);
   readonly billingPlans = this.siteConfig.billingPlans;
@@ -150,6 +153,10 @@ export class HomeComponent {
 
   openDemoModal(): void {
     this.demoModalOpen.set(true);
+  }
+
+  launchLiveDemo(): void {
+    this.auth.launchDemo(this.demoLoading);
   }
 
   requestConfiguredQuote(): void {

@@ -18,6 +18,7 @@ public class Invoice : BaseEntity, ITenantEntity
     public decimal GrandTotal { get; set; }
     public decimal PaidAmount { get; set; }
     public decimal DueAmount { get; set; }
+    public decimal ReturnedAmount { get; set; }
     public string? Notes { get; set; }
     public DateTime? CancelledAt { get; set; }
     public Guid? CancelledByUserId { get; set; }
@@ -42,6 +43,7 @@ public class InvoiceItem : BaseEntity, ITenantEntity
     public decimal TaxRate { get; set; }
     public decimal TaxAmount { get; set; }
     public decimal LineTotal { get; set; }
+    public decimal ReturnedQuantity { get; set; }
 
     public Invoice Invoice { get; set; } = null!;
     public Product Product { get; set; } = null!;

@@ -23,7 +23,8 @@ export function formatInvoiceShareText(invoice: InvoiceDetail): string {
   ];
 
   for (const item of invoice.items) {
-    lines.push(`• ${item.productName} × ${item.quantity} = ${formatInr(item.lineTotal)}`);
+    const retNote = (item.returnedQuantity ?? 0) > 0 ? ` (Returned ${item.returnedQuantity})` : '';
+    lines.push(`• ${item.productName} × ${item.quantity}${retNote} = ${formatInr(item.lineTotal)}`);
   }
 
   lines.push('------------------------------');
@@ -35,6 +36,10 @@ export function formatInvoiceShareText(invoice: InvoiceDetail): string {
     lines.push(`${invoice.taxLabel || 'Tax'}: ${formatInr(invoice.taxAmount)}`);
   }
   lines.push(`*Grand Total: ${formatInr(invoice.grandTotal)}*`);
+  if ((invoice.returnedAmount ?? 0) > 0) {
+    lines.push(`Returned: -${formatInr(invoice.returnedAmount!)}`);
+    lines.push(`*Net Total: ${formatInr(Math.max(0, invoice.grandTotal - invoice.returnedAmount!))}*`);
+  }
 
   if (invoice.payments.length > 0) {
     const paySummary = invoice.payments.map((p) => `${p.paymentMethod} (${formatInr(p.amount)})`).join(', ');

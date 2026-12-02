@@ -135,6 +135,13 @@ export class BillingApiService {
     return this.http.post<InvoiceDetail>(`${this.api}/invoices/${id}/cancel`, { reason });
   }
 
+  returnInvoiceItems(
+    id: string,
+    payload: { items: { invoiceItemId: string; quantity: number }[]; reason: string }
+  ): Observable<InvoiceDetail> {
+    return this.http.post<InvoiceDetail>(`${this.api}/invoices/${id}/return`, payload);
+  }
+
   downloadInvoicePdf(id: string): Observable<Blob> {
     return this.http.get(`${this.api}/invoices/${id}/pdf`, { responseType: 'blob' });
   }
@@ -160,6 +167,14 @@ export class BillingApiService {
     if (year) params = params.set('year', year);
     if (month) params = params.set('month', month);
     return this.http.get(`${this.api}/reports/export-csv`, { params, responseType: 'blob' });
+  }
+
+  exportGstSummaryCsv(date?: string, year?: number, month?: number): Observable<Blob> {
+    let params = new HttpParams();
+    if (date) params = params.set('date', date);
+    if (year) params = params.set('year', year);
+    if (month) params = params.set('month', month);
+    return this.http.get(`${this.api}/reports/export-gst-csv`, { params, responseType: 'blob' });
   }
 
   getAuditLogs(): Observable<AuditLog[]> {

@@ -143,6 +143,7 @@ internal static class EntityConfigurations
             b.Property(x => x.GrandTotal).HasPrecision(18, 2);
             b.Property(x => x.PaidAmount).HasPrecision(18, 2);
             b.Property(x => x.DueAmount).HasPrecision(18, 2);
+            b.Property(x => x.ReturnedAmount).HasPrecision(18, 2);
             b.Property(x => x.Notes).HasMaxLength(500);
             b.Property(x => x.CancellationReason).HasMaxLength(400);
             b.HasIndex(x => new { x.BusinessId, x.InvoiceNumber }).IsUnique();
@@ -167,6 +168,7 @@ internal static class EntityConfigurations
             b.Property(x => x.TaxRate).HasPrecision(5, 2);
             b.Property(x => x.TaxAmount).HasPrecision(18, 2);
             b.Property(x => x.LineTotal).HasPrecision(18, 2);
+            b.Property(x => x.ReturnedQuantity).HasPrecision(18, 3);
             b.HasIndex(x => x.InvoiceId);
             b.HasIndex(x => new { x.BusinessId, x.ProductId });
             b.HasOne(x => x.Invoice)

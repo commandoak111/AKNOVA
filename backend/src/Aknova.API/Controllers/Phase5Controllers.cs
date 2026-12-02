@@ -98,6 +98,19 @@ public sealed class ReportsController(IReportService reportService) : Controller
         return File(bytes, "text/csv", $"aknova-sales-{suffix}.csv");
     }
 
+    [HttpGet("export-gst-csv")]
+    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    public async Task<IActionResult> ExportGstCsv(
+        [FromQuery] DateOnly? date,
+        [FromQuery] int? year,
+        [FromQuery] int? month,
+        CancellationToken ct)
+    {
+        var bytes = await reportService.ExportGstSummaryCsvAsync(date, year, month, ct);
+        var suffix = date.HasValue ? date.Value.ToString("yyyyMMdd") : $"{year ?? DateTime.UtcNow.Year}-{month ?? DateTime.UtcNow.Month:D2}";
+        return File(bytes, "text/csv", $"aknova-gst-hsn-{suffix}.csv");
+    }
+
     [HttpGet("audit-logs")]
     [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
     public async Task<ActionResult<IReadOnlyList<AuditLogDto>>> GetAuditLogs(CancellationToken ct)

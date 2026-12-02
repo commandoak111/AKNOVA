@@ -1,7 +1,8 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { ToastContainerComponent } from './shared/components/toast-container/toast-container.component';
 import { ServerWakeBannerComponent } from './shared/components/server-wake-banner/server-wake-banner.component';
+import { PwaInstallService } from './core/services/pwa-install.service';
 
 @Component({
   selector: 'app-root',
@@ -13,4 +14,7 @@ import { ServerWakeBannerComponent } from './shared/components/server-wake-banne
     <app-toast-container />
   `
 })
-export class AppComponent {}
+export class AppComponent {
+  // Eagerly attach the beforeinstallprompt listener at bootstrap before lazy routes load.
+  private readonly _pwa = inject(PwaInstallService);
+}

@@ -82,9 +82,10 @@ public sealed partial class AiAssistantService(
             .Select(g => new
             {
                 Name = g.Key.ProductNameSnapshot,
-                Units = g.Sum(x => x.Quantity),
-                Revenue = g.Sum(x => x.LineTotal)
+                Units = g.Sum(x => Math.Max(0m, x.Quantity - x.ReturnedQuantity)),
+                Revenue = g.Sum(x => x.Quantity > 0m ? x.LineTotal * (Math.Max(0m, x.Quantity - x.ReturnedQuantity) / x.Quantity) : 0m)
             })
+            .Where(x => x.Units > 0m)
             .OrderByDescending(x => x.Revenue)
             .Take(5)
             .ToList();
@@ -96,7 +97,7 @@ public sealed partial class AiAssistantService(
             {
                 g.Key.Name,
                 TotalInvoices = g.Count(),
-                TotalSpent = g.Sum(x => x.GrandTotal)
+                TotalSpent = g.Sum(x => Math.Max(0m, x.GrandTotal - x.ReturnedAmount))
             })
             .OrderByDescending(c => c.TotalSpent)
             .Take(5)
@@ -111,7 +112,7 @@ public sealed partial class AiAssistantService(
 
         var highlights = new List<AiMetricHighlightDto>
         {
-            new("Today's Sales", FormatInr(todayPaid.Sum(i => i.GrandTotal))),
+            new("Today's Sales", FormatInr(todayPaid.Sum(i => Math.Max(0m, i.GrandTotal - i.ReturnedAmount)))),
             new("7d Forecast", FormatInr(forecast.Projected7Days)),
             new("Urgent Restocks", reorders.Count(r => r.Urgency is "Critical" or "Soon").ToString()),
             new("Month Bills", monthPaid.Count.ToString())
@@ -129,9 +130,9 @@ public sealed partial class AiAssistantService(
         {
             var snapshot = new
             {
-                todaySales = todayPaid.Sum(i => i.GrandTotal),
+                todaySales = todayPaid.Sum(i => Math.Max(0m, i.GrandTotal - i.ReturnedAmount)),
                 todayBills = todayPaid.Count,
-                monthSales = monthPaid.Sum(i => i.GrandTotal),
+                monthSales = monthPaid.Sum(i => Math.Max(0m, i.GrandTotal - i.ReturnedAmount)),
                 monthBills = monthPaid.Count,
                 monthTax = monthPaid.Sum(i => i.TaxAmount),
                 monthDiscounts = monthPaid.Sum(i => i.DiscountAmount),
@@ -215,7 +216,7 @@ public sealed partial class AiAssistantService(
         else
         {
             var topItemNote = topProducts.Count > 0 ? $" Top item: {topProducts[0].Name} ({FormatInr(topProducts[0].Revenue)})." : string.Empty;
-            answer = $"Today: {FormatInr(todayPaid.Sum(i => i.GrandTotal))} across {todayPaid.Count} bill(s). Month-to-date: {FormatInr(monthPaid.Sum(i => i.GrandTotal))} ({monthPaid.Count} bills). " +
+            answer = $"Today: {FormatInr(todayPaid.Sum(i => Math.Max(0m, i.GrandTotal - i.ReturnedAmount)))} across {todayPaid.Count} bill(s). Month-to-date: {FormatInr(monthPaid.Sum(i => Math.Max(0m, i.GrandTotal - i.ReturnedAmount)))} ({monthPaid.Count} bills). " +
                      $"Next 7-day AI forecast: {FormatInr(forecast.Projected7Days)} ({forecast.Trend}). " +
                      $"{reorders.Count(r => r.Urgency is "Critical" or "Soon")} urgent reorder item(s) and {slowMoving.Count} slow-moving item(s).{topItemNote}";
         }
@@ -324,10 +325,7 @@ public sealed partial class AiAssistantService(
             .OrderBy(p => p.Name)
             .ToListAsync(ct);
 
-        var rawChunks = Regex.Split(input, @"[\r\n,;]+")
-            .Select(s => s.Trim())
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .ToList();
+        var rawChunks = SplitOrderChunks(input);
 
         var matchedByProduct = new Dictionary<Guid, AiParsedOrderLineDto>();
         var unmatched = new List<string>();
@@ -423,7 +421,7 @@ public sealed partial class AiAssistantService(
         {
             var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(inv.InvoiceDate, tz));
             if (dailyTotals.ContainsKey(localDate))
-                dailyTotals[localDate] += inv.GrandTotal;
+                dailyTotals[localDate] += Math.Max(0m, inv.GrandTotal - inv.ReturnedAmount);
         }
 
         var last7Total = dailyTotals.Where(kv => kv.Key >= localToday.AddDays(-6)).Sum(kv => kv.Value);
@@ -453,7 +451,7 @@ public sealed partial class AiAssistantService(
             : null;
 
         var avgBasket = paidInvoices.Count > 0
-            ? Math.Round(paidInvoices.Average(i => i.GrandTotal), 2)
+            ? Math.Round(paidInvoices.Average(i => Math.Max(0m, i.GrandTotal - i.ReturnedAmount)), 2)
             : 0m;
 
         return new ForecastStats(projected, Math.Round(prev7Total, 2), changePct, trend, peakLabel, avgBasket);
@@ -471,7 +469,7 @@ public sealed partial class AiAssistantService(
             .Where(i => i.InvoiceDate >= cutoff30)
             .SelectMany(i => i.Items)
             .GroupBy(it => it.ProductId)
-            .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+            .ToDictionary(g => g.Key, g => g.Sum(x => Math.Max(0m, x.Quantity - x.ReturnedQuantity)));
 
         var list = new List<AiReorderPredictionDto>();
         foreach (var p in products)
@@ -635,18 +633,48 @@ public sealed partial class AiAssistantService(
         return bullets;
     }
 
+    private static readonly Dictionary<string, string> WordNumbers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["one"] = "1", ["two"] = "2", ["three"] = "3", ["four"] = "4", ["five"] = "5",
+        ["six"] = "6", ["seven"] = "7", ["eight"] = "8", ["nine"] = "9", ["ten"] = "10",
+        ["eleven"] = "11", ["twelve"] = "12", ["dozen"] = "12",
+        ["thirteen"] = "13", ["fourteen"] = "14", ["fifteen"] = "15",
+        ["twenty"] = "20", ["thirty"] = "30", ["fifty"] = "50"
+    };
+
+    private static List<string> SplitOrderChunks(string input)
+    {
+        var normalized = WordNumberRegex().Replace(input, m => WordNumbers.GetValueOrDefault(m.Value, m.Value));
+        var primaryChunks = ChunkSeparatorRegex().Split(normalized);
+        var result = new List<string>();
+        foreach (var raw in primaryChunks)
+        {
+            var trimmed = raw.Trim();
+            if (string.IsNullOrWhiteSpace(trimmed)) continue;
+
+            // Split consecutive spoken items like "2 bread 3 butter" while preserving unit tokens like "5 kg".
+            foreach (var sub in InlineQtyBoundaryRegex().Split(trimmed))
+            {
+                var part = sub.Trim();
+                if (!string.IsNullOrWhiteSpace(part))
+                    result.Add(part);
+            }
+        }
+        return result;
+    }
+
     private static (decimal Qty, string Term) ExtractQuantityAndTerm(string raw)
     {
         var cleaned = BulletPrefixRegex().Replace(raw.Trim(), string.Empty).Trim();
 
-        // Patterns like: "2x bread", "2 x bread", "2.5 pcs atta"
+        // Patterns like: "2 bread", "2x bread", "2.5 packets of atta"
         var prefix = PrefixQtyRegex().Match(cleaned);
         if (prefix.Success && decimal.TryParse(prefix.Groups["qty"].Value, NumberStyles.Number, CultureInfo.InvariantCulture, out var pq) && pq > 0)
         {
             return (pq, prefix.Groups["term"].Value.Trim());
         }
 
-        // Patterns like: "bread x2", "bread - 3", "bread (4)"
+        // Patterns like: "bread 3", "bread x2", "bread - 3", "bread (4)", "milk qty 2"
         var suffix = SuffixQtyRegex().Match(cleaned);
         if (suffix.Success && decimal.TryParse(suffix.Groups["qty"].Value, NumberStyles.Number, CultureInfo.InvariantCulture, out var sq) && sq > 0)
         {
@@ -726,13 +754,22 @@ public sealed partial class AiAssistantService(
     private static string FormatInr(decimal amount)
         => $"₹{amount.ToString("N2", CultureInfo.GetCultureInfo("en-IN"))}";
 
-    [GeneratedRegex(@"^[-*•\d+\)\.]+\s+(?=[a-zA-Z])")]
+    [GeneratedRegex(@"^(?:[-*•]+|\d+[\)\.]+)\s+(?=[a-zA-Z])")]
     private static partial Regex BulletPrefixRegex();
 
-    [GeneratedRegex(@"^(?<qty>\d+(?:\.\d+)?)\s*(?:x|\*|pcs?|pkts?|btls?|bags?|kg|l)?\s+(?<term>.+)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|thirty|fifty|dozen)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex WordNumberRegex();
+
+    [GeneratedRegex(@"[\r\n,;]+|\s+(?:and|plus|then)\s+", RegexOptions.IgnoreCase)]
+    private static partial Regex ChunkSeparatorRegex();
+
+    [GeneratedRegex(@"(?<=[a-zA-Z])\s+(?=\d+(?:\.\d+)?\s+(?!g\b|gm\b|gms\b|kg\b|kgs\b|ml\b|l\b|ltr\b)[a-zA-Z])", RegexOptions.IgnoreCase)]
+    private static partial Regex InlineQtyBoundaryRegex();
+
+    [GeneratedRegex(@"^(?<qty>\d+(?:\.\d+)?)\s*(?:x|\*|packets?|packs?|pkts?|pieces?|pcs?|units?|nos?|bottles?|btls?|bags?|boxes?|kg|l)?(?:\s+of)?\s+(?<term>.+)$", RegexOptions.IgnoreCase)]
     private static partial Regex PrefixQtyRegex();
 
-    [GeneratedRegex(@"^(?<term>.+?)\s*(?:x|\*|-|:|\()\s*(?<qty>\d+(?:\.\d+)?)\)?$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?<term>.+?)(?:\s*(?:x|\*|-|:|\(|qty|quantity)\s*|\s+)(?<qty>\d+(?:\.\d+)?)\)?$", RegexOptions.IgnoreCase)]
     private static partial Regex SuffixQtyRegex();
 
     [GeneratedRegex(@"[^a-z0-9]+")]

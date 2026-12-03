@@ -238,8 +238,24 @@ public static class DbSeeder
         if (string.IsNullOrWhiteSpace(demoEmail) || string.IsNullOrWhiteSpace(demoPassword))
             return;
 
-        if (await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == demoEmail, ct))
+        var existingDemo = await db.Users.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Email == demoEmail, ct);
+        if (existingDemo is not null)
+        {
+            if (existingDemo.BusinessId.HasValue)
+            {
+                var sub = await db.Subscriptions.IgnoreQueryFilters()
+                    .OrderByDescending(s => s.CreatedAt)
+                    .FirstOrDefaultAsync(s => s.BusinessId == existingDemo.BusinessId.Value, ct);
+                if (sub is not null && sub.EndDate < DateTime.UtcNow.AddDays(5))
+                {
+                    sub.EndDate = DateTime.UtcNow.AddDays(30);
+                    sub.Status = SubscriptionStatus.Active;
+                    await db.SaveChangesAsync(ct);
+                }
+            }
             return;
+        }
 
         var ownerRole = await db.Roles.FirstAsync(r => r.Name == RoleNames.BusinessOwner, ct);
         var managerRole = await db.Roles.FirstAsync(r => r.Name == RoleNames.Manager, ct);

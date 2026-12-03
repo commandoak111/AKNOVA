@@ -27,6 +27,7 @@ public static class DependencyInjection
         services.AddScoped<IExpenseService, ExpenseService>();
         services.AddScoped<IQuotationService, QuotationService>();
         services.AddScoped<IShiftService, ShiftService>();
+        services.AddScoped<IBranchService, BranchService>();
         return services;
     }
 }

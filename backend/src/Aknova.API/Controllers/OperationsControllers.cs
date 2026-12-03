@@ -41,6 +41,44 @@ public sealed class PurchasesController(IPurchaseService purchaseService) : Cont
     [RequirePermission(RolePermissionCatalog.PurchasesEdit)]
     public async Task<ActionResult<PurchaseBillDto>> PayBill(Guid id, [FromBody] PaySupplierBillRequest request, CancellationToken ct)
         => Ok(await purchaseService.PayPurchaseBillAsync(id, request, ct));
+
+    [HttpDelete("suppliers/{id:guid}")]
+    [RequirePermission(RolePermissionCatalog.PurchasesEdit)]
+    public async Task<IActionResult> DeleteSupplier(Guid id, CancellationToken ct)
+    {
+        await purchaseService.DeleteSupplierAsync(id, ct);
+        return NoContent();
+    }
+
+    [HttpGet("orders")]
+    [RequirePermission(RolePermissionCatalog.PurchasesView)]
+    public async Task<ActionResult<IReadOnlyList<PurchaseOrderDto>>> GetOrders(CancellationToken ct)
+        => Ok(await purchaseService.GetPurchaseOrdersAsync(ct));
+
+    [HttpPost("orders")]
+    [RequirePermission(RolePermissionCatalog.PurchasesEdit)]
+    public async Task<ActionResult<PurchaseOrderDto>> CreateOrder([FromBody] CreatePurchaseOrderRequest request, CancellationToken ct)
+        => Ok(await purchaseService.CreatePurchaseOrderAsync(request, ct));
+
+    [HttpPost("orders/{id:guid}/receive")]
+    [RequirePermission(RolePermissionCatalog.PurchasesEdit)]
+    public async Task<ActionResult<PurchaseBillDto>> ReceiveOrder(Guid id, [FromBody] ReceivePurchaseOrderRequest? request, CancellationToken ct)
+        => Ok(await purchaseService.ReceivePurchaseOrderAsync(id, request, ct));
+
+    [HttpPost("orders/{id:guid}/cancel")]
+    [RequirePermission(RolePermissionCatalog.PurchasesEdit)]
+    public async Task<ActionResult<PurchaseOrderDto>> CancelOrder(Guid id, CancellationToken ct)
+        => Ok(await purchaseService.CancelPurchaseOrderAsync(id, ct));
+
+    [HttpGet("returns")]
+    [RequirePermission(RolePermissionCatalog.PurchasesView)]
+    public async Task<ActionResult<IReadOnlyList<PurchaseReturnDto>>> GetReturns(CancellationToken ct)
+        => Ok(await purchaseService.GetPurchaseReturnsAsync(ct));
+
+    [HttpPost("bills/{id:guid}/return")]
+    [RequirePermission(RolePermissionCatalog.PurchasesEdit)]
+    public async Task<ActionResult<PurchaseReturnDto>> ReturnBill(Guid id, [FromBody] CreatePurchaseReturnRequest request, CancellationToken ct)
+        => Ok(await purchaseService.ReturnPurchaseBillAsync(id, request, ct));
 }
 
 [ApiController]
@@ -121,6 +159,16 @@ public sealed class ShiftsController(IShiftService shiftService) : ControllerBas
     [RequirePermission(RolePermissionCatalog.RegisterView)]
     public async Task<ActionResult<CurrentShiftSummaryDto>> GetCurrentSummary(CancellationToken ct)
         => Ok(await shiftService.GetCurrentSummaryAsync(ct));
+
+    [HttpPost("open")]
+    [RequirePermission(RolePermissionCatalog.RegisterEdit)]
+    public async Task<ActionResult<CurrentShiftSummaryDto>> OpenShift([FromBody] OpenShiftRequest request, CancellationToken ct)
+        => Ok(await shiftService.OpenShiftAsync(request, ct));
+
+    [HttpPost("cash-movement")]
+    [RequirePermission(RolePermissionCatalog.RegisterEdit)]
+    public async Task<ActionResult<CashDrawerMovementDto>> RecordCashMovement([FromBody] RecordCashMovementRequest request, CancellationToken ct)
+        => Ok(await shiftService.RecordCashMovementAsync(request, ct));
 
     [HttpPost("close")]
     [RequirePermission(RolePermissionCatalog.RegisterEdit)]

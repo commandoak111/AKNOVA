@@ -12,9 +12,16 @@ public interface IPurchaseService
     Task<IReadOnlyList<SupplierDto>> GetSuppliersAsync(string? search, CancellationToken ct = default);
     Task<SupplierDto> CreateSupplierAsync(SaveSupplierRequest request, CancellationToken ct = default);
     Task<SupplierDto> UpdateSupplierAsync(Guid id, SaveSupplierRequest request, CancellationToken ct = default);
+    Task DeleteSupplierAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<PurchaseBillDto>> GetPurchaseBillsAsync(CancellationToken ct = default);
     Task<PurchaseBillDto> CreatePurchaseBillAsync(CreatePurchaseBillRequest request, CancellationToken ct = default);
     Task<PurchaseBillDto> PayPurchaseBillAsync(Guid billId, PaySupplierBillRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<PurchaseOrderDto>> GetPurchaseOrdersAsync(CancellationToken ct = default);
+    Task<PurchaseOrderDto> CreatePurchaseOrderAsync(CreatePurchaseOrderRequest request, CancellationToken ct = default);
+    Task<PurchaseBillDto> ReceivePurchaseOrderAsync(Guid orderId, ReceivePurchaseOrderRequest? request = null, CancellationToken ct = default);
+    Task<PurchaseOrderDto> CancelPurchaseOrderAsync(Guid orderId, CancellationToken ct = default);
+    Task<IReadOnlyList<PurchaseReturnDto>> GetPurchaseReturnsAsync(CancellationToken ct = default);
+    Task<PurchaseReturnDto> ReturnPurchaseBillAsync(Guid billId, CreatePurchaseReturnRequest request, CancellationToken ct = default);
 }
 
 public interface IExpenseService
@@ -37,6 +44,8 @@ public interface IQuotationService
 public interface IShiftService
 {
     Task<CurrentShiftSummaryDto> GetCurrentSummaryAsync(CancellationToken ct = default);
+    Task<CurrentShiftSummaryDto> OpenShiftAsync(OpenShiftRequest request, CancellationToken ct = default);
+    Task<CashDrawerMovementDto> RecordCashMovementAsync(RecordCashMovementRequest request, CancellationToken ct = default);
     Task<ShiftCloseDto> CloseShiftAsync(CloseShiftRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<ShiftCloseDto>> GetHistoryAsync(CancellationToken ct = default);
     Task<(byte[] Content, string FileName)> GetPdfAsync(Guid id, CancellationToken ct = default);
@@ -111,6 +120,7 @@ public sealed class PurchaseService(
     {
         tenantContext.RequireBusinessId();
         var bills = await db.PurchaseBills
+            .Include(b => b.Branch)
             .Include(b => b.Supplier)
             .Include(b => b.Items)
             .OrderByDescending(b => b.BillDate)
@@ -138,6 +148,8 @@ public sealed class PurchaseService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, request.BranchId, ct);
+
         var count = await db.PurchaseBills.CountAsync(ct);
         var billNumber = string.IsNullOrWhiteSpace(request.BillNumber)
             ? $"PUR-{DateTime.UtcNow:yyyyMMdd}-{count + 1:D4}"
@@ -146,6 +158,7 @@ public sealed class PurchaseService(
         var bill = new PurchaseBill
         {
             BusinessId = businessId,
+            BranchId = branch.Id,
             SupplierId = supplier.Id,
             CreatedByUserId = userId,
             BillNumber = billNumber,
@@ -166,9 +179,14 @@ public sealed class PurchaseService(
             subtotal += lineSub;
             taxTotal += lineTax;
 
+            var priorStock = prod.CurrentStock;
             prod.CurrentStock += reqItem.Quantity;
             if (reqItem.UnitCost > 0)
                 prod.CostPrice = reqItem.UnitCost;
+            await BranchStockSync.AdjustBranchStockAsync(
+                db, businessId, branch, prod.Id, prod.Name, reqItem.Quantity, priorStock,
+                enforceBranchStockCheck: false, ct);
+
             var batchNo = string.IsNullOrWhiteSpace(reqItem.BatchNumber) ? $"LOT-{DateTime.UtcNow:yyMMdd}" : reqItem.BatchNumber.Trim();
 
             var billLine = new PurchaseBillItem
@@ -201,6 +219,7 @@ public sealed class PurchaseService(
             db.StockTransactions.Add(new StockTransaction
             {
                 BusinessId = businessId,
+                BranchId = branch.Id,
                 ProductId = prod.Id,
                 CreatedByUserId = userId,
                 TransactionType = StockTransactionType.Purchase,
@@ -208,7 +227,7 @@ public sealed class PurchaseService(
                 StockAfter = prod.CurrentStock,
                 ReferenceType = "PurchaseBill",
                 ReferenceId = bill.Id,
-                Notes = $"Purchase {billNumber} from {supplier.Name}"
+                Notes = $"Purchase {billNumber} from {supplier.Name} ({branch.Code})"
             });
         }
 
@@ -237,6 +256,7 @@ public sealed class PurchaseService(
         await tx.CommitAsync(ct);
 
         bill.Supplier = supplier;
+        bill.Branch = branch;
         return MapBill(bill);
     }
 
@@ -263,6 +283,298 @@ public sealed class PurchaseService(
 
         return MapBill(bill);
     }
+
+    public async Task DeleteSupplierAsync(Guid id, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var supplier = await db.Suppliers.FirstOrDefaultAsync(s => s.Id == id, ct)
+            ?? throw new NotFoundException("Supplier not found.");
+
+        if (await db.PurchaseBills.AnyAsync(b => b.SupplierId == id, ct) ||
+            await db.PurchaseOrders.AnyAsync(o => o.SupplierId == id, ct))
+        {
+            throw new DomainException("Cannot delete supplier with existing purchase orders or bills. Mark them inactive instead.");
+        }
+
+        db.Suppliers.Remove(supplier);
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("SupplierDeleted", nameof(Supplier), id.ToString(), new { supplier.Name }, null, businessId, ct);
+    }
+
+    public async Task<IReadOnlyList<PurchaseOrderDto>> GetPurchaseOrdersAsync(CancellationToken ct = default)
+    {
+        tenantContext.RequireBusinessId();
+        var orders = await db.PurchaseOrders
+            .AsNoTracking()
+            .Include(o => o.Supplier)
+            .Include(o => o.Items)
+            .OrderByDescending(o => o.OrderDate)
+            .Take(100)
+            .ToListAsync(ct);
+
+        return orders.Select(MapOrder).ToList();
+    }
+
+    public async Task<PurchaseOrderDto> CreatePurchaseOrderAsync(CreatePurchaseOrderRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var userId = tenantContext.RequireUserId();
+
+        var supplier = await db.Suppliers.FirstOrDefaultAsync(s => s.Id == request.SupplierId && s.IsActive, ct)
+            ?? throw new NotFoundException("Selected supplier not found.");
+
+        var prodIds = request.Items.Select(i => i.ProductId).Distinct().ToList();
+        var products = await db.Products.Where(p => prodIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+
+        var orderNo = $"PO-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
+        var order = new PurchaseOrder
+        {
+            BusinessId = businessId,
+            SupplierId = supplier.Id,
+            CreatedByUserId = userId,
+            OrderNumber = orderNo,
+            ExpectedDate = request.ExpectedDate,
+            Status = "Draft",
+            Notes = request.Notes?.Trim()
+        };
+
+        decimal subtotal = 0m, taxTotal = 0m;
+        foreach (var reqItem in request.Items)
+        {
+            if (!products.TryGetValue(reqItem.ProductId, out var prod))
+                throw new NotFoundException($"Product {reqItem.ProductId} not found.");
+
+            var lineNet = Math.Round(reqItem.Quantity * reqItem.UnitCost, 2, MidpointRounding.AwayFromZero);
+            var lineTax = Math.Round(lineNet * (reqItem.TaxRate / 100m), 2, MidpointRounding.AwayFromZero);
+            subtotal += lineNet;
+            taxTotal += lineTax;
+
+            order.Items.Add(new PurchaseOrderItem
+            {
+                BusinessId = businessId,
+                PurchaseOrderId = order.Id,
+                ProductId = prod.Id,
+                ProductNameSnapshot = prod.Name,
+                Quantity = reqItem.Quantity,
+                UnitCost = reqItem.UnitCost,
+                TaxRate = reqItem.TaxRate,
+                TaxAmount = lineTax,
+                LineTotal = lineNet + lineTax
+            });
+        }
+
+        order.Subtotal = subtotal;
+        order.TaxAmount = taxTotal;
+        order.GrandTotal = Math.Round(subtotal + taxTotal, 2, MidpointRounding.AwayFromZero);
+        db.PurchaseOrders.Add(order);
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync("PurchaseOrderCreated", nameof(PurchaseOrder), order.Id.ToString(), null,
+            new { order.OrderNumber, Supplier = supplier.Name, order.GrandTotal }, businessId, ct);
+
+        order.Supplier = supplier;
+        return MapOrder(order);
+    }
+
+    public async Task<PurchaseBillDto> ReceivePurchaseOrderAsync(Guid orderId, ReceivePurchaseOrderRequest? request = null, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var order = await db.PurchaseOrders
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == orderId, ct)
+            ?? throw new NotFoundException("Purchase order not found.");
+
+        if (order.Status != "Draft")
+            throw new DomainException($"Purchase order {order.OrderNumber} has already been {order.Status.ToLowerInvariant()}.");
+
+        var noteText = !string.IsNullOrWhiteSpace(request?.Notes)
+            ? request.Notes.Trim()
+            : string.IsNullOrWhiteSpace(order.Notes) ? $"Received from {order.OrderNumber}" : $"{order.Notes} ({order.OrderNumber})";
+
+        var bill = await CreatePurchaseBillAsync(new CreatePurchaseBillRequest(
+            order.SupplierId,
+            request?.BillNumber,
+            request?.PaidAmount ?? 0m,
+            noteText,
+            order.Items.Select(i => new CreatePurchaseItemRequest(i.ProductId, i.Quantity, i.UnitCost, i.TaxRate)).ToList(),
+            request?.BranchId), ct);
+
+        order.Status = "Received";
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("PurchaseOrderReceived", nameof(PurchaseOrder), order.Id.ToString(), null,
+            new { order.OrderNumber, bill.BillNumber }, businessId, ct);
+
+        return bill;
+    }
+
+    public async Task<PurchaseOrderDto> CancelPurchaseOrderAsync(Guid orderId, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var order = await db.PurchaseOrders
+            .Include(o => o.Supplier)
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == orderId, ct)
+            ?? throw new NotFoundException("Purchase order not found.");
+
+        if (order.Status != "Draft")
+            throw new DomainException($"Only draft purchase orders can be cancelled (current status: {order.Status}).");
+
+        order.Status = "Cancelled";
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("PurchaseOrderCancelled", nameof(PurchaseOrder), order.Id.ToString(), null,
+            new { order.OrderNumber }, businessId, ct);
+
+        return MapOrder(order);
+    }
+
+    public async Task<IReadOnlyList<PurchaseReturnDto>> GetPurchaseReturnsAsync(CancellationToken ct = default)
+    {
+        tenantContext.RequireBusinessId();
+        return await db.PurchaseReturns
+            .AsNoTracking()
+            .Include(r => r.PurchaseBill).ThenInclude(b => b.Supplier)
+            .OrderByDescending(r => r.ReturnDate)
+            .Take(100)
+            .Select(r => new PurchaseReturnDto(
+                r.Id,
+                r.PurchaseBillId,
+                r.PurchaseBill.BillNumber,
+                r.PurchaseBill.Supplier.Name,
+                r.ReturnNumber,
+                r.ReturnDate,
+                r.Reason,
+                r.TotalAmount))
+            .ToListAsync(ct);
+    }
+
+    public async Task<PurchaseReturnDto> ReturnPurchaseBillAsync(Guid billId, CreatePurchaseReturnRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var userId = tenantContext.RequireUserId();
+
+        var bill = await db.PurchaseBills
+            .Include(b => b.Supplier)
+            .Include(b => b.Items)
+            .FirstOrDefaultAsync(b => b.Id == billId, ct)
+            ?? throw new NotFoundException("Purchase bill not found.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        var returnNo = $"PRT-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
+        var ret = new PurchaseReturn
+        {
+            BusinessId = businessId,
+            PurchaseBillId = bill.Id,
+            CreatedByUserId = userId,
+            ReturnNumber = returnNo,
+            Reason = request.Reason?.Trim()
+        };
+
+        var prodIds = bill.Items.Select(i => i.ProductId).Distinct().ToList();
+        var products = await db.Products.Where(p => prodIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+        var batches = await db.ProductBatches
+            .Where(b => prodIds.Contains(b.ProductId) && b.RemainingQuantity > 0m)
+            .OrderByDescending(b => b.PurchaseBillItemId != null)
+            .ThenBy(b => b.ExpiryDate ?? DateOnly.MaxValue)
+            .ToListAsync(ct);
+
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, bill.BranchId, ct);
+
+        decimal totalAmount = 0m;
+        foreach (var reqLine in request.Items)
+        {
+            var billLine = bill.Items.FirstOrDefault(i => i.Id == reqLine.PurchaseBillItemId)
+                ?? throw new NotFoundException("Purchase bill item not found.");
+            var remainingReturnable = billLine.Quantity - billLine.ReturnedQuantity;
+            if (reqLine.Quantity > remainingReturnable + 0.0001m)
+                throw new DomainException($"Cannot return {reqLine.Quantity:0.##} of {billLine.ProductNameSnapshot} — only {remainingReturnable:0.##} remaining returnable.");
+
+            if (!products.TryGetValue(billLine.ProductId, out var prod))
+                throw new NotFoundException("Product not found.");
+            if (prod.CurrentStock < reqLine.Quantity)
+                throw new DomainException($"Insufficient stock of {prod.Name} to return to supplier.");
+
+            var priorStock = prod.CurrentStock;
+            prod.CurrentStock -= reqLine.Quantity;
+            billLine.ReturnedQuantity = Math.Min(billLine.Quantity, Math.Round(billLine.ReturnedQuantity + reqLine.Quantity, 3));
+
+            await BranchStockSync.AdjustBranchStockAsync(
+                db, businessId, branch, prod.Id, prod.Name, -reqLine.Quantity, priorStock,
+                enforceBranchStockCheck: false, ct);
+
+            var rem = reqLine.Quantity;
+            foreach (var batch in batches.Where(b => b.ProductId == prod.Id && b.RemainingQuantity > 0m))
+            {
+                if (rem <= 0m) break;
+                var take = Math.Min(batch.RemainingQuantity, rem);
+                batch.RemainingQuantity -= take;
+                rem -= take;
+            }
+
+            var lineCredit = Math.Round(reqLine.Quantity * billLine.UnitCost * (1m + billLine.TaxRate / 100m), 2, MidpointRounding.AwayFromZero);
+            totalAmount += lineCredit;
+
+            ret.Items.Add(new PurchaseReturnItem
+            {
+                BusinessId = businessId,
+                PurchaseReturnId = ret.Id,
+                ProductId = prod.Id,
+                ProductNameSnapshot = prod.Name,
+                Quantity = reqLine.Quantity,
+                UnitCost = billLine.UnitCost,
+                LineTotal = lineCredit
+            });
+
+            db.StockTransactions.Add(new StockTransaction
+            {
+                BusinessId = businessId,
+                BranchId = branch.Id,
+                ProductId = prod.Id,
+                CreatedByUserId = userId,
+                TransactionType = StockTransactionType.Adjustment,
+                QuantityDelta = -reqLine.Quantity,
+                StockAfter = prod.CurrentStock,
+                ReferenceType = "PurchaseReturn",
+                ReferenceId = ret.Id,
+                Notes = $"Supplier return {returnNo} against {bill.BillNumber} ({branch.Code})"
+            });
+        }
+
+        ret.TotalAmount = Math.Round(totalAmount, 2);
+        if (bill.DueAmount > 0m)
+        {
+            bill.DueAmount = Math.Max(0m, bill.DueAmount - ret.TotalAmount);
+            if (bill.DueAmount <= 0.01m)
+            {
+                bill.Status = InvoiceStatus.Paid;
+            }
+        }
+
+        db.PurchaseReturns.Add(ret);
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("PurchaseReturned", nameof(PurchaseReturn), ret.Id.ToString(), null,
+            new { returnNo, bill.BillNumber, ret.TotalAmount }, businessId, ct);
+        await tx.CommitAsync(ct);
+
+        return new PurchaseReturnDto(ret.Id, bill.Id, bill.BillNumber, bill.Supplier?.Name ?? "Supplier",
+            ret.ReturnNumber, ret.ReturnDate, ret.Reason, ret.TotalAmount);
+    }
+
+    private static PurchaseOrderDto MapOrder(PurchaseOrder o) => new(
+        o.Id,
+        o.SupplierId,
+        o.Supplier?.Name ?? "Supplier",
+        o.OrderNumber,
+        o.OrderDate,
+        o.ExpectedDate,
+        o.Status,
+        o.Subtotal,
+        o.TaxAmount,
+        o.GrandTotal,
+        o.Notes,
+        o.Items.Select(i => new PurchaseOrderItemDto(
+            i.Id, i.ProductId, i.ProductNameSnapshot, i.Quantity, i.UnitCost,
+            i.TaxRate, i.TaxAmount, i.LineTotal)).ToList());
 
     private static SupplierDto MapSupplier(Supplier s)
     {
@@ -295,7 +607,9 @@ public sealed class PurchaseService(
         b.Notes,
         b.Items.Select(i => new PurchaseBillItemDto(
             i.Id, i.ProductId, i.ProductNameSnapshot, i.Quantity, i.UnitCost,
-            i.TaxRate, i.TaxAmount, i.LineTotal, i.BatchNumber, i.ExpiryDate)).ToList());
+            i.TaxRate, i.TaxAmount, i.LineTotal, i.BatchNumber, i.ExpiryDate, i.ReturnedQuantity)).ToList(),
+        b.BranchId,
+        b.Branch?.Name);
 }
 
 /// <summary>
@@ -673,7 +987,18 @@ public sealed class ShiftService(
             return Math.Max(0m, totalCollected - i.PaidAmount);
         });
 
-        var netBeforeFloat = Math.Round((directCash + creditCash) - cashExpenses - cashRefunds, 2);
+        var movements = await db.CashDrawerMovements
+            .AsNoTracking()
+            .Include(m => m.User)
+            .Where(m => m.OccurredAt >= periodStartUtc)
+            .OrderByDescending(m => m.OccurredAt)
+            .ToListAsync(ct);
+
+        var openFloatRecord = movements.FirstOrDefault(m => m.MovementType == "OpenFloat");
+        var cashIns = Math.Round(movements.Where(m => m.MovementType == "CashIn").Sum(m => m.Amount), 2);
+        var cashDrops = Math.Round(movements.Where(m => m.MovementType == "CashDrop").Sum(m => m.Amount), 2);
+
+        var netBeforeFloat = Math.Round((directCash + creditCash + cashIns) - cashExpenses - cashRefunds - cashDrops, 2);
 
         return new CurrentShiftSummaryDto(
             periodStartUtc,
@@ -685,7 +1010,71 @@ public sealed class ShiftService(
             Math.Round(cashExpenses, 2),
             netBeforeFloat,
             lastClose?.ClosedAt,
-            lastClose?.CountedCash);
+            lastClose?.CountedCash,
+            cashIns,
+            cashDrops,
+            openFloatRecord?.Amount ?? (lastClose?.CountedCash ?? 0m),
+            openFloatRecord is not null,
+            movements.Select(m => new CashDrawerMovementDto(
+                m.Id,
+                m.MovementType,
+                m.Amount,
+                m.Notes,
+                m.User?.FullName ?? "Staff",
+                m.OccurredAt)).ToList());
+    }
+
+    public async Task<CurrentShiftSummaryDto> OpenShiftAsync(OpenShiftRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var userId = tenantContext.RequireUserId();
+
+        db.CashDrawerMovements.Add(new CashDrawerMovement
+        {
+            BusinessId = businessId,
+            UserId = userId,
+            MovementType = "OpenFloat",
+            Amount = Math.Round(request.OpeningFloat, 2),
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? "Register opened" : request.Notes.Trim(),
+            OccurredAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("ShiftOpened", nameof(CashDrawerMovement), businessId.ToString(), null,
+            new { OpeningFloat = request.OpeningFloat }, businessId, ct);
+
+        return await GetCurrentSummaryAsync(ct);
+    }
+
+    public async Task<CashDrawerMovementDto> RecordCashMovementAsync(RecordCashMovementRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var userId = tenantContext.RequireUserId();
+
+        var type = request.MovementType.Trim();
+        if (!string.Equals(type, "CashIn", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(type, "CashDrop", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainException("Movement type must be CashIn or CashDrop.");
+        }
+
+        var normalizedType = string.Equals(type, "CashIn", StringComparison.OrdinalIgnoreCase) ? "CashIn" : "CashDrop";
+        var entry = new CashDrawerMovement
+        {
+            BusinessId = businessId,
+            UserId = userId,
+            MovementType = normalizedType,
+            Amount = Math.Round(request.Amount, 2),
+            Notes = request.Notes?.Trim(),
+            OccurredAt = DateTime.UtcNow
+        };
+        db.CashDrawerMovements.Add(entry);
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync("CashDrawerMovementRecorded", nameof(CashDrawerMovement), entry.Id.ToString(), null,
+            new { entry.MovementType, entry.Amount, entry.Notes }, businessId, ct);
+
+        var userName = await db.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstOrDefaultAsync(ct) ?? "Staff";
+        return new CashDrawerMovementDto(entry.Id, entry.MovementType, entry.Amount, entry.Notes, userName, entry.OccurredAt);
     }
 
     public async Task<ShiftCloseDto> CloseShiftAsync(CloseShiftRequest request, CancellationToken ct = default)
@@ -712,6 +1101,8 @@ public sealed class ShiftService(
             CreditCollectedCash = summary.CreditCollectedCash,
             CashRefunds = summary.CashRefunds,
             CashExpenses = summary.CashExpenses,
+            CashIns = summary.CashIns,
+            CashDrops = summary.CashDrops,
             ExpectedCash = expected,
             CountedCash = counted,
             Variance = variance,
@@ -740,7 +1131,9 @@ public sealed class ShiftService(
             close.ExpectedCash,
             close.CountedCash,
             close.Variance,
-            close.Notes);
+            close.Notes,
+            close.CashIns,
+            close.CashDrops);
     }
 
     public async Task<IReadOnlyList<ShiftCloseDto>> GetHistoryAsync(CancellationToken ct = default)
@@ -767,7 +1160,9 @@ public sealed class ShiftService(
             s.ExpectedCash,
             s.CountedCash,
             s.Variance,
-            s.Notes)).ToList();
+            s.Notes,
+            s.CashIns,
+            s.CashDrops)).ToList();
     }
 
     public async Task<(byte[] Content, string FileName)> GetPdfAsync(Guid id, CancellationToken ct = default)

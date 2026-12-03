@@ -136,10 +136,43 @@ public sealed record TenantSubscriptionDto(
     DateTime EndDate,
     bool AutoRenew,
     int CurrentUsers,
-    int CurrentProducts
+    int CurrentProducts,
+    bool IsExpired = false
 );
 
 public sealed record ChangePlanRequest([Required] string PlanCode);
+
+public sealed record CreateCheckoutRequest([Required] string PlanCode);
+
+public sealed record CheckoutOrderDto(
+    string OrderId,
+    string PlanCode,
+    string PlanName,
+    decimal Amount,
+    string Currency,
+    string Provider,
+    string? GatewayKeyId,
+    bool RequiresGatewayPayment
+);
+
+public sealed record VerifySubscriptionPaymentRequest(
+    [Required, MaxLength(100)] string OrderId,
+    [MaxLength(100)] string? PaymentId = null,
+    [MaxLength(200)] string? Signature = null
+);
+
+public sealed record SubscriptionPaymentDto(
+    Guid Id,
+    string PlanCode,
+    decimal Amount,
+    string Currency,
+    string Provider,
+    string ProviderOrderId,
+    string? ProviderPaymentId,
+    string Status,
+    DateTime CreatedAt,
+    DateTime? PaidAt
+);
 
 public sealed record PaymentBreakdownDto(string PaymentMethod, decimal Amount, int Count);
 
@@ -154,6 +187,24 @@ public sealed record GstSlabBreakdownDto(
     decimal CgstAmount,
     decimal SgstAmount,
     decimal IgstAmount = 0m);
+
+public sealed record CashierBreakdownDto(
+    Guid UserId,
+    string StaffName,
+    int InvoiceCount,
+    decimal NetRevenue);
+
+public sealed record CategoryBreakdownDto(
+    Guid CategoryId,
+    string CategoryName,
+    decimal QuantitySold,
+    decimal Revenue);
+
+public sealed record CreditAgeingSummaryDto(
+    decimal Current0To30Days,
+    decimal Days31To60,
+    decimal Days61Plus,
+    int CustomersWithDue);
 
 public sealed record SalesReportDto(
     string PeriodLabel,
@@ -173,7 +224,10 @@ public sealed record SalesReportDto(
     decimal NetGstPayable = 0m,
     decimal TotalExpenses = 0m,
     decimal CashExpenses = 0m,
-    decimal NetProfitAfterExpenses = 0m
+    decimal NetProfitAfterExpenses = 0m,
+    IReadOnlyList<CashierBreakdownDto>? CashierBreakdown = null,
+    IReadOnlyList<CategoryBreakdownDto>? CategoryBreakdown = null,
+    CreditAgeingSummaryDto? CreditAgeing = null
 );
 
 public sealed record AuditLogDto(

@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { LucideAngularModule, ArrowUpDown, AlertTriangle, PackagePlus, Search, X, RefreshCw, Sparkles, ClipboardList } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
+import { BranchContextService } from '../../../../core/services/branch-context.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { AiInsights, AiReorderPrediction, Product, StockTransaction } from '../../../../core/models/api.models';
@@ -194,7 +195,7 @@ type InventoryTab = 'ledger' | 'low-stock' | 'ai-advisor';
                       <strong>{{ tx.quantityDelta > 0 ? '+' : '' }}{{ tx.quantityDelta }}</strong>
                     </td>
                     <td>{{ tx.stockAfter }}</td>
-                    <td>{{ tx.createdByName }}</td>
+                    <td>{{ tx.createdByName }}{{ tx.branchName ? ' (' + tx.branchName + ')' : '' }}</td>
                     <td>{{ tx.notes || '—' }}</td>
                   </tr>
                 } @empty {
@@ -316,6 +317,7 @@ type InventoryTab = 'ledger' | 'low-stock' | 'ai-advisor';
 export class InventoryComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  private readonly branchCtx = inject(BranchContextService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
 
@@ -423,7 +425,10 @@ export class InventoryComponent implements OnInit {
       return;
     }
     this.saving.set(true);
-    this.api.adjustStock(this.form.getRawValue()).subscribe({
+    this.api.adjustStock({
+      ...this.form.getRawValue(),
+      branchId: this.branchCtx.selectedBranchId()
+    }).subscribe({
       next: () => {
         this.saving.set(false);
         this.adjustOpen.set(false);

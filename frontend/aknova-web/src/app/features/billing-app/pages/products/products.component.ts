@@ -1,8 +1,10 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, RotateCcw, RefreshCw, Sparkles, Barcode, Printer, Layers } from 'lucide-angular';
+import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, RotateCcw, RefreshCw, Sparkles, Barcode, Printer, Layers, Trash2 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
+import { BranchContextService } from '../../../../core/services/branch-context.service';
+import { ConfirmDialogService } from '../../../../core/services/confirm-dialog.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { BulkProductImportItem, BulkProductImportResult, Category, Product, ProductBatch, StarterPack } from '../../../../core/models/api.models';
 import { extractApiError } from '../../../../core/utils/api-error';
@@ -63,6 +65,17 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           <option [value]="c.id">{{ c.name }}</option>
         }
       </select>
+      @if (branchCtx.branches().length > 0) {
+        <select
+          class="form-control cat-select"
+          aria-label="Store Stock Filter"
+          [ngModel]="branchCtx.selectedBranchId()"
+          (ngModelChange)="branchCtx.selectBranch($event)">
+          @for (b of branchCtx.branches(); track b.id) {
+            <option [value]="b.id">Store: {{ b.name }} ({{ b.code }})</option>
+          }
+        </select>
+      }
       <label class="check-row">
         <input type="checkbox" [ngModel]="lowStockOnly()" (ngModelChange)="lowStockOnly.set($event)" />
         <span>Low Stock Only</span>
@@ -150,6 +163,9 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                       </button>
                       <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Product" (click)="openEdit(p)">
                         <lucide-icon [img]="Pencil" [size]="15" />
+                      </button>
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Delete Product" (click)="deleteProduct(p)">
+                        <lucide-icon [img]="Trash2" [size]="15" />
                       </button>
                     </div>
                   </td>
@@ -484,8 +500,20 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 export class ProductsComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  readonly branchCtx = inject(BranchContextService);
+  private readonly confirmDlg = inject(ConfirmDialogService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
+
+  private initialized = false;
+  constructor() {
+    effect(() => {
+      this.branchCtx.selectedBranchId();
+      if (this.initialized) {
+        this.loadProducts();
+      }
+    });
+  }
 
   readonly products = signal<Product[]>([]);
   readonly categories = signal<Category[]>([]);
@@ -563,6 +591,7 @@ export class ProductsComponent implements OnInit {
   readonly Barcode = Barcode;
   readonly Printer = Printer;
   readonly Layers = Layers;
+  readonly Trash2 = Trash2;
 
   get canEdit(): boolean {
     return this.auth.hasPermission('products.edit');
@@ -588,6 +617,7 @@ export class ProductsComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.initialized = true;
     this.api.getCategories().subscribe((res) => this.categories.set(res));
     this.loadProducts();
   }
@@ -595,7 +625,8 @@ export class ProductsComponent implements OnInit {
   loadProducts(): void {
     this.loading.set(true);
     this.loadError.set(false);
-    this.api.getProducts().subscribe({
+    const branchId = this.branchCtx.selectedBranchId() || '';
+    this.api.getProducts('', '', false, undefined, undefined, branchId).subscribe({
       next: (res) => {
         this.products.set(res);
         this.loading.set(false);
@@ -795,6 +826,22 @@ export class ProductsComponent implements OnInit {
         this.saving.set(false);
         this.toast.error('Save failed', extractApiError(err, 'Could not save product.'));
       }
+    });
+  }
+
+  async deleteProduct(p: Product): Promise<void> {
+    const ok = await this.confirmDlg.confirm({
+      title: 'Delete Product',
+      message: `Delete product "${p.name}"? Products with existing invoice or purchase history cannot be deleted.`,
+      confirmLabel: 'Delete'
+    });
+    if (!ok) return;
+    this.api.deleteProduct(p.id).subscribe({
+      next: () => {
+        this.toast.success('Product deleted');
+        this.loadProducts();
+      },
+      error: (err) => this.toast.error('Delete failed', extractApiError(err, 'Could not delete product.'))
     });
   }
 }

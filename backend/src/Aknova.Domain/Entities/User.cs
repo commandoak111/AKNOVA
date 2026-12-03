@@ -10,6 +10,9 @@ public class User : BaseEntity
     public string Phone { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
+    public bool EmailVerified { get; set; } = true;
+    public string? VerificationCodeHash { get; set; }
+    public DateTime? VerificationExpiresAt { get; set; }
     public int TokenVersion { get; set; } = 1;
     public string? CounterPinHash { get; set; }
     public string? PasswordResetTokenHash { get; set; }

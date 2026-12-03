@@ -177,9 +177,12 @@ public sealed class BillingService(
         var invoiceNumber = $"{settings.InvoicePrefix}-{localNow:yyyyMM}-{settings.NextInvoiceSequence:D4}";
         settings.NextInvoiceSequence += 1;
 
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, request.BranchId, ct);
+
         var invoice = new Invoice
         {
             BusinessId = businessId,
+            BranchId = branch.Id,
             CustomerId = customer?.Id,
             CreatedByUserId = userId,
             InvoiceNumber = invoiceNumber,
@@ -225,7 +228,12 @@ public sealed class BillingService(
             });
 
             var product = products[line.ProductId];
+            var priorStock = product.CurrentStock;
             product.CurrentStock -= line.Quantity;
+
+            await BranchStockSync.AdjustBranchStockAsync(
+                db, businessId, branch, product.Id, product.Name, -line.Quantity, priorStock,
+                enforceBranchStockCheck: request.BranchId.HasValue, ct);
 
             var toDeduct = line.Quantity;
             var prodBatches = activeBatches.Where(b => b.ProductId == product.Id && b.RemainingQuantity > 0m).ToList();
@@ -240,6 +248,7 @@ public sealed class BillingService(
             db.StockTransactions.Add(new StockTransaction
             {
                 BusinessId = businessId,
+                BranchId = branch.Id,
                 ProductId = product.Id,
                 CreatedByUserId = userId,
                 TransactionType = StockTransactionType.Sale,
@@ -247,7 +256,7 @@ public sealed class BillingService(
                 StockAfter = product.CurrentStock,
                 ReferenceType = "Invoice",
                 ReferenceId = invoice.Id,
-                Notes = $"Sold via {invoiceNumber}"
+                Notes = $"Sold via {invoiceNumber} ({branch.Code})"
             });
         }
 
@@ -291,6 +300,7 @@ public sealed class BillingService(
         tenantContext.RequireBusinessId();
         var query = db.Invoices
             .AsNoTracking()
+            .Include(i => i.Branch)
             .Include(i => i.Customer)
             .Include(i => i.Payments)
             .AsQueryable();
@@ -340,7 +350,9 @@ public sealed class BillingService(
             i.PaidAmount,
             i.DueAmount,
             i.CustomerId,
-            i.ReturnedAmount))
+            i.ReturnedAmount,
+            i.BranchId,
+            i.Branch?.Name))
             .ToList();
     }
 
@@ -349,6 +361,7 @@ public sealed class BillingService(
         var businessId = tenantContext.RequireBusinessId();
 
         var invoice = await db.Invoices
+            .Include(i => i.Branch)
             .Include(i => i.Customer)
             .Include(i => i.Items)
             .Include(i => i.Payments)
@@ -376,6 +389,7 @@ public sealed class BillingService(
 
         var invoice = await db.Invoices
             .IgnoreQueryFilters()
+            .Include(i => i.Branch)
             .Include(i => i.Customer)
             .Include(i => i.Items)
             .Include(i => i.Payments)
@@ -428,7 +442,9 @@ public sealed class BillingService(
         invoice.IsInterState,
         invoice.LoyaltyPointsEarned,
         invoice.LoyaltyPointsRedeemed,
-        invoice.LoyaltyDiscountAmount);
+        invoice.LoyaltyDiscountAmount,
+        invoice.BranchId,
+        invoice.Branch?.Name);
 
     public async Task<InvoiceDetailDto> CancelInvoiceAsync(Guid id, CancelInvoiceRequest request, CancellationToken ct = default)
     {
@@ -452,17 +468,24 @@ public sealed class BillingService(
             .Where(p => productIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, ct);
 
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, invoice.BranchId, ct);
+
         foreach (var item in invoice.Items)
         {
             var remainingQty = Math.Max(0m, item.Quantity - item.ReturnedQuantity);
             if (remainingQty > 0m && products.TryGetValue(item.ProductId, out var product))
             {
+                var priorStock = product.CurrentStock;
                 product.CurrentStock += remainingQty;
                 item.ReturnedQuantity = item.Quantity;
+
+                await BranchStockSync.AdjustBranchStockAsync(
+                    db, businessId, branch, product.Id, product.Name, remainingQty, priorStock, enforceBranchStockCheck: false, ct);
 
                 db.StockTransactions.Add(new StockTransaction
                 {
                     BusinessId = businessId,
+                    BranchId = branch.Id,
                     ProductId = product.Id,
                     CreatedByUserId = userId,
                     TransactionType = StockTransactionType.SaleCancellation,
@@ -533,6 +556,7 @@ public sealed class BillingService(
 
         decimal totalRefundValue = 0m;
         var reason = request.Reason.Trim();
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, invoice.BranchId, ct);
 
         foreach (var reqItem in groupedReturns)
         {
@@ -554,11 +578,16 @@ public sealed class BillingService(
 
             if (products.TryGetValue(invItem.ProductId, out var product))
             {
+                var priorStock = product.CurrentStock;
                 product.CurrentStock += reqItem.Quantity;
+
+                await BranchStockSync.AdjustBranchStockAsync(
+                    db, businessId, branch, product.Id, product.Name, reqItem.Quantity, priorStock, enforceBranchStockCheck: false, ct);
 
                 db.StockTransactions.Add(new StockTransaction
                 {
                     BusinessId = businessId,
+                    BranchId = branch.Id,
                     ProductId = product.Id,
                     CreatedByUserId = userId,
                     TransactionType = StockTransactionType.Return,

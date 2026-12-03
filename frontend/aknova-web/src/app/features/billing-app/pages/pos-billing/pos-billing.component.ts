@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
@@ -33,6 +33,7 @@ import {
 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
+import { BranchContextService } from '../../../../core/services/branch-context.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { OfflinePosService } from '../../../../core/services/offline-pos.service';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
@@ -99,6 +100,17 @@ interface HeldBill {
         <p>Press <kbd>F2</kbd> to search, <kbd>F4</kbd> / <kbd>Alt+V</kbd> for voice add, <kbd>Ctrl+Enter</kbd> to complete sale.</p>
       </div>
       <div class="head-badges">
+        @if (branchCtx.branches().length > 0) {
+          <select
+            class="btn btn-outline btn-sm"
+            aria-label="POS Store Branch"
+            [ngModel]="branchCtx.selectedBranchId()"
+            (ngModelChange)="branchCtx.selectBranch($event)">
+            @for (b of branchCtx.branches(); track b.id) {
+              <option [value]="b.id">Store: {{ b.name }} ({{ b.code }})</option>
+            }
+          </select>
+        }
         <button
           type="button"
           class="btn btn-icon"
@@ -1430,11 +1442,22 @@ interface HeldBill {
 export class PosBillingComponent implements OnInit, OnDestroy {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  readonly branchCtx = inject(BranchContextService);
   private readonly route = inject(ActivatedRoute);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
   private readonly zone = inject(NgZone);
   readonly offline = inject(OfflinePosService);
+
+  private branchWatchReady = false;
+  constructor() {
+    effect(() => {
+      this.branchCtx.selectedBranchId();
+      if (this.branchWatchReady) {
+        this.loadData();
+      }
+    });
+  }
 
   @ViewChild(PosCatalogPanelComponent) catalogPanel?: PosCatalogPanelComponent;
   readonly Math = Math;
@@ -1677,6 +1700,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.branchWatchReady = true;
     const preselectedCustomer = this.route.snapshot.queryParamMap.get('customerId');
     if (preselectedCustomer) {
       this.selectedCustomerId.set(preselectedCustomer);
@@ -1709,7 +1733,8 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   loadData(): void {
     this.catalogLoading.set(true);
     this.catalogError.set(false);
-    this.api.getProducts().subscribe({
+    const branchId = this.branchCtx.selectedBranchId() || '';
+    this.api.getProducts('', '', false, undefined, undefined, branchId).subscribe({
       next: (res) => {
         this.products.set(res);
         this.catalogLoading.set(false);
@@ -2082,6 +2107,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
 
     const payload = {
       customerId: this.selectedCustomerId() || null,
+      branchId: this.branchCtx.selectedBranchId() || null,
       invoiceDiscountAmount: this.invoiceDiscount(),
       notes: this.invoiceNotes().trim() || undefined,
       redeemLoyaltyPoints: this.redeemPoints() > 0 ? this.redeemPoints() : undefined,

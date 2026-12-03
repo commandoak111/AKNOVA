@@ -40,7 +40,15 @@ public sealed record CreatePurchaseBillRequest(
     [MaxLength(50)] string? BillNumber,
     [Range(0, 100000000)] decimal PaidAmount = 0m,
     [MaxLength(500)] string? Notes = null,
-    [Required, MinLength(1)] IReadOnlyList<CreatePurchaseItemRequest> Items = null!
+    [Required, MinLength(1)] IReadOnlyList<CreatePurchaseItemRequest> Items = null!,
+    Guid? BranchId = null
+);
+
+public sealed record ReceivePurchaseOrderRequest(
+    [MaxLength(50)] string? BillNumber = null,
+    [Range(0, 100000000)] decimal PaidAmount = 0m,
+    [MaxLength(500)] string? Notes = null,
+    Guid? BranchId = null
 );
 
 public sealed record PaySupplierBillRequest([Range(0.01, 100000000)] decimal Amount);
@@ -55,7 +63,8 @@ public sealed record PurchaseBillItemDto(
     decimal TaxAmount,
     decimal LineTotal,
     string? BatchNumber,
-    DateOnly? ExpiryDate
+    DateOnly? ExpiryDate,
+    decimal ReturnedQuantity = 0m
 );
 
 public sealed record PurchaseBillDto(
@@ -71,7 +80,9 @@ public sealed record PurchaseBillDto(
     decimal PaidAmount,
     decimal DueAmount,
     string? Notes,
-    IReadOnlyList<PurchaseBillItemDto> Items
+    IReadOnlyList<PurchaseBillItemDto> Items,
+    Guid? BranchId = null,
+    string? BranchName = null
 );
 
 // Expenses
@@ -149,7 +160,142 @@ public sealed record CurrentShiftSummaryDto(
     decimal CashExpenses,
     decimal NetExpectedCashBeforeFloat,
     DateTime? LastClosedAtUtc,
-    decimal? LastCountedCash
+    decimal? LastCountedCash,
+    decimal CashIns = 0m,
+    decimal CashDrops = 0m,
+    decimal ActiveOpeningFloat = 0m,
+    bool HasOpenSession = false,
+    IReadOnlyList<CashDrawerMovementDto>? Movements = null
+);
+
+public sealed record OpenShiftRequest(
+    [Range(0, 100000000)] decimal OpeningFloat,
+    [MaxLength(300)] string? Notes = null
+);
+
+public sealed record RecordCashMovementRequest(
+    [Required] string MovementType,
+    [Range(0.01, 100000000)] decimal Amount,
+    [MaxLength(300)] string? Notes = null
+);
+
+public sealed record CashDrawerMovementDto(
+    Guid Id,
+    string MovementType,
+    decimal Amount,
+    string? Notes,
+    string RecordedByName,
+    DateTime OccurredAt
+);
+
+public sealed record PurchaseOrderItemDto(
+    Guid Id,
+    Guid ProductId,
+    string ProductName,
+    decimal Quantity,
+    decimal UnitCost,
+    decimal TaxRate,
+    decimal TaxAmount,
+    decimal LineTotal
+);
+
+public sealed record PurchaseOrderDto(
+    Guid Id,
+    Guid SupplierId,
+    string SupplierName,
+    string OrderNumber,
+    DateTime OrderDate,
+    DateOnly? ExpectedDate,
+    string Status,
+    decimal Subtotal,
+    decimal TaxAmount,
+    decimal GrandTotal,
+    string? Notes,
+    IReadOnlyList<PurchaseOrderItemDto> Items
+);
+
+public sealed record CreatePurchaseOrderRequest(
+    [Required] Guid SupplierId,
+    DateOnly? ExpectedDate = null,
+    [MaxLength(400)] string? Notes = null,
+    [Required, MinLength(1)] IReadOnlyList<CreatePurchaseItemRequest> Items = null!
+);
+
+public sealed record PurchaseReturnLineRequest(
+    [Required] Guid PurchaseBillItemId,
+    [Range(0.001, 100000)] decimal Quantity
+);
+
+public sealed record CreatePurchaseReturnRequest(
+    [MaxLength(300)] string? Reason,
+    [Required, MinLength(1)] IReadOnlyList<PurchaseReturnLineRequest> Items
+);
+
+public sealed record PurchaseReturnDto(
+    Guid Id,
+    Guid PurchaseBillId,
+    string BillNumber,
+    string SupplierName,
+    string ReturnNumber,
+    DateTime ReturnDate,
+    string? Reason,
+    decimal TotalAmount
+);
+
+public sealed record BranchDto(
+    Guid Id,
+    string Name,
+    string Code,
+    string? Address,
+    string? Phone,
+    bool IsDefault,
+    bool IsActive
+);
+
+public sealed record SaveBranchRequest(
+    [Required, MaxLength(100)] string Name,
+    [Required, MaxLength(20)] string Code,
+    [MaxLength(350)] string? Address = null,
+    [MaxLength(25)] string? Phone = null,
+    bool IsActive = true
+);
+
+public sealed record BranchStockItemDto(
+    Guid ProductId,
+    string ProductName,
+    string? Sku,
+    string Unit,
+    decimal Quantity
+);
+
+public sealed record StockTransferLineRequest(
+    [Required] Guid ProductId,
+    [Range(0.001, 100000)] decimal Quantity
+);
+
+public sealed record CreateStockTransferRequest(
+    [Required] Guid FromBranchId,
+    [Required] Guid ToBranchId,
+    [MaxLength(400)] string? Notes = null,
+    [Required, MinLength(1)] IReadOnlyList<StockTransferLineRequest> Items = null!
+);
+
+public sealed record StockTransferDto(
+    Guid Id,
+    string TransferNumber,
+    string FromBranchName,
+    string ToBranchName,
+    string CreatedByName,
+    DateTime TransferDate,
+    string? Notes,
+    int ItemCount,
+    decimal TotalQuantity
+);
+
+public sealed record DueReminderBatchResultDto(
+    int TotalCustomersWithDue,
+    int EmailsSent,
+    int WhatsAppOnlyCount
 );
 
 public sealed record CloseShiftRequest(
@@ -173,7 +319,9 @@ public sealed record ShiftCloseDto(
     decimal ExpectedCash,
     decimal CountedCash,
     decimal Variance,
-    string? Notes
+    string? Notes,
+    decimal CashIns = 0m,
+    decimal CashDrops = 0m
 );
 
 public sealed record ProductBatchDto(

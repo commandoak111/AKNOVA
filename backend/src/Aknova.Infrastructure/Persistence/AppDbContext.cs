@@ -38,6 +38,17 @@ public sealed class AppDbContext(
     public DbSet<Enquiry> Enquiries => Set<Enquiry>();
     public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
     public DbSet<WebsitePackage> WebsitePackages => Set<WebsitePackage>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<SubscriptionPayment> SubscriptionPayments => Set<SubscriptionPayment>();
+    public DbSet<Branch> Branches => Set<Branch>();
+    public DbSet<BranchProductStock> BranchProductStocks => Set<BranchProductStock>();
+    public DbSet<StockTransfer> StockTransfers => Set<StockTransfer>();
+    public DbSet<StockTransferItem> StockTransferItems => Set<StockTransferItem>();
+    public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
+    public DbSet<PurchaseOrderItem> PurchaseOrderItems => Set<PurchaseOrderItem>();
+    public DbSet<PurchaseReturn> PurchaseReturns => Set<PurchaseReturn>();
+    public DbSet<PurchaseReturnItem> PurchaseReturnItems => Set<PurchaseReturnItem>();
+    public DbSet<CashDrawerMovement> CashDrawerMovements => Set<CashDrawerMovement>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -81,6 +92,26 @@ public sealed class AppDbContext(
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
         modelBuilder.Entity<TenantRolePermission>().HasQueryFilter(e =>
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
+        modelBuilder.Entity<SubscriptionPayment>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<Branch>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<BranchProductStock>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<StockTransfer>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<StockTransferItem>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<PurchaseOrder>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<PurchaseOrderItem>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<PurchaseReturn>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<PurchaseReturnItem>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<CashDrawerMovement>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
         modelBuilder.Entity<Role>().HasQueryFilter(r =>
             r.BusinessId == null || _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && r.BusinessId == _tenantContext.BusinessId));
     }

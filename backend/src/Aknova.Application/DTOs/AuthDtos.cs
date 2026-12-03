@@ -23,7 +23,8 @@ public sealed record LoginRequest(
 
 public sealed record AuthResponse(
     string AccessToken,
-    UserProfileDto User
+    UserProfileDto User,
+    string? RefreshToken = null
 );
 
 public sealed record UserProfileDto(
@@ -34,7 +35,8 @@ public sealed record UserProfileDto(
     string Email,
     string Phone,
     IReadOnlyList<string> Roles,
-    IReadOnlyList<string>? Permissions = null
+    IReadOnlyList<string>? Permissions = null,
+    bool EmailVerified = true
 );
 
 public sealed record ChangeOwnPasswordRequest(
@@ -64,5 +66,18 @@ public sealed record ResetPasswordRequest(
     [Required, EmailAddress, MaxLength(180)] string Email,
     [Required, MaxLength(64)] string ResetCode,
     [Required, MinLength(8), MaxLength(100)] string NewPassword
+);
+
+public sealed record RefreshTokenRequest(
+    string? RefreshToken = null
+);
+
+public sealed record VerifyEmailRequest(
+    [Required, MaxLength(64)] string Code
+);
+
+public sealed record VerificationCodeResponse(
+    string Message,
+    string? DevVerificationCode = null
 );
 

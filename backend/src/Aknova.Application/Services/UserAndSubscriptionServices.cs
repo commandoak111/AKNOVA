@@ -316,12 +316,16 @@ public interface ITenantSubscriptionService
     Task<TenantSubscriptionDto> GetCurrentAsync(CancellationToken ct = default);
     Task<IReadOnlyList<SubscriptionPlanDto>> GetAvailablePlansAsync(CancellationToken ct = default);
     Task<TenantSubscriptionDto> ChangePlanAsync(ChangePlanRequest request, CancellationToken ct = default);
+    Task<CheckoutOrderDto> CreateCheckoutAsync(CreateCheckoutRequest request, CancellationToken ct = default);
+    Task<TenantSubscriptionDto> VerifyPaymentAsync(VerifySubscriptionPaymentRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<SubscriptionPaymentDto>> GetPaymentsAsync(CancellationToken ct = default);
 }
 
 public sealed class TenantSubscriptionService(
     IAppDbContext db,
     ITenantContext tenantContext,
-    IAuditService auditService) : ITenantSubscriptionService
+    IAuditService auditService,
+    IPaymentGatewaySettings? gateway = null) : ITenantSubscriptionService
 {
     public async Task<TenantSubscriptionDto> GetCurrentAsync(CancellationToken ct = default)
     {
@@ -336,6 +340,7 @@ public sealed class TenantSubscriptionService(
         var userCount = await db.Users.CountAsync(u => u.BusinessId == businessId && u.IsActive, ct);
         var productCount = await db.Products.CountAsync(p => p.IsActive, ct);
 
+        var expired = sub.EndDate < DateTime.UtcNow || sub.Status == SubscriptionStatus.Expired;
         return new TenantSubscriptionDto(
             sub.Id,
             sub.Plan.Code,
@@ -343,12 +348,13 @@ public sealed class TenantSubscriptionService(
             sub.Plan.MonthlyPrice,
             sub.Plan.MaxUsers,
             sub.Plan.MaxProducts,
-            sub.Status.ToString(),
+            expired && sub.Status == SubscriptionStatus.Active ? "Expired" : sub.Status.ToString(),
             sub.StartDate,
             sub.EndDate,
             sub.AutoRenew,
             userCount,
-            productCount);
+            productCount,
+            expired);
     }
 
     public async Task<IReadOnlyList<SubscriptionPlanDto>> GetAvailablePlansAsync(CancellationToken ct = default)
@@ -404,6 +410,99 @@ public sealed class TenantSubscriptionService(
             new { Plan = oldPlan }, new { Plan = plan.Code, plan.MonthlyPrice }, businessId, ct);
 
         return await GetCurrentAsync(ct);
+    }
+
+    public async Task<CheckoutOrderDto> CreateCheckoutAsync(CreateCheckoutRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var code = request.PlanCode.Trim().ToUpperInvariant();
+        var plan = await db.SubscriptionPlans.FirstOrDefaultAsync(p => p.Code == code && p.IsActive, ct)
+            ?? throw new NotFoundException("Requested subscription plan not found.");
+
+        var keyId = gateway?.RazorpayKeyId;
+        var keySecret = gateway?.RazorpayKeySecret;
+        var useGateway = !string.IsNullOrWhiteSpace(keyId) && !string.IsNullOrWhiteSpace(keySecret);
+        var provider = useGateway ? "Razorpay" : "SandboxCheckout";
+        var orderId = $"ord_{Guid.NewGuid():N}"[..18];
+
+        db.SubscriptionPayments.Add(new SubscriptionPayment
+        {
+            BusinessId = businessId,
+            PlanId = plan.Id,
+            PlanCode = plan.Code,
+            Amount = plan.MonthlyPrice,
+            Currency = "INR",
+            Provider = provider,
+            ProviderOrderId = orderId,
+            Status = "Pending"
+        });
+        await db.SaveChangesAsync(ct);
+
+        return new CheckoutOrderDto(orderId, plan.Code, plan.Name, plan.MonthlyPrice, "INR", provider, useGateway ? keyId : null, useGateway);
+    }
+
+    public async Task<TenantSubscriptionDto> VerifyPaymentAsync(VerifySubscriptionPaymentRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var order = await db.SubscriptionPayments
+            .FirstOrDefaultAsync(p => p.BusinessId == businessId && p.ProviderOrderId == request.OrderId.Trim(), ct)
+            ?? throw new NotFoundException("Subscription checkout order not found.");
+
+        if (order.Status == "Paid")
+        {
+            return await GetCurrentAsync(ct);
+        }
+
+        if (order.Provider == "Razorpay")
+        {
+            var secret = gateway?.RazorpayKeySecret ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(request.PaymentId) || string.IsNullOrWhiteSpace(request.Signature) || string.IsNullOrWhiteSpace(secret))
+            {
+                throw new DomainException("Payment gateway signature verification failed.");
+            }
+
+            var payload = $"{order.ProviderOrderId}|{request.PaymentId.Trim()}";
+            using var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(secret));
+            var expectedHex = Convert.ToHexString(hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
+            if (!string.Equals(expectedHex, request.Signature.Trim().ToLowerInvariant(), StringComparison.Ordinal))
+            {
+                order.Status = "Failed";
+                await db.SaveChangesAsync(ct);
+                throw new DomainException("Invalid payment signature.");
+            }
+        }
+
+        order.ProviderPaymentId = string.IsNullOrWhiteSpace(request.PaymentId) ? $"pay_{Guid.NewGuid():N}"[..18] : request.PaymentId.Trim();
+        order.Status = "Paid";
+        order.PaidAt = DateTime.UtcNow;
+
+        await ChangePlanAsync(new ChangePlanRequest(order.PlanCode), ct);
+        await auditService.LogAsync("SubscriptionPaymentVerified", nameof(SubscriptionPayment), order.Id.ToString(),
+            null, new { order.PlanCode, order.Amount, order.ProviderOrderId, order.ProviderPaymentId }, businessId, ct);
+
+        return await GetCurrentAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<SubscriptionPaymentDto>> GetPaymentsAsync(CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        return await db.SubscriptionPayments
+            .AsNoTracking()
+            .Where(p => p.BusinessId == businessId)
+            .OrderByDescending(p => p.CreatedAt)
+            .Take(50)
+            .Select(p => new SubscriptionPaymentDto(
+                p.Id,
+                p.PlanCode,
+                p.Amount,
+                p.Currency,
+                p.Provider,
+                p.ProviderOrderId,
+                p.ProviderPaymentId,
+                p.Status,
+                p.CreatedAt,
+                p.PaidAt))
+            .ToListAsync(ct);
     }
 
     internal static SubscriptionPlanDto MapPlan(SubscriptionPlan p)

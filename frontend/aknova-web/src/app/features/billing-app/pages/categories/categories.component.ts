@@ -1,8 +1,9 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, FolderPlus, Pencil, RefreshCw } from 'lucide-angular';
+import { LucideAngularModule, FolderPlus, Pencil, RefreshCw, Trash2 } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
+import { ConfirmDialogService } from '../../../../core/services/confirm-dialog.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Category } from '../../../../core/models/api.models';
 import { extractApiError } from '../../../../core/utils/api-error';
@@ -64,9 +65,14 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 </td>
                 <td>
                   @if (canEdit) {
-                    <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Category" (click)="openEdit(cat)">
-                      <lucide-icon [img]="Pencil" [size]="15" />
-                    </button>
+                    <div style="display:flex;gap:0.35rem">
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Category" (click)="openEdit(cat)">
+                        <lucide-icon [img]="Pencil" [size]="15" />
+                      </button>
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Delete Category" (click)="deleteCategory(cat)">
+                        <lucide-icon [img]="Trash2" [size]="15" />
+                      </button>
+                    </div>
                   }
                 </td>
               </tr>
@@ -106,6 +112,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 export class CategoriesComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  private readonly confirmDlg = inject(ConfirmDialogService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
 
@@ -123,6 +130,7 @@ export class CategoriesComponent implements OnInit {
   readonly FolderPlus = FolderPlus;
   readonly Pencil = Pencil;
   readonly RefreshCw = RefreshCw;
+  readonly Trash2 = Trash2;
 
   readonly form = this.fb.nonNullable.group({
     name: ['', [Validators.required]],
@@ -182,6 +190,22 @@ export class CategoriesComponent implements OnInit {
         this.saving.set(false);
         this.toast.error('Save failed', extractApiError(err, 'Could not save category.'));
       }
+    });
+  }
+
+  async deleteCategory(cat: Category): Promise<void> {
+    const ok = await this.confirmDlg.confirm({
+      title: 'Delete Category',
+      message: `Delete category "${cat.name}"? Categories with existing products cannot be deleted.`,
+      confirmLabel: 'Delete'
+    });
+    if (!ok) return;
+    this.api.deleteCategory(cat.id).subscribe({
+      next: () => {
+        this.toast.success('Category deleted');
+        this.load();
+      },
+      error: (err) => this.toast.error('Delete failed', extractApiError(err, 'Could not delete category.'))
     });
   }
 }

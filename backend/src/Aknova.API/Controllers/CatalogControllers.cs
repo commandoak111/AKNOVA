@@ -29,6 +29,14 @@ public sealed class CategoriesController(ICategoryService categoryService) : Con
     [RequirePermission(RolePermissionCatalog.ProductsEdit)]
     public async Task<ActionResult<CategoryDto>> Update(Guid id, [FromBody] SaveCategoryRequest request, CancellationToken ct)
         => Ok(await categoryService.UpdateAsync(id, request, ct));
+
+    [HttpDelete("{id:guid}")]
+    [RequirePermission(RolePermissionCatalog.ProductsEdit)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        await categoryService.DeleteAsync(id, ct);
+        return NoContent();
+    }
 }
 
 [ApiController]
@@ -44,8 +52,9 @@ public sealed class ProductsController(IProductService productService) : Control
         [FromQuery] bool lowStockOnly = false,
         [FromQuery] int? skip = null,
         [FromQuery] int? take = null,
+        [FromQuery] Guid? branchId = null,
         CancellationToken ct = default)
-        => Ok(await productService.GetAllAsync(search, categoryId, lowStockOnly, ct, skip, take));
+        => Ok(await productService.GetAllAsync(search, categoryId, lowStockOnly, ct, skip, take, branchId));
 
     [HttpPost]
     [RequirePermission(RolePermissionCatalog.ProductsEdit)]
@@ -59,6 +68,14 @@ public sealed class ProductsController(IProductService productService) : Control
     [RequirePermission(RolePermissionCatalog.ProductsEdit)]
     public async Task<ActionResult<ProductDto>> Update(Guid id, [FromBody] SaveProductRequest request, CancellationToken ct)
         => Ok(await productService.UpdateAsync(id, request, ct));
+
+    [HttpDelete("{id:guid}")]
+    [RequirePermission(RolePermissionCatalog.ProductsEdit)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        await productService.DeleteAsync(id, ct);
+        return NoContent();
+    }
 
     [HttpGet("{id:guid}/batches")]
     [RequirePermission(RolePermissionCatalog.ProductsView)]
@@ -119,5 +136,18 @@ public sealed class CustomersController(ICustomerService customerService) : Cont
         [FromBody] CollectDuePaymentRequest request,
         CancellationToken ct)
         => Ok(await customerService.CollectDuePaymentAsync(id, request, ct));
+
+    [HttpDelete("{id:guid}")]
+    [RequirePermission(RolePermissionCatalog.CustomersEdit)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        await customerService.DeleteAsync(id, ct);
+        return NoContent();
+    }
+
+    [HttpPost("send-due-reminders")]
+    [RequirePermission(RolePermissionCatalog.CustomersEdit)]
+    public async Task<ActionResult<DueReminderBatchResultDto>> SendDueReminders(CancellationToken ct)
+        => Ok(await customerService.SendDueRemindersAsync(ct));
 }
 

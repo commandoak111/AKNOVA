@@ -143,7 +143,8 @@ builder.Services.AddCors(options =>
     options.AddPolicy("AllowFrontend", policy =>
         policy.WithOrigins(allowedOrigins)
             .AllowAnyHeader()
-            .AllowAnyMethod());
+            .AllowAnyMethod()
+            .AllowCredentials());
 });
 
 builder.Services.AddEndpointsApiExplorer();
@@ -188,6 +189,7 @@ app.UseCors("AllowFrontend");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<SubscriptionGuardMiddleware>();
 
 app.MapMethods("/api/health", ["GET", "HEAD"], () => Results.Ok(new { status = "healthy", service = "Aknova.API", utc = DateTime.UtcNow }));
 app.MapMethods("/api/health/ready", ["GET", "HEAD"], async (AppDbContext db, CancellationToken ct) =>

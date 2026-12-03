@@ -31,8 +31,12 @@ public static class DependencyInjection
         services.AddScoped<IInvoicePdfService, QuestPdfInvoiceService>();
         services.AddScoped<IAiLlmClient, GeminiAiLlmClient>();
         services.AddScoped<IEmailSender, SmtpEmailSender>();
+        services.AddSingleton<IPaymentGatewaySettings>(
+            new ConfigPaymentGatewaySettings(configuration["Razorpay:KeyId"], configuration["Razorpay:KeySecret"]));
 
         return services;
     }
+
+    private sealed record ConfigPaymentGatewaySettings(string? RazorpayKeyId, string? RazorpayKeySecret) : IPaymentGatewaySettings;
 }
 

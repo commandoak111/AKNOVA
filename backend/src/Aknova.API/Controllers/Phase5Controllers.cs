@@ -134,6 +134,25 @@ public sealed class SubscriptionsController(ITenantSubscriptionService subscript
         [FromBody] ChangePlanRequest request,
         CancellationToken ct)
         => Ok(await subscriptionService.ChangePlanAsync(request, ct));
+
+    [HttpPost("checkout")]
+    [RequirePermission(RolePermissionCatalog.SettingsEdit)]
+    public async Task<ActionResult<CheckoutOrderDto>> CreateCheckout(
+        [FromBody] CreateCheckoutRequest request,
+        CancellationToken ct)
+        => Ok(await subscriptionService.CreateCheckoutAsync(request, ct));
+
+    [HttpPost("verify-payment")]
+    [RequirePermission(RolePermissionCatalog.SettingsEdit)]
+    public async Task<ActionResult<TenantSubscriptionDto>> VerifyPayment(
+        [FromBody] VerifySubscriptionPaymentRequest request,
+        CancellationToken ct)
+        => Ok(await subscriptionService.VerifyPaymentAsync(request, ct));
+
+    [HttpGet("payments")]
+    [RequirePermission(RolePermissionCatalog.SettingsView)]
+    public async Task<ActionResult<IReadOnlyList<SubscriptionPaymentDto>>> GetPayments(CancellationToken ct)
+        => Ok(await subscriptionService.GetPaymentsAsync(ct));
 }
 
 [ApiController]

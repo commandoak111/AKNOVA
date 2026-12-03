@@ -16,11 +16,13 @@ export interface UserProfile {
   phone: string;
   roles: UserRole[];
   permissions?: string[];
+  emailVerified?: boolean;
 }
 
 export interface AuthResponse {
   accessToken: string;
   user: UserProfile;
+  refreshToken?: string | null;
 }
 
 export interface RegisterBusinessPayload {
@@ -129,6 +131,8 @@ export interface StockTransaction {
   notes?: string | null;
   createdByName: string;
   createdAt: string;
+  branchId?: string | null;
+  branchName?: string | null;
 }
 
 export type PaymentMethod = 'Cash' | 'UPI' | 'Card';
@@ -150,6 +154,8 @@ export interface InvoiceSummary {
   dueAmount: number;
   customerId?: string | null;
   returnedAmount?: number;
+  branchId?: string | null;
+  branchName?: string | null;
 }
 
 export interface InvoiceItem {
@@ -210,6 +216,8 @@ export interface InvoiceDetail {
   loyaltyPointsEarned?: number;
   loyaltyPointsRedeemed?: number;
   loyaltyDiscountAmount?: number;
+  branchId?: string | null;
+  branchName?: string | null;
 }
 
 export interface DashboardSummary {
@@ -321,6 +329,31 @@ export interface TenantSubscription {
   autoRenew: boolean;
   currentUsers: number;
   currentProducts: number;
+  isExpired?: boolean;
+}
+
+export interface CheckoutOrder {
+  orderId: string;
+  planCode: string;
+  planName: string;
+  amount: number;
+  currency: string;
+  provider: string;
+  gatewayKeyId?: string | null;
+  requiresGatewayPayment: boolean;
+}
+
+export interface SubscriptionPayment {
+  id: string;
+  planCode: string;
+  amount: number;
+  currency: string;
+  provider: string;
+  providerOrderId: string;
+  providerPaymentId?: string | null;
+  status: string;
+  createdAt: string;
+  paidAt?: string | null;
 }
 
 export interface GstSlabBreakdown {
@@ -351,6 +384,9 @@ export interface SalesReport {
   totalExpenses?: number;
   cashExpenses?: number;
   netProfitAfterExpenses?: number;
+  cashierBreakdown?: { userId: string; staffName: string; invoiceCount: number; netRevenue: number }[];
+  categoryBreakdown?: { categoryId: string; categoryName: string; quantitySold: number; revenue: number }[];
+  creditAgeing?: { current0To30Days: number; days31To60: number; days61Plus: number; customersWithDue: number };
 }
 
 export interface AuditLog {
@@ -578,6 +614,7 @@ export interface PurchaseBillItem {
   lineTotal: number;
   batchNumber?: string | null;
   expiryDate?: string | null;
+  returnedQuantity?: number;
 }
 
 export interface PurchaseBill {
@@ -594,6 +631,8 @@ export interface PurchaseBill {
   dueAmount: number;
   notes?: string | null;
   items: PurchaseBillItem[];
+  branchId?: string | null;
+  branchName?: string | null;
 }
 
 export type ExpenseCategory = 'Rent' | 'Utilities' | 'Salary' | 'Transport' | 'Supplies' | 'Marketing' | 'Other';
@@ -650,6 +689,93 @@ export interface CurrentShiftSummary {
   netExpectedCashBeforeFloat: number;
   lastClosedAtUtc?: string | null;
   lastCountedCash?: number | null;
+  cashIns?: number;
+  cashDrops?: number;
+  activeOpeningFloat?: number;
+  hasOpenSession?: boolean;
+  movements?: CashDrawerMovement[];
+}
+
+export interface CashDrawerMovement {
+  id: string;
+  movementType: 'OpenFloat' | 'CashIn' | 'CashDrop';
+  amount: number;
+  notes?: string | null;
+  recordedByName: string;
+  occurredAt: string;
+}
+
+export interface Branch {
+  id: string;
+  name: string;
+  code: string;
+  address?: string | null;
+  phone?: string | null;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export interface BranchStockItem {
+  productId: string;
+  productName: string;
+  sku?: string | null;
+  unit: string;
+  quantity: number;
+}
+
+export interface StockTransfer {
+  id: string;
+  transferNumber: string;
+  fromBranchName: string;
+  toBranchName: string;
+  createdByName: string;
+  transferDate: string;
+  notes?: string | null;
+  itemCount: number;
+  totalQuantity: number;
+}
+
+export interface PurchaseOrderItem {
+  id: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitCost: number;
+  taxRate: number;
+  taxAmount: number;
+  lineTotal: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  orderNumber: string;
+  orderDate: string;
+  expectedDate?: string | null;
+  status: string;
+  subtotal: number;
+  taxAmount: number;
+  grandTotal: number;
+  notes?: string | null;
+  items: PurchaseOrderItem[];
+}
+
+export interface PurchaseReturn {
+  id: string;
+  purchaseBillId: string;
+  billNumber: string;
+  supplierName: string;
+  returnNumber: string;
+  returnDate: string;
+  reason?: string | null;
+  totalAmount: number;
+}
+
+export interface DueReminderBatchResult {
+  totalCustomersWithDue: number;
+  emailsSent: number;
+  whatsAppOnlyCount: number;
 }
 
 export interface ShiftClose {
@@ -668,6 +794,8 @@ export interface ShiftClose {
   countedCash: number;
   variance: number;
   notes?: string | null;
+  cashIns?: number;
+  cashDrops?: number;
 }
 
 export interface ProductBatch {

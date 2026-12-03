@@ -322,9 +322,12 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var cancelledCount = invoices.Count(i => i.Status == InvoiceStatus.Cancelled);
 
         var soldProductIds = paid.SelectMany(i => i.Items).Select(it => it.ProductId).Distinct().ToList();
-        var costLookup = await db.Products
+        var productLookup = await db.Products
+            .AsNoTracking()
+            .Include(p => p.Category)
             .Where(p => soldProductIds.Contains(p.Id))
-            .ToDictionaryAsync(p => p.Id, p => p.CostPrice, ct);
+            .ToDictionaryAsync(p => p.Id, p => new { p.CostPrice, p.CategoryId, CategoryName = p.Category.Name }, ct);
+        var costLookup = productLookup.ToDictionary(kv => kv.Key, kv => kv.Value.CostPrice);
 
         var activeItems = paid.SelectMany(i => i.Items.Select(it => new { Invoice = i, Item = it }))
             .Where(x => x.Item.Quantity > x.Item.ReturnedQuantity)
@@ -417,6 +420,50 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var netGstPayable = Math.Round(totalTax - purchaseItc, 2);
         var netProfitAfterExpenses = Math.Round(estimatedProfit - totalExpenses, 2);
 
+        var staffIds = paid.Select(i => i.CreatedByUserId).Distinct().ToList();
+        var staffNames = await db.Users
+            .AsNoTracking()
+            .Where(u => staffIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+
+        var cashierBreakdown = paid
+            .GroupBy(i => i.CreatedByUserId)
+            .Select(g => new CashierBreakdownDto(
+                g.Key,
+                staffNames.GetValueOrDefault(g.Key, "Staff"),
+                g.Count(),
+                Math.Round(g.Sum(x => x.GrandTotal - x.ReturnedAmount), 2)))
+            .OrderByDescending(x => x.NetRevenue)
+            .ToList();
+
+        var categoryBreakdown = activeItems
+            .GroupBy(it => productLookup.TryGetValue(it.ProductId, out var meta)
+                ? new { meta.CategoryId, meta.CategoryName }
+                : new { CategoryId = Guid.Empty, CategoryName = "Uncategorized" })
+            .Select(g => new CategoryBreakdownDto(
+                g.Key.CategoryId,
+                g.Key.CategoryName,
+                g.Sum(x => x.NetQty),
+                Math.Round(g.Sum(x => x.NetLine), 2)))
+            .OrderByDescending(x => x.Revenue)
+            .ToList();
+
+        var nowUtc = DateTime.UtcNow;
+        var openDueInvoices = await db.Invoices
+            .AsNoTracking()
+            .Where(i => i.Status != InvoiceStatus.Cancelled && i.DueAmount > 0m)
+            .Select(i => new { i.CustomerId, i.DueAmount, i.InvoiceDate })
+            .ToListAsync(ct);
+
+        var b0To30 = Math.Round(openDueInvoices.Where(i => (nowUtc - i.InvoiceDate).TotalDays <= 30).Sum(i => i.DueAmount), 2);
+        var b31To60 = Math.Round(openDueInvoices.Where(i => { var d = (nowUtc - i.InvoiceDate).TotalDays; return d > 30 && d <= 60; }).Sum(i => i.DueAmount), 2);
+        var b61Plus = Math.Round(openDueInvoices.Where(i => (nowUtc - i.InvoiceDate).TotalDays > 60).Sum(i => i.DueAmount), 2);
+        var ageing = new CreditAgeingSummaryDto(
+            b0To30,
+            b31To60,
+            b61Plus,
+            openDueInvoices.Where(i => i.CustomerId.HasValue).Select(i => i.CustomerId!.Value).Distinct().Count());
+
         return new SalesReportDto(
             label,
             paid.Count,
@@ -435,7 +482,10 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             netGstPayable,
             totalExpenses,
             cashExpenses,
-            netProfitAfterExpenses);
+            netProfitAfterExpenses,
+            cashierBreakdown,
+            categoryBreakdown,
+            ageing);
     }
 }
 

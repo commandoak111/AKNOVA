@@ -6,6 +6,7 @@ namespace Aknova.Domain.Entities;
 public class Invoice : BaseEntity, ITenantEntity
 {
     public Guid BusinessId { get; set; }
+    public Guid? BranchId { get; set; }
     public Guid? CustomerId { get; set; }
     public Guid CreatedByUserId { get; set; }
     public string InvoiceNumber { get; set; } = string.Empty;
@@ -29,6 +30,7 @@ public class Invoice : BaseEntity, ITenantEntity
     public Guid? CancelledByUserId { get; set; }
     public string? CancellationReason { get; set; }
 
+    public Branch? Branch { get; set; }
     public Customer? Customer { get; set; }
     public User CreatedByUser { get; set; } = null!;
     public ICollection<InvoiceItem> Items { get; set; } = new List<InvoiceItem>();

@@ -45,6 +45,12 @@ export const BILLING_APP_ROUTES: Routes = [
         title: 'Inventory — AKNOVA'
       },
       {
+        path: 'branches',
+        canActivate: [permissionGuard('inventory.view')],
+        loadComponent: () => import('./pages/branches/branches.component').then((m) => m.BranchesComponent),
+        title: 'Branches & Transfers — AKNOVA'
+      },
+      {
         path: 'customers',
         canActivate: [permissionGuard('customers.view')],
         loadComponent: () => import('./pages/customers/customers.component').then((m) => m.CustomersComponent),

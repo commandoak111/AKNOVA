@@ -2,9 +2,10 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, UserPlus, Pencil, Search, ShoppingCart, X, Receipt, Eye, FileDown, Printer, MessageCircle, ArrowLeft, FileText, ScrollText, RefreshCw, Wallet } from 'lucide-angular';
+import { LucideAngularModule, UserPlus, Pencil, Search, ShoppingCart, X, Receipt, Eye, FileDown, Printer, MessageCircle, ArrowLeft, FileText, ScrollText, RefreshCw, Wallet, Trash2, Mail } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
+import { ConfirmDialogService } from '../../../../core/services/confirm-dialog.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { extractApiError } from '../../../../core/utils/api-error';
 import { createPagination } from '../../../../core/utils/pagination';
@@ -53,6 +54,12 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
       </label>
       @if (totalPendingDues() > 0) {
         <span class="badge badge-danger">Pending Udhaar: {{ totalPendingDues() | inr:true }}</span>
+        @if (canEdit) {
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="sendingReminders()" (click)="sendAllDueReminders()">
+            <lucide-icon [img]="Mail" [size]="14" />
+            <span>{{ sendingReminders() ? 'Sending...' : 'Send Email Reminders' }}</span>
+          </button>
+        }
       }
       <span class="count-hint">{{ visibleCustomers().length }} customer(s)</span>
     </div>
@@ -120,6 +127,9 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
                     @if (canEdit) {
                       <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Customer" (click)="openEdit(c)">
                         <lucide-icon [img]="Pencil" [size]="15" />
+                      </button>
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Delete Customer" (click)="deleteCustomer(c)">
+                        <lucide-icon [img]="Trash2" [size]="15" />
                       </button>
                     }
                   </div>
@@ -299,6 +309,7 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
 export class CustomersComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  private readonly confirmDlg = inject(ConfirmDialogService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
 
@@ -359,6 +370,9 @@ export class CustomersComponent implements OnInit {
   readonly ScrollText = ScrollText;
   readonly RefreshCw = RefreshCw;
   readonly Wallet = Wallet;
+  readonly Trash2 = Trash2;
+  readonly Mail = Mail;
+  readonly sendingReminders = signal(false);
 
   get canEdit(): boolean {
     return this.auth.hasPermission('customers.edit');
@@ -529,6 +543,39 @@ export class CustomersComponent implements OnInit {
       a.download = `${invoiceNumber}.pdf`;
       a.click();
       URL.revokeObjectURL(url);
+    });
+  }
+
+  sendAllDueReminders(): void {
+    this.sendingReminders.set(true);
+    this.api.sendDueReminders().subscribe({
+      next: (res) => {
+        this.sendingReminders.set(false);
+        this.toast.success(
+          'Due Reminders Processed',
+          `${res.emailsSent} email(s) sent out of ${res.totalCustomersWithDue} due customer(s). ${res.whatsAppOnlyCount} phone-only customer(s) skipped.`
+        );
+      },
+      error: (err) => {
+        this.sendingReminders.set(false);
+        this.toast.error('Reminder failed', extractApiError(err, 'Could not send due reminders.'));
+      }
+    });
+  }
+
+  async deleteCustomer(c: Customer): Promise<void> {
+    const ok = await this.confirmDlg.confirm({
+      title: 'Delete Customer',
+      message: `Delete customer "${c.name}"? Customers with existing invoices cannot be deleted.`,
+      confirmLabel: 'Delete'
+    });
+    if (!ok) return;
+    this.api.deleteCustomer(c.id).subscribe({
+      next: () => {
+        this.toast.success('Customer deleted');
+        this.load();
+      },
+      error: (err) => this.toast.error('Delete failed', extractApiError(err, 'Could not delete customer.'))
     });
   }
 }

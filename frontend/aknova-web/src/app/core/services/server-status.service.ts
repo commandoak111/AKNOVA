@@ -9,6 +9,7 @@ export class ServerStatusService {
   private readonly _isRetrying = signal(false);
   private readonly _connectionIssue = signal(false);
   private readonly _recoveryTick = signal(0);
+  private readonly _subscriptionExpiredDetail = signal<string | null>(null);
 
   private busyTimer: ReturnType<typeof setTimeout> | null = null;
   private slowTimer: ReturnType<typeof setTimeout> | null = null;
@@ -20,7 +21,16 @@ export class ServerStatusService {
   readonly isRetrying = this._isRetrying.asReadonly();
   readonly connectionIssue = this._connectionIssue.asReadonly();
   readonly recoveryTick = this._recoveryTick.asReadonly();
+  readonly subscriptionExpiredDetail = this._subscriptionExpiredDetail.asReadonly();
   readonly isBannerVisible = computed(() => this._isSlowWake() || this._connectionIssue());
+
+  markSubscriptionExpired(detail: string): void {
+    this._subscriptionExpiredDetail.set(detail);
+  }
+
+  clearSubscriptionExpired(): void {
+    this._subscriptionExpiredDetail.set(null);
+  }
 
   setNavigating(navigating: boolean): void {
     this._isNavigating.set(navigating);

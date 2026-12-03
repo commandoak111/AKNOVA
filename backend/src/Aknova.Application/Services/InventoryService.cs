@@ -44,21 +44,42 @@ public sealed class InventoryService(
             query = query.Where(t => t.ProductId == productId.Value);
         }
 
-        return await query
+        var branchLookup = await db.Branches
+            .AsNoTracking()
+            .ToDictionaryAsync(b => b.Id, b => b.Name, ct);
+
+        var rows = await query
             .OrderByDescending(t => t.CreatedAt)
             .Take(200)
-            .Select(t => new StockTransactionDto(
+            .Select(t => new
+            {
                 t.Id,
                 t.ProductId,
-                t.Product.Name,
-                t.TransactionType.ToString(),
+                ProductName = t.Product.Name,
+                TransactionType = t.TransactionType.ToString(),
                 t.QuantityDelta,
                 t.StockAfter,
                 t.ReferenceType,
                 t.Notes,
-                t.CreatedByUser.FullName,
-                t.CreatedAt))
+                CreatedByName = t.CreatedByUser.FullName,
+                t.CreatedAt,
+                t.BranchId
+            })
             .ToListAsync(ct);
+
+        return rows.Select(t => new StockTransactionDto(
+            t.Id,
+            t.ProductId,
+            t.ProductName,
+            t.TransactionType,
+            t.QuantityDelta,
+            t.StockAfter,
+            t.ReferenceType,
+            t.Notes,
+            t.CreatedByName,
+            t.CreatedAt,
+            t.BranchId,
+            t.BranchId.HasValue ? branchLookup.GetValueOrDefault(t.BranchId.Value) : null)).ToList();
     }
 
     public async Task<ProductDto> AdjustStockAsync(StockAdjustmentRequest request, CancellationToken ct = default)
@@ -78,6 +99,11 @@ public sealed class InventoryService(
             _ => throw new DomainException("Unsupported manual stock transaction type.")
         };
 
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, request.BranchId, ct);
+        await BranchStockSync.AdjustBranchStockAsync(
+            db, businessId, branch, product.Id, product.Name, delta, product.CurrentStock,
+            enforceBranchStockCheck: request.BranchId.HasValue, ct);
+
         var newStock = product.CurrentStock + delta;
         if (newStock < 0)
         {
@@ -90,13 +116,14 @@ public sealed class InventoryService(
         db.StockTransactions.Add(new StockTransaction
         {
             BusinessId = businessId,
+            BranchId = branch.Id,
             ProductId = product.Id,
             CreatedByUserId = userId,
             TransactionType = request.TransactionType,
             QuantityDelta = delta,
             StockAfter = newStock,
             ReferenceType = "ManualAdjustment",
-            Notes = request.Notes?.Trim()
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? $"Branch: {branch.Code}" : $"{request.Notes.Trim()} ({branch.Code})"
         });
 
         await db.SaveChangesAsync(ct);

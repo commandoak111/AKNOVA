@@ -18,6 +18,7 @@ public class Payment : BaseEntity, ITenantEntity
 public class StockTransaction : BaseEntity, ITenantEntity
 {
     public Guid BusinessId { get; set; }
+    public Guid? BranchId { get; set; }
     public Guid ProductId { get; set; }
     public Guid CreatedByUserId { get; set; }
     public StockTransactionType TransactionType { get; set; }

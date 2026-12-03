@@ -46,6 +46,17 @@ public interface IAppDbContext
     DbSet<Enquiry> Enquiries { get; }
     DbSet<PlatformSettings> PlatformSettings { get; }
     DbSet<WebsitePackage> WebsitePackages { get; }
+    DbSet<RefreshToken> RefreshTokens { get; }
+    DbSet<SubscriptionPayment> SubscriptionPayments { get; }
+    DbSet<Branch> Branches { get; }
+    DbSet<BranchProductStock> BranchProductStocks { get; }
+    DbSet<StockTransfer> StockTransfers { get; }
+    DbSet<StockTransferItem> StockTransferItems { get; }
+    DbSet<PurchaseOrder> PurchaseOrders { get; }
+    DbSet<PurchaseOrderItem> PurchaseOrderItems { get; }
+    DbSet<PurchaseReturn> PurchaseReturns { get; }
+    DbSet<PurchaseReturnItem> PurchaseReturnItems { get; }
+    DbSet<CashDrawerMovement> CashDrawerMovements { get; }
 
     DatabaseFacade Database { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
@@ -181,5 +192,11 @@ public interface IEmailSender
     bool IsConfigured { get; }
     bool ExposeDevResetCode { get; }
     Task SendAsync(string toEmail, string subject, string textBody, CancellationToken ct = default);
+}
+
+public interface IPaymentGatewaySettings
+{
+    string? RazorpayKeyId { get; }
+    string? RazorpayKeySecret { get; }
 }
 

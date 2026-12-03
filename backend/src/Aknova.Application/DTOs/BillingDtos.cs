@@ -88,7 +88,8 @@ public sealed record StockAdjustmentRequest(
     [Required] Guid ProductId,
     [Required] StockTransactionType TransactionType,
     [Range(0.001, 1000000)] decimal Quantity,
-    [MaxLength(350)] string? Notes
+    [MaxLength(350)] string? Notes,
+    Guid? BranchId = null
 );
 
 public sealed record StockTransactionDto(
@@ -101,7 +102,9 @@ public sealed record StockTransactionDto(
     string? ReferenceType,
     string? Notes,
     string CreatedByName,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    Guid? BranchId = null,
+    string? BranchName = null
 );
 
 public sealed record CreateInvoiceItemRequest(
@@ -123,7 +126,8 @@ public sealed record CreateInvoiceRequest(
     [Required, MinLength(1)] IReadOnlyList<CreateInvoiceItemRequest> Items,
     IReadOnlyList<CreateInvoicePaymentRequest> Payments,
     [Range(0, 1000000)] decimal RedeemLoyaltyPoints = 0m,
-    [MaxLength(20)] string? ManagerPin = null
+    [MaxLength(20)] string? ManagerPin = null,
+    Guid? BranchId = null
 );
 
 public sealed record CancelInvoiceRequest(
@@ -177,7 +181,9 @@ public sealed record InvoiceSummaryDto(
     decimal PaidAmount = 0m,
     decimal DueAmount = 0m,
     Guid? CustomerId = null,
-    decimal ReturnedAmount = 0m
+    decimal ReturnedAmount = 0m,
+    Guid? BranchId = null,
+    string? BranchName = null
 );
 
 public sealed record InvoiceDetailDto(
@@ -215,7 +221,9 @@ public sealed record InvoiceDetailDto(
     bool IsInterState = false,
     decimal LoyaltyPointsEarned = 0m,
     decimal LoyaltyPointsRedeemed = 0m,
-    decimal LoyaltyDiscountAmount = 0m
+    decimal LoyaltyDiscountAmount = 0m,
+    Guid? BranchId = null,
+    string? BranchName = null
 );
 
 public sealed record DashboardSummaryDto(

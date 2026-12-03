@@ -1,6 +1,6 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { AlertCircle, Building2, Gift, LucideAngularModule, Percent, Receipt, Save } from 'lucide-angular';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AlertCircle, Building2, Gift, LucideAngularModule, MailCheck, Percent, Receipt, Save } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -11,7 +11,7 @@ type SettingsTab = 'profile' | 'tax' | 'invoicing' | 'pos';
 @Component({
   selector: 'app-business-settings',
   standalone: true,
-  imports: [ReactiveFormsModule, LucideAngularModule],
+  imports: [FormsModule, ReactiveFormsModule, LucideAngularModule],
   template: `
     <div class="page-head">
       <div>
@@ -82,6 +82,30 @@ type SettingsTab = 'profile' | 'tax' | 'invoicing' | 'pos';
                 <h2>Shop Identity &amp; Location</h2>
                 <p>Shown on bills, PDFs, quotations, and customer digital receipts.</p>
               </div>
+
+              @if (authUser && authUser.emailVerified === false) {
+                <div class="verify-box">
+                  <div class="verify-top">
+                    <lucide-icon [img]="MailCheck" [size]="17" />
+                    <div>
+                      <strong>Verify your account email ({{ authUser.email }})</strong>
+                      <small>Confirm email ownership to protect password recovery and account notices.</small>
+                    </div>
+                    <button type="button" class="btn btn-outline btn-sm" [disabled]="verifyingEmail()" (click)="sendVerificationCode()">
+                      Send Code
+                    </button>
+                  </div>
+                  @if (devVerifyCode()) {
+                    <div class="dev-verify-hint">Development verification code: <strong>{{ devVerifyCode() }}</strong></div>
+                  }
+                  <div class="verify-inputs">
+                    <input type="text" class="form-control" [ngModel]="verifyCodeInput()" [ngModelOptions]="{ standalone: true }" (ngModelChange)="verifyCodeInput.set($event)" placeholder="Enter 8-char code" />
+                    <button type="button" class="btn btn-primary btn-sm" [disabled]="verifyingEmail() || !verifyCodeInput().trim()" (click)="confirmEmailCode()">
+                      Verify Email
+                    </button>
+                  </div>
+                </div>
+              }
 
               <div class="grid-2">
                 <div class="form-group">
@@ -262,6 +286,10 @@ type SettingsTab = 'profile' | 'tax' | 'invoicing' | 'pos';
     .save-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid #e2e8f0; }
     .save-note { font-size: 0.82rem; color: #64748b; }
     .save-error { display: flex; align-items: flex-start; gap: 0.55rem; margin-top: 1rem; padding: 0.75rem 0.9rem; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.85rem; font-weight: 600; lucide-icon { flex-shrink: 0; margin-top: 1px; } }
+    .verify-box { padding: 0.85rem 1rem; border-radius: 12px; background: #eff6ff; border: 1px solid #bfdbfe; margin-bottom: 1rem; }
+    .verify-top { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; lucide-icon { color: #1d4ed8; flex-shrink: 0; } div { flex: 1; min-width: 180px; } strong { display: block; font-size: 0.88rem; color: #1e3a8a; } small { color: #334155; font-size: 0.78rem; } }
+    .dev-verify-hint { margin-top: 0.55rem; font-size: 0.8rem; color: #1e3a8a; strong { font-family: monospace; } }
+    .verify-inputs { display: flex; gap: 0.5rem; margin-top: 0.65rem; input { max-width: 220px; } }
     .skeleton-stack { display: flex; flex-direction: column; gap: 0.9rem; }
   `]
 })
@@ -286,13 +314,21 @@ export class BusinessSettingsComponent implements OnInit {
     return this.form.dirty && this.canEdit;
   }
 
+  get authUser() {
+    return this.auth.user();
+  }
+
   readonly activeTab = signal<SettingsTab>('profile');
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly saveError = signal<string | null>(null);
+  readonly verifyingEmail = signal(false);
+  readonly verifyCodeInput = signal('');
+  readonly devVerifyCode = signal<string | null>(null);
 
   readonly Save = Save;
   readonly AlertCircle = AlertCircle;
+  readonly MailCheck = MailCheck;
   readonly Building2 = Building2;
   readonly Percent = Percent;
   readonly Receipt = Receipt;
@@ -362,6 +398,41 @@ export class BusinessSettingsComponent implements OnInit {
     return this.tabFields[tab].some((field) => {
       const ctrl = this.form.get(field);
       return Boolean(ctrl && ctrl.invalid && (ctrl.touched || ctrl.dirty));
+    });
+  }
+
+  sendVerificationCode(): void {
+    this.verifyingEmail.set(true);
+    this.auth.resendVerification().subscribe({
+      next: (res) => {
+        this.verifyingEmail.set(false);
+        this.devVerifyCode.set(res.devVerificationCode || null);
+        if (res.devVerificationCode) {
+          this.verifyCodeInput.set(res.devVerificationCode);
+        }
+        this.toast.info('Verification code sent', res.message);
+      },
+      error: (err) => {
+        this.verifyingEmail.set(false);
+        this.toast.error('Failed', extractApiError(err, 'Could not send verification code.'));
+      }
+    });
+  }
+
+  confirmEmailCode(): void {
+    const code = this.verifyCodeInput().trim();
+    if (!code) return;
+    this.verifyingEmail.set(true);
+    this.auth.verifyEmail(code).subscribe({
+      next: () => {
+        this.verifyingEmail.set(false);
+        this.devVerifyCode.set(null);
+        this.toast.success('Email verified');
+      },
+      error: (err) => {
+        this.verifyingEmail.set(false);
+        this.toast.error('Verification failed', extractApiError(err, 'Invalid verification code.'));
+      }
     });
   }
 

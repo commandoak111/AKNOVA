@@ -19,6 +19,7 @@ public class Supplier : BaseEntity, ITenantEntity
 public class PurchaseBill : BaseEntity, ITenantEntity
 {
     public Guid BusinessId { get; set; }
+    public Guid? BranchId { get; set; }
     public Guid SupplierId { get; set; }
     public Guid CreatedByUserId { get; set; }
     public string BillNumber { get; set; } = string.Empty;
@@ -31,6 +32,7 @@ public class PurchaseBill : BaseEntity, ITenantEntity
     public decimal DueAmount { get; set; }
     public string? Notes { get; set; }
 
+    public Branch? Branch { get; set; }
     public Supplier Supplier { get; set; } = null!;
     public User CreatedByUser { get; set; } = null!;
     public ICollection<PurchaseBillItem> Items { get; set; } = new List<PurchaseBillItem>();
@@ -49,6 +51,7 @@ public class PurchaseBillItem : BaseEntity, ITenantEntity
     public decimal LineTotal { get; set; }
     public string? BatchNumber { get; set; }
     public DateOnly? ExpiryDate { get; set; }
+    public decimal ReturnedQuantity { get; set; }
 
     public PurchaseBill PurchaseBill { get; set; } = null!;
     public Product Product { get; set; } = null!;
@@ -119,6 +122,8 @@ public class ShiftClose : BaseEntity, ITenantEntity
     public decimal CreditCollectedCash { get; set; }
     public decimal CashRefunds { get; set; }
     public decimal CashExpenses { get; set; }
+    public decimal CashIns { get; set; }
+    public decimal CashDrops { get; set; }
     public decimal ExpectedCash { get; set; }
     public decimal CountedCash { get; set; }
     public decimal Variance { get; set; }

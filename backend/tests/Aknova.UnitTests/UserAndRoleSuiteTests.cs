@@ -306,6 +306,151 @@ public sealed class UserAndRoleSuiteTests : IDisposable
             reportService.GetRangeReportAsync(today, today.AddDays(-1)));
     }
 
+    [Fact]
+    public async Task EnterpriseExpansionSuite_RefreshBranchPoReturnDrawerAndAnalytics_WorkProperly()
+    {
+        var audit = new AuditService(_db, _tenantContext);
+        var passwords = new PasswordService();
+        var emailSender = new StubDevEmailSender();
+        var auth = new AuthService(_db, passwords, new DummyJwtService(), _tenantContext, audit, null, emailSender);
+
+        var reg = await auth.RegisterBusinessAsync(new RegisterBusinessRequest(
+            "Enterprise Goods", "Owner Ent", "ent-owner@test.in", "9800008800",
+            "Bengaluru", "Karnataka", "Owner@1234", false, null, "BASIC", null));
+        Assert.False(string.IsNullOrWhiteSpace(reg.RefreshToken));
+
+        var bizId = reg.User.BusinessId!.Value;
+        _tenantContext.SetTenant(bizId, reg.User.Id, [RoleNames.BusinessOwner]);
+
+        // 1. Refresh Token Rotation + Reuse Detection
+        var rotated = await auth.RefreshSessionAsync(reg.RefreshToken!);
+        Assert.NotEqual(reg.RefreshToken, rotated.RefreshToken);
+        await Assert.ThrowsAsync<UnauthorizedAppException>(() => auth.RefreshSessionAsync(reg.RefreshToken!));
+
+        // 2. Email Verification flow
+        var verification = await auth.ResendVerificationAsync();
+        Assert.False(string.IsNullOrWhiteSpace(verification.DevVerificationCode));
+        await Assert.ThrowsAsync<DomainException>(() => auth.VerifyEmailAsync(new VerifyEmailRequest("000000")));
+        var verifiedProfile = await auth.VerifyEmailAsync(new VerifyEmailRequest(verification.DevVerificationCode!));
+        Assert.True(verifiedProfile.EmailVerified);
+
+        // 3. Subscription Checkout + Sandbox Verify + Payment History
+        var subService = new TenantSubscriptionService(_db, _tenantContext, audit);
+        var checkout = await subService.CreateCheckoutAsync(new CreateCheckoutRequest("BASIC"));
+        Assert.Equal("SandboxCheckout", checkout.Provider);
+        var activeSub = await subService.VerifyPaymentAsync(new VerifySubscriptionPaymentRequest(checkout.OrderId, null, null));
+        Assert.Equal("BASIC", activeSub.PlanCode);
+        var payments = await subService.GetPaymentsAsync();
+        Assert.Single(payments);
+        Assert.Equal("Paid", payments[0].Status);
+
+        // 4. Categories, Products, Customers & Safe Delete
+        var catSvc = new CategoryService(_db, _tenantContext);
+        var prodSvc = new ProductService(_db, _tenantContext, audit);
+        var custSvc = new CustomerService(_db, _tenantContext, audit, emailSender);
+
+        var cat = await catSvc.CreateAsync(new SaveCategoryRequest("Beverages", null, true));
+        var unusedCat = await catSvc.CreateAsync(new SaveCategoryRequest("TempCat", null, true));
+        await catSvc.DeleteAsync(unusedCat.Id);
+
+        var prod = await prodSvc.CreateAsync(new SaveProductRequest(cat.Id, "Green Tea", "GT-1", null, null, "BOX", 40m, 60m, 5m, 10m, 2m, true));
+        var unusedProd = await prodSvc.CreateAsync(new SaveProductRequest(cat.Id, "TempTea", "TT-1", null, null, "BOX", 10m, 15m, 0m, 0m, 1m, true));
+        await prodSvc.DeleteAsync(unusedProd.Id);
+
+        // Category still has prod so delete throws
+        await Assert.ThrowsAsync<DomainException>(() => catSvc.DeleteAsync(cat.Id));
+
+        var cust = await custSvc.CreateAsync(new SaveCustomerRequest("Ravi Store", "9811112222", "ravi@store.in", null, null, true));
+        var unusedCust = await custSvc.CreateAsync(new SaveCustomerRequest("TempCust", "9811112299", null, null, null, true));
+        await custSvc.DeleteAsync(unusedCust.Id);
+
+        // 5. Branch Service & Inter-Branch Stock Transfer
+        var branchSvc = new BranchService(_db, _tenantContext, audit);
+        var branches = await branchSvc.GetBranchesAsync();
+        var mainBranch = Assert.Single(branches);
+        var wh2 = await branchSvc.CreateBranchAsync(new SaveBranchRequest("North Hub", "NORTH", "Peenya", "9811113333", true));
+        var transfer = await branchSvc.TransferStockAsync(new CreateStockTransferRequest(
+            mainBranch.Id, wh2.Id, "Initial split", [new StockTransferLineRequest(prod.Id, 4m)]));
+        Assert.Equal(4m, transfer.TotalQuantity);
+        var northStock = await branchSvc.GetBranchStockAsync(wh2.Id);
+        Assert.Equal(4m, northStock.Single(s => s.ProductId == prod.Id).Quantity);
+        var northProducts = await prodSvc.GetAllAsync(null, null, false, CancellationToken.None, null, null, wh2.Id);
+        Assert.Equal(4m, northProducts.Single(p => p.Id == prod.Id).CurrentStock);
+        var invSvc = new InventoryService(_db, _tenantContext, audit);
+        var ledger = await invSvc.GetTransactionsAsync(prod.Id);
+        Assert.Contains(ledger, l => l.ReferenceType == "StockTransferIn" && l.BranchId == wh2.Id);
+
+        // 6. Supplier + Purchase Order (create/cancel + receive) -> Cumulative Purchase Return Guard + Safe Supplier Delete
+        var purchaseSvc = new PurchaseService(_db, _tenantContext, audit);
+        var supplier = await purchaseSvc.CreateSupplierAsync(new SaveSupplierRequest("Kaveri Dist", "9822221111", null, null));
+        var unusedSupplier = await purchaseSvc.CreateSupplierAsync(new SaveSupplierRequest("TempSup", "9822229999", null, null));
+        await purchaseSvc.DeleteSupplierAsync(unusedSupplier.Id);
+
+        var draftToCancel = await purchaseSvc.CreatePurchaseOrderAsync(new CreatePurchaseOrderRequest(
+            supplier.Id, null, "Cancel me", [new CreatePurchaseItemRequest(prod.Id, 1m, 40m, 5m)]));
+        var cancelledPo = await purchaseSvc.CancelPurchaseOrderAsync(draftToCancel.Id);
+        Assert.Equal("Cancelled", cancelledPo.Status);
+        await Assert.ThrowsAsync<DomainException>(() => purchaseSvc.ReceivePurchaseOrderAsync(draftToCancel.Id));
+
+        var po = await purchaseSvc.CreatePurchaseOrderAsync(new CreatePurchaseOrderRequest(
+            supplier.Id, DateOnly.FromDateTime(DateTime.UtcNow).AddDays(2), "Restock PO",
+            [new CreatePurchaseItemRequest(prod.Id, 5m, 40m, 5m)]));
+        var bill = await purchaseSvc.ReceivePurchaseOrderAsync(po.Id);
+        Assert.Equal(15m, (await prodSvc.GetAllAsync(null, null, false)).Single(p => p.Id == prod.Id).CurrentStock);
+
+        var ret = await purchaseSvc.ReturnPurchaseBillAsync(bill.Id, new CreatePurchaseReturnRequest(
+            "Damaged carton", [new PurchaseReturnLineRequest(bill.Items[0].Id, 2m)]));
+        Assert.True(ret.TotalAmount > 0m);
+        // Cumulative guard: 2 already returned out of 5 -> cannot return 4 more, but can return 3
+        await Assert.ThrowsAsync<DomainException>(() => purchaseSvc.ReturnPurchaseBillAsync(bill.Id,
+            new CreatePurchaseReturnRequest("Over-return", [new PurchaseReturnLineRequest(bill.Items[0].Id, 4m)])));
+        await purchaseSvc.ReturnPurchaseBillAsync(bill.Id, new CreatePurchaseReturnRequest(
+            "Remaining defective", [new PurchaseReturnLineRequest(bill.Items[0].Id, 3m)]));
+        Assert.Equal(10m, (await prodSvc.GetAllAsync(null, null, false)).Single(p => p.Id == prod.Id).CurrentStock);
+        await Assert.ThrowsAsync<DomainException>(() => purchaseSvc.DeleteSupplierAsync(supplier.Id));
+
+        // 7. Branch-Aware POS Billing, Due Reminder, Drawer Cash-In/Drop + ShiftClose persistence, Drill-down Analytics
+        var billing = new BillingService(_db, _tenantContext, audit, new NoOpPdfService());
+        // Cannot oversell wh2 (has 4 units) even when global stock is 10
+        await Assert.ThrowsAsync<DomainException>(() => billing.CreateInvoiceAsync(new CreateInvoiceRequest(
+            cust.Id, 0m, null,
+            [new CreateInvoiceItemRequest(prod.Id, 5m, 0m)],
+            [new CreateInvoicePaymentRequest(PaymentMethod.Cash, 100m, null)],
+            BranchId: wh2.Id)));
+
+        var branchedInv = await billing.CreateInvoiceAsync(new CreateInvoiceRequest(
+            cust.Id, 0m, null,
+            [new CreateInvoiceItemRequest(prod.Id, 2m, 0m)],
+            [new CreateInvoicePaymentRequest(PaymentMethod.Cash, 50m, null)],
+            BranchId: wh2.Id));
+        Assert.Equal(wh2.Id, branchedInv.BranchId);
+        Assert.Equal(2m, (await branchSvc.GetBranchStockAsync(wh2.Id)).Single(s => s.ProductId == prod.Id).Quantity);
+
+        var reminderBatch = await custSvc.SendDueRemindersAsync();
+        Assert.Equal(1, reminderBatch.TotalCustomersWithDue);
+
+        var shiftSvc = new ShiftService(_db, _tenantContext, audit);
+        var opened = await shiftSvc.OpenShiftAsync(new OpenShiftRequest(1000m, "Morning float"));
+        Assert.True(opened.HasOpenSession);
+        await shiftSvc.RecordCashMovementAsync(new RecordCashMovementRequest("CashIn", 200m, "Change"));
+        await shiftSvc.RecordCashMovementAsync(new RecordCashMovementRequest("CashDrop", 100m, "Safe"));
+        var drawer = await shiftSvc.GetCurrentSummaryAsync();
+        Assert.Equal(200m, drawer.CashIns);
+        Assert.Equal(100m, drawer.CashDrops);
+        Assert.Equal(150m, drawer.NetExpectedCashBeforeFloat); // 50 sale + 200 CashIn - 100 CashDrop
+        var closedShift = await shiftSvc.CloseShiftAsync(new CloseShiftRequest(1000m, 1150m, "EOD"));
+        Assert.Equal(200m, closedShift.CashIns);
+        Assert.Equal(100m, closedShift.CashDrops);
+
+        var today = TimeZoneHelper.GetLocalToday(TimeZoneHelper.Resolve("Asia/Kolkata"));
+        var report = await new ReportService(_db, _tenantContext).GetRangeReportAsync(today.AddDays(-1), today);
+        Assert.NotEmpty(report.CashierBreakdown!);
+        Assert.NotEmpty(report.CategoryBreakdown!);
+        Assert.NotNull(report.CreditAgeing);
+        Assert.Equal(1, report.CreditAgeing!.CustomersWithDue);
+        Assert.True(report.CreditAgeing.Current0To30Days > 0m);
+    }
+
     public void Dispose()
     {
         _db.Dispose();
@@ -323,6 +468,13 @@ public sealed class UserAndRoleSuiteTests : IDisposable
     private sealed class DummyJwtService : IJwtTokenService
     {
         public string GenerateToken(User user, IEnumerable<string> roles) => "test-jwt-token";
+    }
+
+    private sealed class NoOpPdfService : IInvoicePdfService
+    {
+        public byte[] GenerateInvoicePdf(InvoicePdfData data) => [];
+        public byte[] GenerateQuotationPdf(QuotationPdfData data) => [];
+        public byte[] GenerateShiftReportPdf(ShiftClosePdfData data) => [];
     }
 
     private sealed class TestTenantContext : ITenantContext

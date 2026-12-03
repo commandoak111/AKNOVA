@@ -9,14 +9,19 @@ import {
   AiParsedOrderResult,
   AiPosRecommendation,
   AuditLog,
+  Branch,
+  BranchStockItem,
   BulkProductImportItem,
   BulkProductImportResult,
   BusinessSettings,
+  CashDrawerMovement,
   Category,
+  CheckoutOrder,
   CounterRosterUser,
   CurrentShiftSummary,
   Customer,
   DashboardSummary,
+  DueReminderBatchResult,
   Expense,
   ExpenseCategory,
   InvoiceDetail,
@@ -25,6 +30,8 @@ import {
   Product,
   ProductBatch,
   PurchaseBill,
+  PurchaseOrder,
+  PurchaseReturn,
   Quotation,
   RolePermissionConfig,
   RolePermissionMatrix,
@@ -33,6 +40,8 @@ import {
   StaffActivitySummary,
   StarterPack,
   StockTransaction,
+  StockTransfer,
+  SubscriptionPayment,
   SubscriptionPlan,
   Supplier,
   TenantSubscription,
@@ -136,16 +145,17 @@ export class BillingApiService {
   }
 
   // Products
-  getProducts(search = '', categoryId = '', lowStockOnly = false, skip?: number, take?: number): Observable<Product[]> {
+  getProducts(search = '', categoryId = '', lowStockOnly = false, skip?: number, take?: number, branchId = ''): Observable<Product[]> {
     let params = new HttpParams();
     if (search) params = params.set('search', search);
     if (categoryId) params = params.set('categoryId', categoryId);
     if (lowStockOnly) params = params.set('lowStockOnly', 'true');
     if (skip !== undefined) params = params.set('skip', String(skip));
     if (take !== undefined) params = params.set('take', String(take));
+    if (branchId) params = params.set('branchId', branchId);
 
     if (!search && !categoryId && !lowStockOnly && skip === undefined && take === undefined) {
-      return this.cachedGet('products:all', () => this.http.get<Product[]>(`${this.api}/products`, { params }), 30_000);
+      return this.cachedGet(`products:${branchId || 'all'}`, () => this.http.get<Product[]>(`${this.api}/products`, { params }), 30_000);
     }
     return this.http.get<Product[]>(`${this.api}/products`, { params });
   }
@@ -217,7 +227,7 @@ export class BillingApiService {
     return this.http.get<StockTransaction[]>(`${this.api}/inventory/transactions`, { params });
   }
 
-  adjustStock(payload: { productId: string; transactionType: string; quantity: number; notes?: string }): Observable<Product> {
+  adjustStock(payload: { productId: string; transactionType: string; quantity: number; notes?: string; branchId?: string | null }): Observable<Product> {
     return this.invalidateOnSuccess(
       this.http.post<Product>(`${this.api}/inventory/adjust`, payload),
       'products',
@@ -247,6 +257,7 @@ export class BillingApiService {
     payments: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[];
     redeemLoyaltyPoints?: number;
     managerPin?: string;
+    branchId?: string | null;
   }): Observable<InvoiceDetail> {
     return this.invalidateOnSuccess(
       this.http.post<InvoiceDetail>(`${this.api}/invoices`, payload),
@@ -490,6 +501,7 @@ export class BillingApiService {
     billNumber?: string;
     paidAmount: number;
     notes?: string;
+    branchId?: string | null;
     items: { productId: string; quantity: number; unitCost: number; taxRate: number; batchNumber?: string; expiryDate?: string | null }[];
   }): Observable<PurchaseBill> {
     return this.invalidateOnSuccess(
@@ -580,6 +592,129 @@ export class BillingApiService {
 
   downloadShiftPdf(id: string): Observable<Blob> {
     return this.http.get(`${this.api}/shifts/${id}/pdf`, { responseType: 'blob' });
+  }
+
+  openShift(openingFloat: number, notes?: string): Observable<CurrentShiftSummary> {
+    return this.http.post<CurrentShiftSummary>(`${this.api}/shifts/open`, { openingFloat, notes });
+  }
+
+  recordCashMovement(movementType: 'CashIn' | 'CashDrop', amount: number, notes?: string): Observable<CashDrawerMovement> {
+    return this.http.post<CashDrawerMovement>(`${this.api}/shifts/cash-movement`, { movementType, amount, notes });
+  }
+
+  // Safe Delete & Automated Customer Reminders
+  deleteCategory(id: string): Observable<void> {
+    return this.invalidateOnSuccess(this.http.delete<void>(`${this.api}/categories/${id}`), 'categories', 'products');
+  }
+
+  deleteProduct(id: string): Observable<void> {
+    return this.invalidateOnSuccess(this.http.delete<void>(`${this.api}/products/${id}`), 'products', 'categories', 'dashboard');
+  }
+
+  deleteCustomer(id: string): Observable<void> {
+    return this.invalidateOnSuccess(this.http.delete<void>(`${this.api}/customers/${id}`), 'customers', 'dashboard');
+  }
+
+  sendDueReminders(): Observable<DueReminderBatchResult> {
+    return this.http.post<DueReminderBatchResult>(`${this.api}/customers/send-due-reminders`, {});
+  }
+
+  deleteSupplier(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.api}/purchases/suppliers/${id}`);
+  }
+
+  // Purchase Orders & Purchase Returns
+  getPurchaseOrders(): Observable<PurchaseOrder[]> {
+    return this.http.get<PurchaseOrder[]>(`${this.api}/purchases/orders`);
+  }
+
+  createPurchaseOrder(payload: {
+    supplierId: string;
+    expectedDate?: string | null;
+    notes?: string;
+    items: { productId: string; quantity: number; unitCost: number; taxRate: number }[];
+  }): Observable<PurchaseOrder> {
+    return this.http.post<PurchaseOrder>(`${this.api}/purchases/orders`, payload);
+  }
+
+  receivePurchaseOrder(
+    orderId: string,
+    payload: { billNumber?: string; paidAmount?: number; notes?: string; branchId?: string | null } = {}
+  ): Observable<PurchaseBill> {
+    return this.invalidateOnSuccess(
+      this.http.post<PurchaseBill>(`${this.api}/purchases/orders/${orderId}/receive`, payload),
+      'products',
+      'dashboard'
+    );
+  }
+
+  cancelPurchaseOrder(orderId: string): Observable<PurchaseOrder> {
+    return this.http.post<PurchaseOrder>(`${this.api}/purchases/orders/${orderId}/cancel`, {});
+  }
+
+  getPurchaseReturns(): Observable<PurchaseReturn[]> {
+    return this.http.get<PurchaseReturn[]>(`${this.api}/purchases/returns`);
+  }
+
+  returnPurchaseBill(
+    billId: string,
+    payload: { reason?: string; items: { purchaseBillItemId: string; quantity: number }[] }
+  ): Observable<PurchaseReturn> {
+    return this.invalidateOnSuccess(
+      this.http.post<PurchaseReturn>(`${this.api}/purchases/bills/${billId}/return`, payload),
+      'products',
+      'dashboard'
+    );
+  }
+
+  // Subscription Checkout & Payment History
+  createSubscriptionCheckout(planCode: string): Observable<CheckoutOrder> {
+    return this.http.post<CheckoutOrder>(`${this.api}/subscriptions/checkout`, { planCode });
+  }
+
+  verifySubscriptionPayment(payload: { orderId: string; paymentId?: string; signature?: string }): Observable<TenantSubscription> {
+    return this.invalidateOnSuccess(
+      this.http.post<TenantSubscription>(`${this.api}/subscriptions/verify-payment`, payload),
+      'dashboard'
+    );
+  }
+
+  getSubscriptionPayments(): Observable<SubscriptionPayment[]> {
+    return this.http.get<SubscriptionPayment[]>(`${this.api}/subscriptions/payments`);
+  }
+
+  // Multi-Branch & Stock Transfers
+  getBranches(): Observable<Branch[]> {
+    return this.http.get<Branch[]>(`${this.api}/branches`);
+  }
+
+  createBranch(payload: { name: string; code: string; address?: string; phone?: string; isActive: boolean }): Observable<Branch> {
+    return this.http.post<Branch>(`${this.api}/branches`, payload);
+  }
+
+  updateBranch(id: string, payload: { name: string; code: string; address?: string; phone?: string; isActive: boolean }): Observable<Branch> {
+    return this.http.put<Branch>(`${this.api}/branches/${id}`, payload);
+  }
+
+  getBranchStock(branchId: string): Observable<BranchStockItem[]> {
+    return this.http.get<BranchStockItem[]>(`${this.api}/branches/${branchId}/stock`);
+  }
+
+  getStockTransfers(): Observable<StockTransfer[]> {
+    return this.http.get<StockTransfer[]>(`${this.api}/branches/transfers`);
+  }
+
+  transferBranchStock(payload: {
+    fromBranchId: string;
+    toBranchId: string;
+    notes?: string;
+    items: { productId: string; quantity: number }[];
+  }): Observable<StockTransfer> {
+    return this.invalidateOnSuccess(
+      this.http.post<StockTransfer>(`${this.api}/branches/transfer`, payload),
+      'products',
+      'dashboard'
+    );
   }
 }
 

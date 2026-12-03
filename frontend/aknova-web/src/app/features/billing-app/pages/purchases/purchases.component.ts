@@ -1,11 +1,14 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, Truck, Plus, FilePlus2, Wallet, RefreshCw, X } from 'lucide-angular';
+import { forkJoin } from 'rxjs';
+import { LucideAngularModule, Truck, Plus, FilePlus2, Wallet, RefreshCw, X, ClipboardList, RotateCcw, Trash2, PackageCheck, Pencil, Eye, Ban } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
+import { BranchContextService } from '../../../../core/services/branch-context.service';
+import { ConfirmDialogService } from '../../../../core/services/confirm-dialog.service';
 import { ToastService } from '../../../../core/services/toast.service';
-import { Product, PurchaseBill, Supplier } from '../../../../core/models/api.models';
+import { Product, PurchaseBill, PurchaseOrder, PurchaseReturn, Supplier } from '../../../../core/models/api.models';
 import { extractApiError } from '../../../../core/utils/api-error';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
@@ -36,6 +39,10 @@ interface PurchaseLineDraft {
             <lucide-icon [img]="Plus" [size]="16" />
             <span>Add Supplier</span>
           </button>
+          <button type="button" class="btn btn-outline" (click)="openPoModal()">
+            <lucide-icon [img]="ClipboardList" [size]="16" />
+            <span>New Purchase Order</span>
+          </button>
           <button type="button" class="btn btn-primary" (click)="openBillModal()">
             <lucide-icon [img]="FilePlus2" [size]="16" />
             <span>New Purchase Bill</span>
@@ -46,6 +53,8 @@ interface PurchaseLineDraft {
 
     <div class="tabs-bar">
       <button type="button" [class.active]="tab() === 'bills'" (click)="tab.set('bills')">Purchase Bills ({{ bills().length }})</button>
+      <button type="button" [class.active]="tab() === 'orders'" (click)="tab.set('orders')">Purchase Orders ({{ orders().length }})</button>
+      <button type="button" [class.active]="tab() === 'returns'" (click)="tab.set('returns')">Debit Notes / Returns ({{ returns().length }})</button>
       <button type="button" [class.active]="tab() === 'suppliers'" (click)="tab.set('suppliers')">Suppliers ({{ suppliers().length }})</button>
     </div>
 
@@ -65,42 +74,142 @@ interface PurchaseLineDraft {
             </tr>
           </thead>
           <tbody>
-            @for (b of bills(); track b.id) {
+            @if (loading()) {
+              @for (n of [1, 2, 3]; track n) {
+                <tr><td colspan="8"><div class="skeleton skeleton-line"></div></td></tr>
+              }
+            } @else if (loadError()) {
               <tr>
-                <td><strong>{{ b.billNumber }}</strong></td>
-                <td>{{ b.billDate | date:'dd MMM yyyy' }}</td>
-                <td>{{ b.supplierName }}</td>
-                <td class="num">{{ b.taxAmount | inr:true }}</td>
-                <td class="num"><strong>{{ b.grandTotal | inr:true }}</strong></td>
-                <td class="num">
-                  @if (b.dueAmount > 0) {
-                    <strong class="due-text">{{ b.dueAmount | inr:true }}</strong>
-                  } @else {
-                    <span>₹0.00</span>
-                  }
+                <td colspan="8" class="empty-row">
+                  Could not load purchase bills.
+                  <button type="button" class="btn btn-outline btn-icon-sm" style="margin-left:0.5rem" appTooltip="Retry" (click)="loadAll()">
+                    <lucide-icon [img]="RefreshCw" [size]="14" />
+                  </button>
                 </td>
+              </tr>
+            } @else {
+              @for (b of bills(); track b.id) {
+                <tr>
+                  <td><strong>{{ b.billNumber }}</strong>{{ b.branchName ? ' • ' + b.branchName : '' }}</td>
+                  <td>{{ b.billDate | date:'dd MMM yyyy' }}</td>
+                  <td>{{ b.supplierName }}</td>
+                  <td class="num">{{ b.taxAmount | inr:true }}</td>
+                  <td class="num"><strong>{{ b.grandTotal | inr:true }}</strong></td>
+                  <td class="num">
+                    @if (b.dueAmount > 0) {
+                      <strong class="due-text">{{ b.dueAmount | inr:true }}</strong>
+                    } @else {
+                      <span>₹0.00</span>
+                    }
+                  </td>
+                  <td>
+                    <span class="badge"
+                      [class.badge-success]="b.status === 'Paid'"
+                      [class.badge-warning]="b.status === 'PartiallyPaid'"
+                      [class.badge-danger]="b.status === 'Credit'">
+                      {{ b.status }}
+                    </span>
+                  </td>
+                  <td>
+                    <div class="row-actions">
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="View Bill Line Items" (click)="detailBill.set(b)">
+                        <lucide-icon [img]="Eye" [size]="15" />
+                      </button>
+                      @if (b.dueAmount > 0 && canPay) {
+                        <button type="button" class="btn btn-accent btn-icon-sm" appTooltip="Pay Supplier Due" (click)="openPayModal(b)">
+                          <lucide-icon [img]="Wallet" [size]="15" />
+                        </button>
+                      }
+                      @if (canCreate && b.items.length > 0) {
+                        <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Purchase Return / Debit Note" (click)="openReturnModal(b)">
+                          <lucide-icon [img]="RotateCcw" [size]="15" />
+                        </button>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="8" class="empty-row">No purchase bills recorded yet.</td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else if (tab() === 'orders') {
+      <div class="table-wrapper">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>PO #</th>
+              <th>Date</th>
+              <th>Supplier</th>
+              <th>Expected</th>
+              <th class="num">Total</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (o of orders(); track o.id) {
+              <tr>
+                <td><strong>{{ o.orderNumber }}</strong></td>
+                <td>{{ o.orderDate | date:'dd MMM yyyy' }}</td>
+                <td>{{ o.supplierName }}</td>
+                <td>{{ o.expectedDate ? (o.expectedDate | date:'dd MMM yyyy') : '—' }}</td>
+                <td class="num"><strong>{{ o.grandTotal | inr:true }}</strong></td>
                 <td>
-                  <span class="badge"
-                    [class.badge-success]="b.status === 'Paid'"
-                    [class.badge-warning]="b.status === 'PartiallyPaid'"
-                    [class.badge-danger]="b.status === 'Credit'">
-                    {{ b.status }}
+                  <span class="badge" [class.badge-success]="o.status === 'Received'" [class.badge-warning]="o.status === 'Draft'" [class.badge-danger]="o.status === 'Cancelled'">
+                    {{ o.status }}
                   </span>
                 </td>
                 <td>
-                  @if (b.dueAmount > 0 && canPay) {
-                    <button type="button" class="btn btn-accent btn-icon-sm" appTooltip="Pay Supplier Due" (click)="openPayModal(b)">
-                      <lucide-icon [img]="Wallet" [size]="15" />
+                  <div class="row-actions">
+                    <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="View PO Line Items" (click)="detailOrder.set(o)">
+                      <lucide-icon [img]="Eye" [size]="15" />
                     </button>
-                  } @else if (b.dueAmount > 0) {
-                    <span class="muted">Due</span>
-                  } @else {
-                    <span class="muted">Settled</span>
-                  }
+                    @if (o.status === 'Draft' && canCreate) {
+                      <button type="button" class="btn btn-primary btn-sm" [disabled]="saving()" (click)="receivePo(o)">
+                        <lucide-icon [img]="PackageCheck" [size]="14" />
+                        <span>Receive</span>
+                      </button>
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Cancel Draft PO" [disabled]="saving()" (click)="cancelPo(o)">
+                        <lucide-icon [img]="Ban" [size]="14" />
+                      </button>
+                    }
+                  </div>
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="8" class="empty-row">No purchase bills recorded yet.</td></tr>
+              <tr><td colspan="7" class="empty-row">No purchase orders created yet.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else if (tab() === 'returns') {
+      <div class="table-wrapper">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Debit Note #</th>
+              <th>Date</th>
+              <th>Purchase Bill #</th>
+              <th>Supplier</th>
+              <th>Reason</th>
+              <th class="num">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of returns(); track r.id) {
+              <tr>
+                <td><strong>{{ r.returnNumber }}</strong></td>
+                <td>{{ r.returnDate | date:'dd MMM yyyy' }}</td>
+                <td>{{ r.billNumber }}</td>
+                <td>{{ r.supplierName }}</td>
+                <td>{{ r.reason || '—' }}</td>
+                <td class="num"><strong>{{ r.totalAmount | inr:true }}</strong></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6" class="empty-row">No purchase returns recorded yet.</td></tr>
             }
           </tbody>
         </table>
@@ -115,6 +224,7 @@ interface PurchaseLineDraft {
               <th class="num">Bills</th>
               <th class="num">Total Purchased</th>
               <th class="num">Pending Payable</th>
+              @if (canCreate) { <th>Actions</th> }
             </tr>
           </thead>
           <tbody>
@@ -125,16 +235,28 @@ interface PurchaseLineDraft {
                 <td class="num">{{ s.billCount }}</td>
                 <td class="num">{{ s.totalPurchased | inr:true }}</td>
                 <td class="num"><strong [class.due-text]="s.pendingPayable > 0">{{ s.pendingPayable | inr:true }}</strong></td>
+                @if (canCreate) {
+                  <td>
+                    <div class="row-actions">
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Supplier" (click)="openSupplierModal(s)">
+                        <lucide-icon [img]="Pencil" [size]="15" />
+                      </button>
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Delete Supplier" (click)="deleteSupplier(s)">
+                        <lucide-icon [img]="Trash2" [size]="15" />
+                      </button>
+                    </div>
+                  </td>
+                }
               </tr>
             } @empty {
-              <tr><td colspan="5" class="empty-row">No suppliers saved yet.</td></tr>
+              <tr><td [attr.colspan]="canCreate ? 6 : 5" class="empty-row">No suppliers saved yet.</td></tr>
             }
           </tbody>
         </table>
       </div>
     }
 
-    <app-modal [open]="supplierModalOpen()" title="Add Supplier" maxWidth="460px" (closed)="supplierModalOpen.set(false)">
+    <app-modal [open]="supplierModalOpen()" [title]="editingSupplierId() ? 'Edit Supplier' : 'Add Supplier'" maxWidth="460px" (closed)="supplierModalOpen.set(false)">
       <div class="form-box">
         <div class="form-group"><label>Supplier Name *</label><input type="text" class="form-control" [ngModel]="supName()" (ngModelChange)="supName.set($event)" /></div>
         <div class="form-group"><label>Phone *</label><input type="tel" class="form-control" [ngModel]="supPhone()" (ngModelChange)="supPhone.set($event)" /></div>
@@ -213,10 +335,135 @@ interface PurchaseLineDraft {
         </div>
       }
     </app-modal>
+
+    <app-modal [open]="poModalOpen()" title="Create Purchase Order" subtitle="Draft an order to your supplier and receive it directly into stock upon delivery." maxWidth="720px" (closed)="poModalOpen.set(false)">
+      <div class="form-box">
+        <div class="grid-3">
+          <div class="form-group">
+            <label>Supplier *</label>
+            <select class="form-control" [ngModel]="poSupplierId()" (ngModelChange)="poSupplierId.set($event)">
+              <option value="">Select supplier...</option>
+              @for (s of suppliers(); track s.id) {
+                <option [value]="s.id">{{ s.name }}</option>
+              }
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Expected Delivery Date</label>
+            <input type="date" class="form-control" [ngModel]="poExpectedDate()" (ngModelChange)="poExpectedDate.set($event)" />
+          </div>
+          <div class="form-group">
+            <label>Notes</label>
+            <input type="text" class="form-control" placeholder="Optional PO notes" [ngModel]="poNotes()" (ngModelChange)="poNotes.set($event)" />
+          </div>
+        </div>
+        <div class="lines-box">
+          @for (line of poLines(); track $index; let i = $index) {
+            <div class="line-row">
+              <select class="form-control" [ngModel]="line.productId" (ngModelChange)="onPoProductPick(i, $event)">
+                <option value="">Select product...</option>
+                @for (p of products(); track p.id) {
+                  <option [value]="p.id">{{ p.name }} ({{ p.unit }})</option>
+                }
+              </select>
+              <input type="number" min="0.01" step="1" class="form-control num-sm" placeholder="Qty" [ngModel]="line.quantity" (ngModelChange)="updatePoLine(i, 'quantity', +$event || 0)" />
+              <input type="number" min="0" step="0.01" class="form-control num-sm" placeholder="Cost" [ngModel]="line.unitCost" (ngModelChange)="updatePoLine(i, 'unitCost', +$event || 0)" />
+              <input type="number" min="0" max="100" class="form-control num-xs" placeholder="GST%" [ngModel]="line.taxRate" (ngModelChange)="updatePoLine(i, 'taxRate', +$event || 0)" />
+              @if (poLines().length > 1) {
+                <button type="button" class="btn btn-outline btn-icon-sm" (click)="removePoLine(i)"><lucide-icon [img]="X" [size]="14" /></button>
+              }
+            </div>
+          }
+          <button type="button" class="btn btn-outline btn-sm" (click)="addPoLine()">+ Add Order Line</button>
+        </div>
+        <div class="bill-foot">
+          <strong>PO Total: {{ estimatedPoTotal() | inr:true }}</strong>
+          <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="savePurchaseOrder()">
+            {{ saving() ? 'Creating...' : 'Create Purchase Order' }}
+          </button>
+        </div>
+      </div>
+    </app-modal>
+
+    <app-modal [open]="returnModalOpen()" [title]="'Purchase Return / Debit Note — ' + (returnTarget()?.billNumber || '')" maxWidth="640px" (closed)="returnModalOpen.set(false)">
+      @if (returnTarget()) {
+        <div class="form-box">
+          <div class="form-group">
+            <label>Return Reason (Optional)</label>
+            <input type="text" class="form-control" placeholder="e.g. Damaged stock or short expiry" [ngModel]="returnReason()" (ngModelChange)="returnReason.set($event)" />
+          </div>
+          <div class="lines-box">
+            @for (it of returnTarget()!.items; track it.id) {
+              @let rem = Math.max(0, it.quantity - (it.returnedQuantity ?? 0));
+              <div class="ret-row">
+                <span><strong>{{ it.productName }}</strong> <small>(Returnable: {{ rem }} of {{ it.quantity }} &#64; {{ it.unitCost | inr:true }})</small></span>
+                <input type="number" min="0" [max]="rem" step="1" class="form-control num-sm" [ngModel]="returnQtys()[it.id] || 0" (ngModelChange)="setReturnQty(it.id, +$event || 0)" />
+              </div>
+            }
+          </div>
+          <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="submitPurchaseReturn()">
+            {{ saving() ? 'Processing...' : 'Create Debit Note & Deduct Stock' }}
+          </button>
+        </div>
+      }
+    </app-modal>
+
+    <app-modal [open]="!!detailBill()" [title]="'Purchase Bill — ' + (detailBill()?.billNumber || '')" maxWidth="680px" (closed)="detailBill.set(null)">
+      @if (detailBill(); as b) {
+        <div class="form-box">
+          <div class="detail-meta">
+            <span>Supplier: <strong>{{ b.supplierName }}</strong></span>
+            <span>Date: <strong>{{ b.billDate | date:'dd MMM yyyy' }}</strong></span>
+            @if (b.branchName) { <span>Outlet: <strong>{{ b.branchName }}</strong></span> }
+          </div>
+          <table class="data-table">
+            <thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Returned</th><th class="num">Cost</th><th class="num">Total</th></tr></thead>
+            <tbody>
+              @for (it of b.items; track it.id) {
+                <tr>
+                  <td>{{ it.productName }}{{ it.batchNumber ? ' (' + it.batchNumber + ')' : '' }}</td>
+                  <td class="num">{{ it.quantity }}</td>
+                  <td class="num">{{ it.returnedQuantity ?? 0 }}</td>
+                  <td class="num">{{ it.unitCost | inr:true }}</td>
+                  <td class="num"><strong>{{ it.lineTotal | inr:true }}</strong></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </app-modal>
+
+    <app-modal [open]="!!detailOrder()" [title]="'Purchase Order — ' + (detailOrder()?.orderNumber || '')" maxWidth="680px" (closed)="detailOrder.set(null)">
+      @if (detailOrder(); as o) {
+        <div class="form-box">
+          <div class="detail-meta">
+            <span>Supplier: <strong>{{ o.supplierName }}</strong></span>
+            <span>Status: <strong>{{ o.status }}</strong></span>
+          </div>
+          <table class="data-table">
+            <thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Unit Cost</th><th class="num">GST%</th><th class="num">Total</th></tr></thead>
+            <tbody>
+              @for (it of o.items; track it.id) {
+                <tr>
+                  <td>{{ it.productName }}</td>
+                  <td class="num">{{ it.quantity }}</td>
+                  <td class="num">{{ it.unitCost | inr:true }}</td>
+                  <td class="num">{{ it.taxRate }}%</td>
+                  <td class="num"><strong>{{ it.lineTotal | inr:true }}</strong></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </app-modal>
   `,
   styles: [`
     .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.1rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
-    .head-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+    .head-actions, .row-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+    .detail-meta { display: flex; flex-wrap: wrap; gap: 1rem; font-size: 0.86rem; color: #475569; }
+    .ret-row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; span small { color: #64748b; } .num-sm { width: 96px; } }
     .tabs-bar { display: flex; gap: 0.5rem; margin-bottom: 1rem; button { padding: 0.45rem 0.95rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; cursor: pointer; &.active { background: #1e3a8a; border-color: #1e3a8a; color: #fff; } } }
     .due-text { color: #dc2626; }
     .muted { color: #94a3b8; font-size: 0.8rem; }
@@ -231,7 +478,11 @@ interface PurchaseLineDraft {
 export class PurchasesComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  private readonly branchCtx = inject(BranchContextService);
+  private readonly confirmDlg = inject(ConfirmDialogService);
   private readonly toast = inject(ToastService);
+
+  readonly Math = Math;
 
   get canCreate(): boolean {
     return this.auth.hasPermission('purchases.edit');
@@ -241,11 +492,39 @@ export class PurchasesComponent implements OnInit {
     return this.auth.hasPermission('purchases.edit');
   }
 
-  readonly tab = signal<'bills' | 'suppliers'>('bills');
+  readonly tab = signal<'bills' | 'orders' | 'returns' | 'suppliers'>('bills');
   readonly suppliers = signal<Supplier[]>([]);
   readonly bills = signal<PurchaseBill[]>([]);
+  readonly orders = signal<PurchaseOrder[]>([]);
+  readonly returns = signal<PurchaseReturn[]>([]);
   readonly products = signal<Product[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
   readonly saving = signal(false);
+
+  readonly detailBill = signal<PurchaseBill | null>(null);
+  readonly detailOrder = signal<PurchaseOrder | null>(null);
+  readonly editingSupplierId = signal<string | null>(null);
+
+  readonly Pencil = Pencil;
+  readonly Eye = Eye;
+  readonly Ban = Ban;
+
+  readonly poModalOpen = signal(false);
+  readonly poSupplierId = signal('');
+  readonly poExpectedDate = signal('');
+  readonly poNotes = signal('');
+  readonly poLines = signal<PurchaseLineDraft[]>([{ productId: '', quantity: 1, unitCost: 0, taxRate: 0, batchNumber: '', expiryDate: '' }]);
+
+  readonly returnModalOpen = signal(false);
+  readonly returnTarget = signal<PurchaseBill | null>(null);
+  readonly returnReason = signal('');
+  readonly returnQtys = signal<Record<string, number>>({});
+
+  readonly ClipboardList = ClipboardList;
+  readonly RotateCcw = RotateCcw;
+  readonly Trash2 = Trash2;
+  readonly PackageCheck = PackageCheck;
 
   readonly supplierModalOpen = signal(false);
   readonly supName = signal('');
@@ -278,21 +557,193 @@ export class PurchasesComponent implements OnInit {
     }, 0)
   );
 
+  readonly estimatedPoTotal = computed(() =>
+    this.poLines().reduce((sum, l) => {
+      const sub = (Number(l.quantity) || 0) * (Number(l.unitCost) || 0);
+      const tax = sub * ((Number(l.taxRate) || 0) / 100);
+      return sum + sub + tax;
+    }, 0)
+  );
+
   ngOnInit(): void {
     this.loadAll();
   }
 
   loadAll(): void {
-    this.api.getSuppliers().subscribe((res) => this.suppliers.set(res));
-    this.api.getPurchaseBills().subscribe((res) => this.bills.set(res));
-    this.api.getProducts().subscribe((res) => this.products.set(res.filter((p) => p.isActive)));
+    this.loading.set(true);
+    this.loadError.set(false);
+    forkJoin({
+      suppliers: this.api.getSuppliers(),
+      bills: this.api.getPurchaseBills(),
+      orders: this.api.getPurchaseOrders(),
+      returns: this.api.getPurchaseReturns(),
+      products: this.api.getProducts()
+    }).subscribe({
+      next: ({ suppliers, bills, orders, returns, products }) => {
+        this.suppliers.set(suppliers);
+        this.bills.set(bills);
+        this.orders.set(orders);
+        this.returns.set(returns);
+        this.products.set(products.filter((p) => p.isActive));
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
   }
 
-  openSupplierModal(): void {
-    this.supName.set('');
-    this.supPhone.set('');
-    this.supGstin.set('');
-    this.supAddress.set('');
+  openPoModal(): void {
+    this.poSupplierId.set(this.suppliers()[0]?.id || '');
+    this.poExpectedDate.set('');
+    this.poNotes.set('');
+    this.poLines.set([{ productId: '', quantity: 1, unitCost: 0, taxRate: 0, batchNumber: '', expiryDate: '' }]);
+    this.poModalOpen.set(true);
+  }
+
+  onPoProductPick(idx: number, productId: string): void {
+    const prod = this.products().find((p) => p.id === productId);
+    this.poLines.update((list) =>
+      list.map((l, i) => (i === idx ? { ...l, productId, unitCost: prod?.costPrice ?? l.unitCost, taxRate: prod?.taxRate ?? l.taxRate } : l))
+    );
+  }
+
+  updatePoLine<K extends keyof PurchaseLineDraft>(idx: number, key: K, val: PurchaseLineDraft[K]): void {
+    this.poLines.update((list) => list.map((l, i) => (i === idx ? { ...l, [key]: val } : l)));
+  }
+
+  addPoLine(): void {
+    this.poLines.update((list) => [...list, { productId: '', quantity: 1, unitCost: 0, taxRate: 0, batchNumber: '', expiryDate: '' }]);
+  }
+
+  removePoLine(idx: number): void {
+    this.poLines.update((list) => list.filter((_, i) => i !== idx));
+  }
+
+  savePurchaseOrder(): void {
+    const valid = this.poLines().filter((l) => l.productId && l.quantity > 0);
+    if (!this.poSupplierId() || valid.length === 0) {
+      this.toast.error('Invalid PO', 'Select a supplier and at least one product.');
+      return;
+    }
+    this.saving.set(true);
+    this.api.createPurchaseOrder({
+      supplierId: this.poSupplierId(),
+      expectedDate: this.poExpectedDate() || null,
+      notes: this.poNotes().trim() || undefined,
+      items: valid.map((l) => ({ productId: l.productId, quantity: l.quantity, unitCost: l.unitCost, taxRate: l.taxRate }))
+    }).subscribe({
+      next: (po) => {
+        this.saving.set(false);
+        this.poModalOpen.set(false);
+        this.toast.success('PO Created', `Purchase Order ${po.orderNumber} created.`);
+        this.loadAll();
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.toast.error('PO failed', extractApiError(err, 'Could not create purchase order.'));
+      }
+    });
+  }
+
+  receivePo(po: PurchaseOrder): void {
+    this.saving.set(true);
+    this.api.receivePurchaseOrder(po.id, { branchId: this.branchCtx.selectedBranchId() }).subscribe({
+      next: (bill) => {
+        this.saving.set(false);
+        this.toast.success('Stock Received', `Converted ${po.orderNumber} into bill ${bill.billNumber}.`);
+        this.loadAll();
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.toast.error('Receive failed', extractApiError(err, 'Could not receive purchase order.'));
+      }
+    });
+  }
+
+  async cancelPo(po: PurchaseOrder): Promise<void> {
+    const ok = await this.confirmDlg.confirm({
+      title: 'Cancel Purchase Order',
+      message: `Cancel draft Purchase Order ${po.orderNumber}? This cannot be undone.`,
+      confirmLabel: 'Cancel PO'
+    });
+    if (!ok) return;
+    this.saving.set(true);
+    this.api.cancelPurchaseOrder(po.id).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.toast.success('Purchase Order Cancelled', po.orderNumber);
+        this.loadAll();
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.toast.error('Cancel failed', extractApiError(err, 'Could not cancel purchase order.'));
+      }
+    });
+  }
+
+  openReturnModal(bill: PurchaseBill): void {
+    this.returnTarget.set(bill);
+    this.returnReason.set('');
+    const init: Record<string, number> = {};
+    for (const it of bill.items) init[it.id] = 0;
+    this.returnQtys.set(init);
+    this.returnModalOpen.set(true);
+  }
+
+  setReturnQty(itemId: string, qty: number): void {
+    this.returnQtys.update((m) => ({ ...m, [itemId]: qty }));
+  }
+
+  submitPurchaseReturn(): void {
+    const target = this.returnTarget();
+    if (!target) return;
+    const qtys = this.returnQtys();
+    const items = target.items
+      .filter((i) => (qtys[i.id] || 0) > 0)
+      .map((i) => ({ purchaseBillItemId: i.id, quantity: qtys[i.id] }));
+    if (items.length === 0) {
+      this.toast.error('No items', 'Enter return quantity for at least one line.');
+      return;
+    }
+    this.saving.set(true);
+    this.api.returnPurchaseBill(target.id, { reason: this.returnReason().trim() || undefined, items }).subscribe({
+      next: (ret) => {
+        this.saving.set(false);
+        this.returnModalOpen.set(false);
+        this.toast.success('Debit Note Created', `${ret.returnNumber} recorded and stock deducted.`);
+        this.loadAll();
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.toast.error('Return failed', extractApiError(err, 'Could not process purchase return.'));
+      }
+    });
+  }
+
+  async deleteSupplier(s: Supplier): Promise<void> {
+    const ok = await this.confirmDlg.confirm({
+      title: 'Delete Supplier',
+      message: `Delete supplier "${s.name}"? Suppliers with bills or POs cannot be deleted.`,
+      confirmLabel: 'Delete'
+    });
+    if (!ok) return;
+    this.api.deleteSupplier(s.id).subscribe({
+      next: () => {
+        this.toast.success('Supplier deleted');
+        this.loadAll();
+      },
+      error: (err) => this.toast.error('Delete failed', extractApiError(err, 'Could not delete supplier.'))
+    });
+  }
+
+  openSupplierModal(s?: Supplier): void {
+    this.editingSupplierId.set(s?.id ?? null);
+    this.supName.set(s?.name ?? '');
+    this.supPhone.set(s?.phone ?? '');
+    this.supGstin.set(s?.gstin ?? '');
+    this.supAddress.set(s?.address ?? '');
     this.supplierModalOpen.set(true);
   }
 
@@ -302,12 +753,15 @@ export class PurchasesComponent implements OnInit {
       return;
     }
     this.saving.set(true);
-    this.api.createSupplier({
+    const payload = {
       name: this.supName().trim(),
       phone: this.supPhone().trim(),
       gstin: this.supGstin().trim() || undefined,
       address: this.supAddress().trim() || undefined
-    }).subscribe({
+    };
+    const editId = this.editingSupplierId();
+    const req$ = editId ? this.api.updateSupplier(editId, payload) : this.api.createSupplier(payload);
+    req$.subscribe({
       next: () => {
         this.saving.set(false);
         this.supplierModalOpen.set(false);
@@ -368,6 +822,7 @@ export class PurchasesComponent implements OnInit {
       supplierId: this.billSupplierId(),
       billNumber: this.billNumber().trim() || undefined,
       paidAmount: Number(this.billPaidAmount()) || 0,
+      branchId: this.branchCtx.selectedBranchId(),
       items: valid.map((l) => ({
         productId: l.productId,
         quantity: l.quantity,

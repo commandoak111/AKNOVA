@@ -12,6 +12,7 @@ public interface ICategoryService
     Task<IReadOnlyList<CategoryDto>> GetAllAsync(CancellationToken ct = default);
     Task<CategoryDto> CreateAsync(SaveCategoryRequest request, CancellationToken ct = default);
     Task<CategoryDto> UpdateAsync(Guid id, SaveCategoryRequest request, CancellationToken ct = default);
+    Task DeleteAsync(Guid id, CancellationToken ct = default);
 }
 
 public sealed class CategoryService(IAppDbContext db, ITenantContext tenantContext) : ICategoryService
@@ -64,13 +65,27 @@ public sealed class CategoryService(IAppDbContext db, ITenantContext tenantConte
 
         return new CategoryDto(category.Id, category.Name, category.Description, category.IsActive, category.Products.Count);
     }
+
+    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
+    {
+        tenantContext.RequireBusinessId();
+        var category = await db.Categories.FirstOrDefaultAsync(c => c.Id == id, ct)
+            ?? throw new NotFoundException("Category not found.");
+
+        if (await db.Products.AnyAsync(p => p.CategoryId == id, ct))
+            throw new DomainException("Cannot delete category while products are assigned to it. Mark it inactive instead.");
+
+        db.Categories.Remove(category);
+        await db.SaveChangesAsync(ct);
+    }
 }
 
 public interface IProductService
 {
-    Task<IReadOnlyList<ProductDto>> GetAllAsync(string? search, Guid? categoryId, bool lowStockOnly, CancellationToken ct = default, int? skip = null, int? take = null);
+    Task<IReadOnlyList<ProductDto>> GetAllAsync(string? search, Guid? categoryId, bool lowStockOnly, CancellationToken ct = default, int? skip = null, int? take = null, Guid? branchId = null);
     Task<ProductDto> CreateAsync(SaveProductRequest request, CancellationToken ct = default);
     Task<ProductDto> UpdateAsync(Guid id, SaveProductRequest request, CancellationToken ct = default);
+    Task DeleteAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<ProductBatchDto>> GetBatchesAsync(Guid productId, CancellationToken ct = default);
     Task<BulkProductImportResult> BulkImportAsync(IReadOnlyList<BulkProductImportItem> items, CancellationToken ct = default);
     Task<BulkProductImportResult> ApplyStarterPackAsync(string packCode, CancellationToken ct = default);
@@ -87,9 +102,10 @@ public sealed class ProductService(
         bool lowStockOnly,
         CancellationToken ct = default,
         int? skip = null,
-        int? take = null)
+        int? take = null,
+        Guid? branchId = null)
     {
-        tenantContext.RequireBusinessId();
+        var businessId = tenantContext.RequireBusinessId();
         var query = db.Products
             .AsNoTracking()
             .Include(p => p.Category)
@@ -110,16 +126,41 @@ public sealed class ProductService(
             query = query.Where(p => p.CategoryId == categoryId.Value);
         }
 
-        if (lowStockOnly)
+        if (lowStockOnly && !branchId.HasValue)
         {
             query = query.Where(p => p.IsActive && p.CurrentStock <= p.ReorderLevel);
+        }
+
+        if (branchId.HasValue)
+        {
+            var targetBranch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, branchId, ct);
+            var branchStockMap = await db.BranchProductStocks
+                .AsNoTracking()
+                .Where(s => s.BranchId == targetBranch.Id)
+                .ToDictionaryAsync(s => s.ProductId, s => s.Quantity, ct);
+
+            var allMatching = await query.OrderBy(p => p.Name).ToListAsync(ct);
+            var mapped = allMatching.Select(p =>
+            {
+                var stock = branchStockMap.GetValueOrDefault(p.Id, targetBranch.IsDefault ? p.CurrentStock : 0m);
+                return MapForBranch(p, stock);
+            });
+
+            if (lowStockOnly)
+            {
+                mapped = mapped.Where(p => p.IsActive && p.CurrentStock <= p.ReorderLevel);
+            }
+
+            if (skip is > 0) mapped = mapped.Skip(skip.Value);
+            if (take is > 0) mapped = mapped.Take(Math.Min(take.Value, 1000));
+            return mapped.ToList();
         }
 
         var list = await query
             .OrderBy(p => p.Name)
             .ApplyPaging(skip, take)
             .ToListAsync(ct);
-        return list.Select(Map).ToList();
+        return list.Select(p => Map(p)).ToList();
     }
 
     public async Task<ProductDto> CreateAsync(SaveProductRequest request, CancellationToken ct = default)
@@ -172,16 +213,22 @@ public sealed class ProductService(
 
         if (request.InitialStock > 0)
         {
+            var defaultBranch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, null, ct);
+            await BranchStockSync.AdjustBranchStockAsync(
+                db, businessId, defaultBranch, product.Id, product.Name, request.InitialStock, 0m,
+                enforceBranchStockCheck: false, ct);
+
             db.StockTransactions.Add(new StockTransaction
             {
                 BusinessId = businessId,
+                BranchId = defaultBranch.Id,
                 ProductId = product.Id,
                 CreatedByUserId = userId,
                 TransactionType = StockTransactionType.Opening,
                 QuantityDelta = request.InitialStock,
                 StockAfter = request.InitialStock,
                 ReferenceType = "OpeningStock",
-                Notes = "Initial stock on product creation"
+                Notes = $"Initial stock on product creation ({defaultBranch.Code})"
             });
 
             if (!string.IsNullOrWhiteSpace(request.BatchNumber) || request.ExpiryDate.HasValue)
@@ -243,6 +290,24 @@ public sealed class ProductService(
         return Map(product);
     }
 
+    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var product = await db.Products.FirstOrDefaultAsync(p => p.Id == id, ct)
+            ?? throw new NotFoundException("Product not found.");
+
+        if (await db.InvoiceItems.AnyAsync(i => i.ProductId == id, ct) ||
+            await db.PurchaseBillItems.AnyAsync(i => i.ProductId == id, ct) ||
+            await db.QuotationItems.AnyAsync(i => i.ProductId == id, ct))
+        {
+            throw new DomainException("Cannot delete product referenced by bills or quotations. Mark it inactive instead.");
+        }
+
+        db.Products.Remove(product);
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("ProductDeleted", nameof(Product), id.ToString(), new { product.Name, product.Sku }, null, businessId, ct);
+    }
+
     public async Task<BulkProductImportResult> BulkImportAsync(
         IReadOnlyList<BulkProductImportItem> items,
         CancellationToken ct = default)
@@ -300,8 +365,11 @@ public sealed class ProductService(
         }).ToList();
     }
 
-    internal static ProductDto Map(Product p)
+    internal static ProductDto Map(Product p) => MapForBranch(p, null);
+
+    internal static ProductDto MapForBranch(Product p, decimal? stockOverride)
     {
+        var stock = stockOverride ?? p.CurrentStock;
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var nextLot = p.Batches
             .Where(b => b.RemainingQuantity > 0m)
@@ -324,10 +392,10 @@ public sealed class ProductService(
             p.CostPrice,
             p.SellingPrice,
             p.TaxRate,
-            p.CurrentStock,
+            stock,
             p.ReorderLevel,
             p.IsActive,
-            p.IsActive && p.CurrentStock <= p.ReorderLevel,
+            p.IsActive && stock <= p.ReorderLevel,
             batchNumber,
             expiryDate,
             isExpiringSoon,
@@ -342,13 +410,16 @@ public interface ICustomerService
     Task<IReadOnlyList<CustomerDto>> GetAllAsync(string? search, CancellationToken ct = default, int? skip = null, int? take = null);
     Task<CustomerDto> CreateAsync(SaveCustomerRequest request, CancellationToken ct = default);
     Task<CustomerDto> UpdateAsync(Guid id, SaveCustomerRequest request, CancellationToken ct = default);
+    Task DeleteAsync(Guid id, CancellationToken ct = default);
     Task<CustomerDto> CollectDuePaymentAsync(Guid id, CollectDuePaymentRequest request, CancellationToken ct = default);
+    Task<DueReminderBatchResultDto> SendDueRemindersAsync(CancellationToken ct = default);
 }
 
 public sealed class CustomerService(
     IAppDbContext db,
     ITenantContext tenantContext,
-    IAuditService? auditService = null) : ICustomerService
+    IAuditService? auditService = null,
+    IEmailSender? emailSender = null) : ICustomerService
 {
     public async Task<IReadOnlyList<CustomerDto>> GetAllAsync(string? search, CancellationToken ct = default, int? skip = null, int? take = null)
     {
@@ -495,6 +566,74 @@ public sealed class CustomerService(
         await tx.CommitAsync(ct);
 
         return MapCustomer(customer);
+    }
+
+    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == id, ct)
+            ?? throw new NotFoundException("Customer not found.");
+
+        if (await db.Invoices.AnyAsync(i => i.CustomerId == id, ct) ||
+            await db.Quotations.AnyAsync(q => q.CustomerId == id, ct))
+        {
+            throw new DomainException("Cannot delete customer with existing invoices or quotations. Mark them inactive instead.");
+        }
+
+        db.Customers.Remove(customer);
+        await db.SaveChangesAsync(ct);
+        if (auditService is not null)
+        {
+            await auditService.LogAsync("CustomerDeleted", nameof(Customer), id.ToString(), new { customer.Name, customer.Phone }, null, businessId, ct);
+        }
+    }
+
+    public async Task<DueReminderBatchResultDto> SendDueRemindersAsync(CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var settings = await db.BusinessSettings.AsNoTracking().FirstOrDefaultAsync(s => s.BusinessId == businessId, ct);
+        var storeName = settings?.BusinessDisplayName ?? "AKNOVA Store";
+
+        var dueCustomers = await db.Customers
+            .AsNoTracking()
+            .Where(c => c.IsActive)
+            .Select(c => new
+            {
+                c.Name,
+                c.Email,
+                Due = c.Invoices
+                    .Where(i => i.Status != InvoiceStatus.Cancelled && i.DueAmount > 0m)
+                    .Sum(i => (decimal?)i.DueAmount) ?? 0m
+            })
+            .ToListAsync(ct);
+
+        var targets = dueCustomers.Where(c => c.Due > 0m).ToList();
+        var emailsSent = 0;
+        var whatsAppOnly = 0;
+
+        foreach (var target in targets)
+        {
+            if (emailSender is not null && !string.IsNullOrWhiteSpace(target.Email))
+            {
+                var body = $"Hello {target.Name},\n\nThis is a friendly payment reminder from {storeName} for your pending balance of ₹{target.Due:F2}.\n" +
+                           (string.IsNullOrWhiteSpace(settings?.UpiId) ? "" : $"You can pay via UPI: {settings.UpiId}\n") +
+                           "\nThank you for your business!";
+                await emailSender.SendAsync(target.Email, $"Payment Reminder from {storeName}", body, ct);
+                emailsSent++;
+            }
+            else
+            {
+                whatsAppOnly++;
+            }
+        }
+
+        if (auditService is not null)
+        {
+            await auditService.LogAsync("DueReminderBatchProcessed", nameof(Customer), businessId.ToString(), null,
+                new { targets.Count, emailsSent, whatsAppOnly }, businessId, ct);
+        }
+
+        return new DueReminderBatchResultDto(targets.Count, emailsSent, whatsAppOnly);
     }
 
     private static CustomerDto MapCustomer(Customer customer)

@@ -248,6 +248,82 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
             </div>
           }
         </div>
+
+        <div class="card">
+          <h2>Cashier Performance</h2>
+          @if ((report()!.cashierBreakdown ?? []).length === 0) {
+            <p class="empty">No cashier billing activity in this period.</p>
+          } @else {
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Staff Member</th>
+                    <th class="num">Bills</th>
+                    <th class="num">Net Revenue</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (c of report()!.cashierBreakdown!; track c.userId) {
+                    <tr>
+                      <td><strong>{{ c.staffName }}</strong></td>
+                      <td class="num">{{ c.invoiceCount }}</td>
+                      <td class="num"><strong>{{ c.netRevenue | inr:true }}</strong></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+
+        <div class="card">
+          <h2>Category Revenue Breakdown</h2>
+          @if ((report()!.categoryBreakdown ?? []).length === 0) {
+            <p class="empty">No category sales recorded in this period.</p>
+          } @else {
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th class="num">Units</th>
+                    <th class="num">Revenue</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (cat of report()!.categoryBreakdown!; track cat.categoryId) {
+                    <tr>
+                      <td><strong>{{ cat.categoryName }}</strong></td>
+                      <td class="num">{{ cat.quantitySold }}</td>
+                      <td class="num"><strong>{{ cat.revenue | inr:true }}</strong></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+
+        @if (report()!.creditAgeing) {
+          <div class="card full-span">
+            <h2>Customer Credit Ageing (Total Pending Udhaar across {{ report()!.creditAgeing!.customersWithDue }} customer(s))</h2>
+            <div class="ageing-grid">
+              <div class="ageing-box ok">
+                <small>0 – 30 Days (Current)</small>
+                <strong>{{ report()!.creditAgeing!.current0To30Days | inr:true }}</strong>
+              </div>
+              <div class="ageing-box warn">
+                <small>31 – 60 Days (Overdue)</small>
+                <strong>{{ report()!.creditAgeing!.days31To60 | inr:true }}</strong>
+              </div>
+              <div class="ageing-box danger">
+                <small>61+ Days (Critical)</small>
+                <strong>{{ report()!.creditAgeing!.days61Plus | inr:true }}</strong>
+              </div>
+            </div>
+          </div>
+        }
       </div>
     }
   `,
@@ -275,6 +351,8 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
     .mix-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; margin-bottom: 0.3rem; small { color: #64748b; font-weight: 500; } span { font-weight: 700; color: #0f172a; } }
     .mix-track { height: 10px; border-radius: 999px; background: #f1f5f9; overflow: hidden; }
     .mix-fill { height: 100%; background: linear-gradient(90deg, #1e3a8a, #7c3aed); border-radius: 999px; }
+    .ageing-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem; @media (max-width: 700px) { grid-template-columns: 1fr; } }
+    .ageing-box { padding: 0.85rem 1rem; border-radius: 10px; border: 1px solid #e2e8f0; background: #f8fafc; small { display: block; font-size: 0.78rem; color: #64748b; margin-bottom: 0.25rem; } strong { font-size: 1.25rem; color: #0f172a; } &.ok { border-color: #bbf7d0; background: #f0fdf4; strong { color: #047857; } } &.warn { border-color: #fde68a; background: #fffbeb; strong { color: #b45309; } } &.danger { border-color: #fecaca; background: #fef2f2; strong { color: #b91c1c; } } }
     .empty { color: #64748b; font-size: 0.9rem; }
   `]
 })

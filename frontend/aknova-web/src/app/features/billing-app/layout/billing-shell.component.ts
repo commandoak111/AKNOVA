@@ -1,6 +1,7 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { FormsModule } from '@angular/forms';
 import { filter } from 'rxjs';
 import {
   LucideAngularModule,
@@ -27,10 +28,14 @@ import {
   ClipboardList,
   LockKeyhole,
   ChevronDown,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Building2,
+  AlertTriangle
 } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
+import { BranchContextService } from '../../../core/services/branch-context.service';
 import { PwaInstallService } from '../../../core/services/pwa-install.service';
+import { ServerStatusService } from '../../../core/services/server-status.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { UserRole } from '../../../core/models/api.models';
 import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
@@ -54,7 +59,7 @@ interface NavGroup {
 @Component({
   selector: 'app-billing-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, TooltipDirective, AiCopilotDrawerComponent, AccountSwitchModalComponent],
+  imports: [FormsModule, RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, TooltipDirective, AiCopilotDrawerComponent, AccountSwitchModalComponent],
   template: `
     <div class="app-layout">
       @if (sidebarOpen()) {
@@ -134,8 +139,26 @@ interface NavGroup {
           <div class="topbar-biz">
             <strong>{{ auth.user()?.businessName || 'Workspace' }}</strong>
             <span class="badge badge-purple">{{ auth.primaryRole() }}</span>
+            @if (branchCtx.branches().length > 0) {
+              <label class="store-switcher" title="Switch active store / branch for POS, Products, Purchases & Inventory">
+                <lucide-icon [img]="Building2" [size]="14" />
+                <span class="store-lbl">Store:</span>
+                <select
+                  class="branch-pill-select"
+                  aria-label="Switch Store Branch"
+                  [ngModel]="branchCtx.selectedBranchId()"
+                  (ngModelChange)="switchStore($event)">
+                  @for (b of branchCtx.branches(); track b.id) {
+                    <option [value]="b.id">{{ b.name }} ({{ b.code }})</option>
+                  }
+                </select>
+              </label>
+            }
           </div>
           <div class="topbar-actions">
+            @if (auth.user()?.emailVerified === false) {
+              <a routerLink="/app/settings" class="verify-pill no-print">Verify Email</a>
+            }
             @if (!pwa.isStandalone()) {
               <button
                 type="button"
@@ -159,6 +182,14 @@ interface NavGroup {
             }
           </div>
         </header>
+
+        @if (serverStatus.subscriptionExpiredDetail()) {
+          <div class="guard-banner no-print">
+            <lucide-icon [img]="AlertTriangle" [size]="17" />
+            <span>{{ serverStatus.subscriptionExpiredDetail() }}</span>
+            <a routerLink="/app/subscription" class="btn btn-primary btn-sm">Renew Plan</a>
+          </div>
+        }
 
         <main class="content-area">
           <router-outlet />
@@ -447,6 +478,57 @@ interface NavGroup {
       flex-shrink: 0;
     }
 
+    .store-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.22rem 0.6rem;
+      border-radius: 999px;
+      border: 1px solid #bfdbfe;
+      background: #eff6ff;
+      color: #1e3a8a;
+      font-size: 0.78rem;
+      font-weight: 600;
+      lucide-icon { flex-shrink: 0; color: #2563eb; }
+      @media (max-width: 640px) { .store-lbl { display: none; } }
+    }
+
+    .branch-pill-select {
+      border: none;
+      background: transparent;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #1e3a8a;
+      max-width: 175px;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .verify-pill {
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #b45309;
+      font-size: 0.76rem;
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .guard-banner {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+      padding: 0.65rem 1.25rem;
+      background: #fef2f2;
+      border-bottom: 1px solid #fecaca;
+      color: #991b1b;
+      font-size: 0.86rem;
+      font-weight: 600;
+      span { flex: 1; min-width: 220px; }
+    }
+
     .content-area {
       padding: 1.15rem;
       max-width: 1480px;
@@ -461,9 +543,13 @@ interface NavGroup {
 })
 export class BillingShellComponent {
   readonly auth = inject(AuthService);
+  readonly branchCtx = inject(BranchContextService);
   readonly pwa = inject(PwaInstallService);
+  readonly serverStatus = inject(ServerStatusService);
   readonly brand = inject(SiteConfigService).brand;
   private readonly router = inject(Router);
+
+  readonly AlertTriangle = AlertTriangle;
 
   readonly sidebarOpen = signal(false);
   readonly copilotOpen = signal(false);
@@ -481,6 +567,7 @@ export class BillingShellComponent {
   readonly X = X;
   readonly Sparkles = Sparkles;
   readonly Download = Download;
+  readonly Building2 = Building2;
 
   get canAccessPos(): boolean {
     return this.auth.hasPermission('pos.view');
@@ -506,6 +593,7 @@ export class BillingShellComponent {
         { label: 'Products', route: '/app/products', icon: Package, permission: 'products.view' },
         { label: 'Categories', route: '/app/categories', icon: Tags, permission: 'products.view' },
         { label: 'Inventory', route: '/app/inventory', icon: Boxes, permission: 'inventory.view' },
+        { label: 'Branches & Stock', route: '/app/branches', icon: Building2, permission: 'inventory.view' },
         { label: 'Purchases', route: '/app/purchases', icon: Truck, permission: 'purchases.view' }
       ]
     },
@@ -541,6 +629,9 @@ export class BillingShellComponent {
   constructor() {
     this.expandGroupForUrl(this.router.url);
     this.auth.refreshProfile().subscribe({ error: () => {} });
+    effect(() => {
+      this.branchCtx.ensureLoaded(this.auth.user()?.businessId);
+    });
     this.router.events
       .pipe(
         filter((e): e is NavigationEnd => e instanceof NavigationEnd),
@@ -574,6 +665,10 @@ export class BillingShellComponent {
     const match = this.navGroups.find((g) => g.items.some((i) => url.startsWith(i.route)));
     if (!match || this.openGroups().has(match.id)) return;
     this.openGroups.update((prev) => new Set([...prev, match.id]));
+  }
+
+  switchStore(branchId: string): void {
+    this.branchCtx.selectBranch(branchId);
   }
 
   onCounterSwitched(): void {

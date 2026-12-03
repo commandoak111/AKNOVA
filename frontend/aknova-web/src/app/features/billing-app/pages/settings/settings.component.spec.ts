@@ -51,7 +51,8 @@ describe('BusinessSettingsComponent', () => {
         {
           provide: AuthService,
           useValue: {
-            hasPermission: (key: string) => key === 'settings.edit'
+            hasPermission: (key: string) => key === 'settings.edit',
+            user: () => ({ email: 'shop@aknova.in', emailVerified: true })
           }
         },
         {

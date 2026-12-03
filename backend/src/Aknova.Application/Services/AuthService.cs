@@ -20,6 +20,10 @@ public interface IAuthService
     Task<AuthResponse> QuickSwitchCounterAsync(QuickSwitchCounterRequest request, CancellationToken ct = default);
     Task<ForgotPasswordResponse> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken ct = default);
     Task<AuthResponse> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct = default);
+    Task<AuthResponse> RefreshSessionAsync(string refreshToken, CancellationToken ct = default);
+    Task LogoutAsync(string? refreshToken, CancellationToken ct = default);
+    Task<VerificationCodeResponse> ResendVerificationAsync(CancellationToken ct = default);
+    Task<UserProfileDto> VerifyEmailAsync(VerifyEmailRequest request, CancellationToken ct = default);
 }
 
 public sealed class AuthService(
@@ -94,6 +98,7 @@ public sealed class AuthService(
             AutoRenew = true
         };
 
+        var rawVerifyCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(4));
         var user = new User
         {
             BusinessId = business.Id,
@@ -101,9 +106,23 @@ public sealed class AuthService(
             Email = normalizedEmail,
             Phone = request.Phone.Trim(),
             IsActive = true,
+            EmailVerified = false,
+            VerificationCodeHash = HashResetCode(rawVerifyCode),
+            VerificationExpiresAt = DateTime.UtcNow.AddHours(24),
             LastLoginAt = DateTime.UtcNow
         };
         user.PasswordHash = passwordService.HashPassword(user, request.Password);
+
+        var defaultBranch = new Branch
+        {
+            BusinessId = business.Id,
+            Name = "Main Store",
+            Code = "MAIN",
+            Address = business.City,
+            Phone = business.Phone,
+            IsDefault = true,
+            IsActive = true
+        };
 
         var userRole = new UserRole
         {
@@ -114,6 +133,7 @@ public sealed class AuthService(
         db.Businesses.Add(business);
         db.BusinessSettings.Add(settings);
         db.Subscriptions.Add(subscription);
+        db.Branches.Add(defaultBranch);
         db.Users.Add(user);
         db.UserRoles.Add(userRole);
 
@@ -148,13 +168,21 @@ public sealed class AuthService(
 
         await tx.CommitAsync(ct);
 
+        if (emailSender is not null)
+        {
+            var verifyBody = $"Welcome to AKNOVA!\n\nYour email verification code is: {rawVerifyCode}\nThis code is valid for 24 hours.";
+            await emailSender.SendAsync(user.Email, "Verify your AKNOVA email", verifyBody, ct);
+        }
+
         var roles = new[] { RoleNames.BusinessOwner };
         var token = jwtService.GenerateToken(user, roles);
+        var refreshToken = await IssueRefreshTokenAsync(user.Id, ct);
         var permissions = RolePermissionCatalog.GetDefaultPermissions(RoleNames.BusinessOwner);
 
         return new AuthResponse(
             token,
-            new UserProfileDto(user.Id, user.BusinessId, business.Name, user.FullName, user.Email, user.Phone, roles, permissions)
+            new UserProfileDto(user.Id, user.BusinessId, business.Name, user.FullName, user.Email, user.Phone, roles, permissions, user.EmailVerified),
+            refreshToken
         );
     }
 
@@ -228,10 +256,11 @@ public sealed class AuthService(
         return await BuildAuthResponseAsync(user, user.Business.Name, ct);
     }
 
-    private async Task<AuthResponse> BuildAuthResponseAsync(User user, string? businessName, CancellationToken ct)
+    private async Task<AuthResponse> BuildAuthResponseAsync(User user, string? businessName, CancellationToken ct, string? issuedRefreshToken = null)
     {
         var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
         var token = jwtService.GenerateToken(user, roles);
+        var refreshToken = issuedRefreshToken ?? await IssueRefreshTokenAsync(user.Id, ct);
         var permissions = await RolePermissionService.ResolveEffectivePermissionsAsync(db, user.BusinessId, roles, ct);
 
         return new AuthResponse(
@@ -244,8 +273,23 @@ public sealed class AuthService(
                 user.Email,
                 user.Phone,
                 roles,
-                permissions)
+                permissions,
+                user.EmailVerified),
+            refreshToken
         );
+    }
+
+    private async Task<string> IssueRefreshTokenAsync(Guid userId, CancellationToken ct)
+    {
+        var raw = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        db.RefreshTokens.Add(new RefreshToken
+        {
+            UserId = userId,
+            TokenHash = HashResetCode(raw),
+            ExpiresAt = DateTime.UtcNow.AddDays(14)
+        });
+        await db.SaveChangesAsync(ct);
+        return raw;
     }
 
     public async Task<UserProfileDto> GetCurrentUserAsync(CancellationToken ct = default)
@@ -269,7 +313,8 @@ public sealed class AuthService(
             user.Email,
             user.Phone,
             roles,
-            permissions);
+            permissions,
+            user.EmailVerified);
     }
 
     public async Task<AuthResponse> ChangeOwnPasswordAsync(ChangeOwnPasswordRequest request, CancellationToken ct = default)
@@ -427,6 +472,127 @@ public sealed class AuthService(
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(code));
         return Convert.ToHexString(bytes);
+    }
+
+    public async Task<AuthResponse> RefreshSessionAsync(string refreshToken, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(refreshToken))
+            throw new UnauthorizedAppException("Refresh token is required.");
+
+        var incomingHash = HashResetCode(refreshToken.Trim());
+        var stored = await db.RefreshTokens
+            .IgnoreQueryFilters()
+            .Include(rt => rt.User).ThenInclude(u => u.Business)
+            .Include(rt => rt.User).ThenInclude(u => u.UserRoles).ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(rt => rt.TokenHash == incomingHash, ct)
+            ?? throw new UnauthorizedAppException("Invalid refresh token.");
+
+        if (stored.RevokedAt.HasValue)
+        {
+            // Token reuse detected — revoke all active refresh tokens for this user.
+            var active = await db.RefreshTokens
+                .Where(rt => rt.UserId == stored.UserId && rt.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (var item in active)
+            {
+                item.RevokedAt = DateTime.UtcNow;
+            }
+            await db.SaveChangesAsync(ct);
+            throw new UnauthorizedAppException("Refresh token has already been used. Please sign in again.");
+        }
+
+        if (stored.ExpiresAt < DateTime.UtcNow)
+            throw new UnauthorizedAppException("Refresh token expired. Please sign in again.");
+
+        var user = stored.User;
+        if (!user.IsActive || (user.BusinessId.HasValue && user.Business is { IsActive: false }))
+            throw new ForbiddenAppException("User account or workspace is inactive.");
+
+        var nextRaw = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var nextHash = HashResetCode(nextRaw);
+        stored.RevokedAt = DateTime.UtcNow;
+        stored.ReplacedByTokenHash = nextHash;
+
+        db.RefreshTokens.Add(new RefreshToken
+        {
+            UserId = user.Id,
+            TokenHash = nextHash,
+            ExpiresAt = DateTime.UtcNow.AddDays(14)
+        });
+        await db.SaveChangesAsync(ct);
+
+        return await BuildAuthResponseAsync(user, user.Business?.Name, ct, nextRaw);
+    }
+
+    public async Task LogoutAsync(string? refreshToken, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(refreshToken)) return;
+
+        var hash = HashResetCode(refreshToken.Trim());
+        var token = await db.RefreshTokens.FirstOrDefaultAsync(rt => rt.TokenHash == hash && rt.RevokedAt == null, ct);
+        if (token is not null)
+        {
+            token.RevokedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    public async Task<VerificationCodeResponse> ResendVerificationAsync(CancellationToken ct = default)
+    {
+        var userId = tenantContext.RequireUserId();
+        var user = await db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.Id == userId, ct)
+            ?? throw new NotFoundException("User account not found.");
+
+        if (user.EmailVerified)
+            return new VerificationCodeResponse("Email address is already verified.");
+
+        var rawCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(4));
+        user.VerificationCodeHash = HashResetCode(rawCode);
+        user.VerificationExpiresAt = DateTime.UtcNow.AddHours(24);
+        await db.SaveChangesAsync(ct);
+
+        if (emailSender is not null)
+        {
+            await emailSender.SendAsync(user.Email, "Verify your AKNOVA email",
+                $"Your AKNOVA verification code is: {rawCode}\nThis code expires in 24 hours.", ct);
+        }
+
+        var devCode = emailSender is { IsConfigured: false, ExposeDevResetCode: true } ? rawCode : null;
+        return new VerificationCodeResponse("Verification code sent to your email.", devCode);
+    }
+
+    public async Task<UserProfileDto> VerifyEmailAsync(VerifyEmailRequest request, CancellationToken ct = default)
+    {
+        var userId = tenantContext.RequireUserId();
+        var user = await db.Users
+            .IgnoreQueryFilters()
+            .Include(u => u.Business)
+            .Include(u => u.UserRoles).ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.Id == userId, ct)
+            ?? throw new NotFoundException("User account not found.");
+
+        if (user.EmailVerified)
+            return await GetCurrentUserAsync(ct);
+
+        if (string.IsNullOrWhiteSpace(user.VerificationCodeHash) ||
+            user.VerificationExpiresAt is null ||
+            user.VerificationExpiresAt.Value < DateTime.UtcNow)
+        {
+            throw new DomainException("Invalid or expired verification code.");
+        }
+
+        var incoming = Convert.FromHexString(HashResetCode(request.Code.Trim().ToUpperInvariant()));
+        var stored = Convert.FromHexString(user.VerificationCodeHash);
+        if (!CryptographicOperations.FixedTimeEquals(incoming, stored))
+            throw new DomainException("Invalid or expired verification code.");
+
+        user.EmailVerified = true;
+        user.VerificationCodeHash = null;
+        user.VerificationExpiresAt = null;
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync("EmailVerified", nameof(User), user.Id.ToString(), null, new { user.Email }, user.BusinessId, ct);
+        return await GetCurrentUserAsync(ct);
     }
 }
 

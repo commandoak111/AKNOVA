@@ -78,7 +78,10 @@ public sealed record PermissionModuleDto(
 public sealed record RolePermissionConfigDto(
     string RoleName,
     bool IsCustomized,
-    IReadOnlyList<string> Permissions
+    IReadOnlyList<string> Permissions,
+    string? Description = null,
+    bool IsCustom = false,
+    int AssignedUserCount = 0
 );
 
 public sealed record RolePermissionMatrixDto(
@@ -87,6 +90,18 @@ public sealed record RolePermissionMatrixDto(
 );
 
 public sealed record UpdateRolePermissionsRequest(IReadOnlyList<string> Permissions);
+
+public sealed record CreateCustomRoleRequest(
+    [Required, MaxLength(50)] string Name,
+    [MaxLength(250)] string? Description = null,
+    IReadOnlyList<string>? Permissions = null
+);
+
+public sealed record UpdateCustomRoleRequest(
+    [Required, MaxLength(50)] string Name,
+    [MaxLength(250)] string? Description = null,
+    IReadOnlyList<string>? Permissions = null
+);
 
 public sealed record SubscriptionPlanDto(
     Guid Id,

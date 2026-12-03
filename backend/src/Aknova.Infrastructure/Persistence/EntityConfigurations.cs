@@ -64,7 +64,8 @@ internal static class EntityConfigurations
         {
             b.Property(x => x.Name).HasMaxLength(50).IsRequired();
             b.Property(x => x.Description).HasMaxLength(250);
-            b.HasIndex(x => x.Name).IsUnique();
+            b.HasIndex(x => x.Name).IsUnique().HasFilter("\"BusinessId\" IS NULL");
+            b.HasIndex(x => new { x.BusinessId, x.Name }).IsUnique().HasFilter("\"BusinessId\" IS NOT NULL");
         });
 
         modelBuilder.Entity<UserRole>(b =>

@@ -71,6 +71,32 @@ public sealed class UsersController(
     public async Task<ActionResult<RolePermissionMatrixDto>> GetRolePermissions(CancellationToken ct)
         => Ok(await permissionService.GetMatrixAsync(ct));
 
+    [HttpPost("roles")]
+    [RequirePermission(RolePermissionCatalog.UsersEdit)]
+    public async Task<ActionResult<RolePermissionConfigDto>> CreateRole(
+        [FromBody] CreateCustomRoleRequest request,
+        CancellationToken ct)
+    {
+        var created = await permissionService.CreateCustomRoleAsync(request, ct);
+        return Created($"/api/users/roles/{Uri.EscapeDataString(created.RoleName)}", created);
+    }
+
+    [HttpPut("roles/{roleName}")]
+    [RequirePermission(RolePermissionCatalog.UsersEdit)]
+    public async Task<ActionResult<RolePermissionConfigDto>> UpdateRole(
+        string roleName,
+        [FromBody] UpdateCustomRoleRequest request,
+        CancellationToken ct)
+        => Ok(await permissionService.UpdateCustomRoleAsync(roleName, request, ct));
+
+    [HttpDelete("roles/{roleName}")]
+    [RequirePermission(RolePermissionCatalog.UsersEdit)]
+    public async Task<IActionResult> DeleteRole(string roleName, CancellationToken ct)
+    {
+        await permissionService.DeleteCustomRoleAsync(roleName, ct);
+        return NoContent();
+    }
+
     [HttpPut("roles/{roleName}/permissions")]
     [RequirePermission(RolePermissionCatalog.UsersEdit)]
     public async Task<ActionResult<RolePermissionConfigDto>> UpdateRolePermissions(

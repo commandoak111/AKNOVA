@@ -142,6 +142,35 @@ public sealed class UserAndRoleSuiteTests : IDisposable
         var resetCashier = await permService.ResetRolePermissionsAsync(RoleNames.Cashier);
         Assert.False(resetCashier.IsCustomized);
         Assert.DoesNotContain(RolePermissionCatalog.InvoicesEdit, resetCashier.Permissions);
+
+        // Custom Role Create, Staff Assignment, Rename, and Safe Delete
+        var createdRole = await permService.CreateCustomRoleAsync(new CreateCustomRoleRequest(
+            "Billing Lead",
+            "Senior cashier with refund rights",
+            [RolePermissionCatalog.PosEdit, RolePermissionCatalog.InvoicesEdit]));
+        Assert.True(createdRole.IsCustom);
+        Assert.Contains(RolePermissionCatalog.InvoicesView, createdRole.Permissions);
+
+        var updatedStaffCustomRole = await userService.UpdateAsync(staff.Id, new UpdateTenantUserRequest(
+            "Riya Lead", "9800002299", "Billing Lead", null));
+        Assert.Equal("Billing Lead", updatedStaffCustomRole.Role);
+
+        // Cannot delete custom role while staff member is assigned
+        await Assert.ThrowsAsync<DomainException>(() => permService.DeleteCustomRoleAsync("Billing Lead"));
+
+        // Rename custom role and verify TokenVersion bumps for assigned user
+        var beforeRenameTv = (await _db.Users.FirstAsync(u => u.Id == staff.Id)).TokenVersion;
+        var renamedRole = await permService.UpdateCustomRoleAsync("Billing Lead", new UpdateCustomRoleRequest(
+            "Shift Supervisor", "Lead supervisor", [RolePermissionCatalog.PosEdit, RolePermissionCatalog.ReportsView]));
+        Assert.Equal("Shift Supervisor", renamedRole.RoleName);
+        var afterRenameTv = (await _db.Users.FirstAsync(u => u.Id == staff.Id)).TokenVersion;
+        Assert.Equal(beforeRenameTv + 1, afterRenameTv);
+
+        // Reassign staff back to Cashier, then custom role deletes cleanly
+        await userService.UpdateAsync(staff.Id, new UpdateTenantUserRequest("Riya Cashier", "9800002299", RoleNames.Cashier, null));
+        await permService.DeleteCustomRoleAsync("Shift Supervisor");
+        var finalMatrix = await permService.GetMatrixAsync();
+        Assert.DoesNotContain(finalMatrix.Roles, r => r.RoleName == "Shift Supervisor");
     }
 
     public void Dispose()

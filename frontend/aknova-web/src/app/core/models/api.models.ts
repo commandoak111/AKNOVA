@@ -1,4 +1,11 @@
-export type UserRole = 'SuperAdmin' | 'BusinessOwner' | 'Manager' | 'Cashier' | 'Accountant' | 'InventoryClerk';
+export type UserRole =
+  | 'SuperAdmin'
+  | 'BusinessOwner'
+  | 'Manager'
+  | 'Cashier'
+  | 'Accountant'
+  | 'InventoryClerk'
+  | (string & {});
 
 export interface UserProfile {
   id: string;
@@ -280,6 +287,9 @@ export interface RolePermissionConfig {
   roleName: UserRole;
   isCustomized: boolean;
   permissions: string[];
+  description?: string | null;
+  isCustom?: boolean;
+  assignedUserCount?: number;
 }
 
 export interface RolePermissionMatrix {

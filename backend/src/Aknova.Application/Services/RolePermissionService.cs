@@ -11,6 +11,9 @@ namespace Aknova.Application.Services;
 public interface IRolePermissionService
 {
     Task<RolePermissionMatrixDto> GetMatrixAsync(CancellationToken ct = default);
+    Task<RolePermissionConfigDto> CreateCustomRoleAsync(CreateCustomRoleRequest request, CancellationToken ct = default);
+    Task<RolePermissionConfigDto> UpdateCustomRoleAsync(string roleName, UpdateCustomRoleRequest request, CancellationToken ct = default);
+    Task DeleteCustomRoleAsync(string roleName, CancellationToken ct = default);
     Task<RolePermissionConfigDto> UpdateRolePermissionsAsync(string roleName, UpdateRolePermissionsRequest request, CancellationToken ct = default);
     Task<RolePermissionConfigDto> ResetRolePermissionsAsync(string roleName, CancellationToken ct = default);
     Task<bool> HasPermissionAsync(Guid? businessId, IEnumerable<string> roles, string permissionKey, CancellationToken ct = default);
@@ -24,25 +27,198 @@ public sealed class RolePermissionService(
     public async Task<RolePermissionMatrixDto> GetMatrixAsync(CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
+
+        var systemRoles = await db.Roles
+            .AsNoTracking()
+            .Where(r => r.BusinessId == null)
+            .ToDictionaryAsync(r => r.Name, r => r.Description, StringComparer.Ordinal, ct);
+
+        var customRoles = await db.Roles
+            .AsNoTracking()
+            .Where(r => r.BusinessId == businessId)
+            .OrderBy(r => r.Name)
+            .ToListAsync(ct);
+
         var overrides = await db.TenantRolePermissions
             .AsNoTracking()
             .Where(x => x.BusinessId == businessId)
             .ToDictionaryAsync(x => x.RoleName, StringComparer.Ordinal, ct);
 
+        var roleCounts = await db.Users
+            .AsNoTracking()
+            .Where(u => u.BusinessId == businessId)
+            .SelectMany(u => u.UserRoles)
+            .GroupBy(ur => ur.Role.Name)
+            .Select(g => new { RoleName = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.RoleName, x => x.Count, StringComparer.Ordinal, ct);
+
         var modules = RolePermissionCatalog.Modules
             .Select(m => new PermissionModuleDto(m.Key, m.Label, m.Description, m.ViewPermission, m.EditPermission))
             .ToList();
 
-        var roleConfigs = RoleNames.AssignableStaff.Select(role =>
+        var roleConfigs = new List<RolePermissionConfigDto>();
+
+        foreach (var role in RoleNames.AssignableStaff)
         {
-            if (overrides.TryGetValue(role, out var row))
-            {
-                return new RolePermissionConfigDto(role, true, DeserializePermissions(row.PermissionsJson));
-            }
-            return new RolePermissionConfigDto(role, false, RolePermissionCatalog.GetDefaultPermissions(role));
-        }).ToList();
+            var isCustom = overrides.TryGetValue(role, out var row);
+            var perms = isCustom
+                ? DeserializePermissions(row!.PermissionsJson)
+                : RolePermissionCatalog.GetDefaultPermissions(role);
+            systemRoles.TryGetValue(role, out var desc);
+            roleCounts.TryGetValue(role, out var cnt);
+            roleConfigs.Add(new RolePermissionConfigDto(role, isCustom, perms, desc, IsCustom: false, AssignedUserCount: cnt));
+        }
+
+        foreach (var cr in customRoles)
+        {
+            overrides.TryGetValue(cr.Name, out var row);
+            var perms = row is not null ? DeserializePermissions(row.PermissionsJson) : [];
+            roleCounts.TryGetValue(cr.Name, out var cnt);
+            roleConfigs.Add(new RolePermissionConfigDto(cr.Name, true, perms, cr.Description, IsCustom: true, AssignedUserCount: cnt));
+        }
 
         return new RolePermissionMatrixDto(modules, roleConfigs);
+    }
+
+    public async Task<RolePermissionConfigDto> CreateCustomRoleAsync(CreateCustomRoleRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var cleanName = request.Name.Trim();
+        if (cleanName.Length < 2)
+            throw new DomainException("Role name must be at least 2 characters.");
+
+        if (RoleNames.All.Any(r => string.Equals(r, cleanName, StringComparison.OrdinalIgnoreCase)))
+            throw new ConflictException($"'{cleanName}' is a reserved system role name.");
+
+        var exists = await db.Roles.AnyAsync(r => r.BusinessId == businessId && r.Name.ToLower() == cleanName.ToLower(), ct);
+        if (exists)
+            throw new ConflictException($"A custom role named '{cleanName}' already exists.");
+
+        var normalized = RolePermissionCatalog.NormalizeWithImpliedViews(request.Permissions ?? []);
+        var desc = string.IsNullOrWhiteSpace(request.Description) ? "Custom store role" : request.Description.Trim();
+
+        db.Roles.Add(new Role
+        {
+            BusinessId = businessId,
+            Name = cleanName,
+            Description = desc
+        });
+        db.TenantRolePermissions.Add(new TenantRolePermission
+        {
+            BusinessId = businessId,
+            RoleName = cleanName,
+            PermissionsJson = JsonSerializer.Serialize(normalized)
+        });
+
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("CustomRoleCreated", nameof(Role), cleanName, null,
+            new { Name = cleanName, Description = desc, Permissions = normalized }, businessId, ct);
+
+        return new RolePermissionConfigDto(cleanName, true, normalized, desc, IsCustom: true, AssignedUserCount: 0);
+    }
+
+    public async Task<RolePermissionConfigDto> UpdateCustomRoleAsync(
+        string roleName,
+        UpdateCustomRoleRequest request,
+        CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var trimmedOld = roleName.Trim();
+        var role = await db.Roles
+            .FirstOrDefaultAsync(r => r.BusinessId == businessId && r.Name.ToLower() == trimmedOld.ToLower(), ct)
+            ?? throw new NotFoundException($"Custom role '{roleName}' was not found.");
+
+        var nextName = request.Name.Trim();
+        if (nextName.Length < 2)
+            throw new DomainException("Role name must be at least 2 characters.");
+
+        if (RoleNames.All.Any(r => string.Equals(r, nextName, StringComparison.OrdinalIgnoreCase)))
+            throw new ConflictException($"'{nextName}' is a reserved system role name.");
+
+        if (!string.Equals(role.Name, nextName, StringComparison.OrdinalIgnoreCase) &&
+            await db.Roles.AnyAsync(r => r.BusinessId == businessId && r.Id != role.Id && r.Name.ToLower() == nextName.ToLower(), ct))
+        {
+            throw new ConflictException($"Another role named '{nextName}' already exists.");
+        }
+
+        var oldName = role.Name;
+        var renamed = !string.Equals(oldName, nextName, StringComparison.Ordinal);
+        role.Name = nextName;
+        role.Description = string.IsNullOrWhiteSpace(request.Description) ? "Custom store role" : request.Description.Trim();
+
+        var permRow = await db.TenantRolePermissions
+            .FirstOrDefaultAsync(x => x.BusinessId == businessId && x.RoleName == oldName, ct);
+
+        var permissions = request.Permissions is not null
+            ? RolePermissionCatalog.NormalizeWithImpliedViews(request.Permissions)
+            : (permRow is not null ? DeserializePermissions(permRow.PermissionsJson) : []);
+
+        if (permRow is null)
+        {
+            db.TenantRolePermissions.Add(new TenantRolePermission
+            {
+                BusinessId = businessId,
+                RoleName = nextName,
+                PermissionsJson = JsonSerializer.Serialize(permissions)
+            });
+        }
+        else
+        {
+            permRow.RoleName = nextName;
+            if (request.Permissions is not null)
+            {
+                permRow.PermissionsJson = JsonSerializer.Serialize(permissions);
+            }
+        }
+
+        if (renamed)
+        {
+            var affectedUsers = await db.Users
+                .Where(u => u.BusinessId == businessId && u.UserRoles.Any(ur => ur.RoleId == role.Id))
+                .ToListAsync(ct);
+            foreach (var u in affectedUsers)
+            {
+                u.TokenVersion += 1;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("CustomRoleUpdated", nameof(Role), role.Id.ToString(), null,
+            new { OldName = oldName, NewName = nextName, role.Description, Permissions = permissions }, businessId, ct);
+
+        var assignedCount = await db.UserRoles.CountAsync(ur => ur.RoleId == role.Id, ct);
+        return new RolePermissionConfigDto(nextName, true, permissions, role.Description, IsCustom: true, AssignedUserCount: assignedCount);
+    }
+
+    public async Task DeleteCustomRoleAsync(string roleName, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var trimmed = roleName.Trim();
+        if (RoleNames.All.Any(r => string.Equals(r, trimmed, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new DomainException("Built-in system roles cannot be deleted.");
+        }
+
+        var role = await db.Roles
+            .FirstOrDefaultAsync(r => r.BusinessId == businessId && r.Name.ToLower() == trimmed.ToLower(), ct)
+            ?? throw new NotFoundException($"Custom role '{roleName}' was not found.");
+
+        if (await db.UserRoles.AnyAsync(ur => ur.RoleId == role.Id, ct))
+        {
+            throw new DomainException("Reassign staff members out of this role before deleting it.");
+        }
+
+        var permRow = await db.TenantRolePermissions
+            .FirstOrDefaultAsync(x => x.BusinessId == businessId && x.RoleName == role.Name, ct);
+        if (permRow is not null)
+        {
+            db.TenantRolePermissions.Remove(permRow);
+        }
+
+        db.Roles.Remove(role);
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("CustomRoleDeleted", nameof(Role), role.Id.ToString(), null,
+            new { role.Name }, businessId, ct);
     }
 
     public async Task<RolePermissionConfigDto> UpdateRolePermissionsAsync(
@@ -51,19 +227,19 @@ public sealed class RolePermissionService(
         CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
-        var canonicalRole = NormalizeEditableRole(roleName);
+        var roleInfo = await ResolveEditableRoleAsync(businessId, roleName, ct);
         var normalized = RolePermissionCatalog.NormalizeWithImpliedViews(request.Permissions ?? []);
         var json = JsonSerializer.Serialize(normalized);
 
         var existing = await db.TenantRolePermissions
-            .FirstOrDefaultAsync(x => x.BusinessId == businessId && x.RoleName == canonicalRole, ct);
+            .FirstOrDefaultAsync(x => x.BusinessId == businessId && x.RoleName == roleInfo.Name, ct);
 
         if (existing is null)
         {
             db.TenantRolePermissions.Add(new TenantRolePermission
             {
                 BusinessId = businessId,
-                RoleName = canonicalRole,
+                RoleName = roleInfo.Name,
                 PermissionsJson = json
             });
         }
@@ -73,29 +249,48 @@ public sealed class RolePermissionService(
         }
 
         await db.SaveChangesAsync(ct);
-        await auditService.LogAsync("RolePermissionsUpdated", nameof(TenantRolePermission), canonicalRole, null,
-            new { Role = canonicalRole, Permissions = normalized }, businessId, ct);
+        await auditService.LogAsync("RolePermissionsUpdated", nameof(TenantRolePermission), roleInfo.Name, null,
+            new { Role = roleInfo.Name, Permissions = normalized }, businessId, ct);
 
-        return new RolePermissionConfigDto(canonicalRole, true, normalized);
+        var assignedCount = await db.Users
+            .Where(u => u.BusinessId == businessId)
+            .SelectMany(u => u.UserRoles)
+            .CountAsync(ur => ur.Role.Name == roleInfo.Name, ct);
+
+        return new RolePermissionConfigDto(roleInfo.Name, true, normalized, roleInfo.Description, roleInfo.IsCustom, assignedCount);
     }
 
     public async Task<RolePermissionConfigDto> ResetRolePermissionsAsync(string roleName, CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
-        var canonicalRole = NormalizeEditableRole(roleName);
+        var canonicalBuiltIn = RoleNames.AssignableStaff
+            .FirstOrDefault(r => string.Equals(r, roleName.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw new DomainException("Reset to defaults applies only to built-in staff roles.");
 
         var existing = await db.TenantRolePermissions
-            .FirstOrDefaultAsync(x => x.BusinessId == businessId && x.RoleName == canonicalRole, ct);
+            .FirstOrDefaultAsync(x => x.BusinessId == businessId && x.RoleName == canonicalBuiltIn, ct);
 
         if (existing is not null)
         {
             db.TenantRolePermissions.Remove(existing);
             await db.SaveChangesAsync(ct);
-            await auditService.LogAsync("RolePermissionsReset", nameof(TenantRolePermission), canonicalRole, null,
-                new { Role = canonicalRole }, businessId, ct);
+            await auditService.LogAsync("RolePermissionsReset", nameof(TenantRolePermission), canonicalBuiltIn, null,
+                new { Role = canonicalBuiltIn }, businessId, ct);
         }
 
-        return new RolePermissionConfigDto(canonicalRole, false, RolePermissionCatalog.GetDefaultPermissions(canonicalRole));
+        var desc = await db.Roles.Where(r => r.BusinessId == null && r.Name == canonicalBuiltIn).Select(r => r.Description).FirstOrDefaultAsync(ct);
+        var assignedCount = await db.Users
+            .Where(u => u.BusinessId == businessId)
+            .SelectMany(u => u.UserRoles)
+            .CountAsync(ur => ur.Role.Name == canonicalBuiltIn, ct);
+
+        return new RolePermissionConfigDto(
+            canonicalBuiltIn,
+            false,
+            RolePermissionCatalog.GetDefaultPermissions(canonicalBuiltIn),
+            desc,
+            IsCustom: false,
+            AssignedUserCount: assignedCount);
     }
 
     public async Task<bool> HasPermissionAsync(
@@ -147,15 +342,29 @@ public sealed class RolePermissionService(
         return RolePermissionCatalog.NormalizeWithImpliedViews(combined);
     }
 
-    private static string NormalizeEditableRole(string roleName)
+    private async Task<(string Name, string Description, bool IsCustom)> ResolveEditableRoleAsync(
+        Guid businessId,
+        string roleName,
+        CancellationToken ct)
     {
         var trimmed = roleName?.Trim() ?? string.Empty;
-        var matched = RoleNames.AssignableStaff.FirstOrDefault(r => string.Equals(r, trimmed, StringComparison.OrdinalIgnoreCase));
-        if (matched is null)
+        var builtIn = RoleNames.AssignableStaff.FirstOrDefault(r => string.Equals(r, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (builtIn is not null)
         {
-            throw new DomainException("Only Manager, Cashier, InventoryClerk, and Accountant role permissions can be customized.");
+            var desc = await db.Roles.Where(r => r.BusinessId == null && r.Name == builtIn).Select(r => r.Description).FirstOrDefaultAsync(ct) ?? "";
+            return (builtIn, desc, false);
         }
-        return matched;
+
+        var custom = await db.Roles
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.BusinessId == businessId && r.Name.ToLower() == trimmed.ToLower(), ct);
+
+        if (custom is not null)
+        {
+            return (custom.Name, custom.Description, true);
+        }
+
+        throw new DomainException("Only built-in staff roles or custom store roles can be edited.");
     }
 
     private static IReadOnlyList<string> DeserializePermissions(string json)

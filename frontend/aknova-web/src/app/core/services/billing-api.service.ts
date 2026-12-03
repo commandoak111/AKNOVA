@@ -249,12 +249,24 @@ export class BillingApiService {
     return this.http.get<RolePermissionMatrix>(`${this.api}/users/roles/permissions`);
   }
 
+  createCustomRole(payload: { name: string; description?: string; permissions?: string[] }): Observable<RolePermissionConfig> {
+    return this.http.post<RolePermissionConfig>(`${this.api}/users/roles`, payload);
+  }
+
+  updateCustomRole(roleName: string, payload: { name: string; description?: string; permissions?: string[] }): Observable<RolePermissionConfig> {
+    return this.http.put<RolePermissionConfig>(`${this.api}/users/roles/${encodeURIComponent(roleName)}`, payload);
+  }
+
+  deleteCustomRole(roleName: string): Observable<void> {
+    return this.http.delete<void>(`${this.api}/users/roles/${encodeURIComponent(roleName)}`);
+  }
+
   updateRolePermissions(roleName: string, permissions: string[]): Observable<RolePermissionConfig> {
-    return this.http.put<RolePermissionConfig>(`${this.api}/users/roles/${roleName}/permissions`, { permissions });
+    return this.http.put<RolePermissionConfig>(`${this.api}/users/roles/${encodeURIComponent(roleName)}/permissions`, { permissions });
   }
 
   resetRolePermissions(roleName: string): Observable<RolePermissionConfig> {
-    return this.http.delete<RolePermissionConfig>(`${this.api}/users/roles/${roleName}/permissions`);
+    return this.http.delete<RolePermissionConfig>(`${this.api}/users/roles/${encodeURIComponent(roleName)}/permissions`);
   }
 
   // Subscriptions

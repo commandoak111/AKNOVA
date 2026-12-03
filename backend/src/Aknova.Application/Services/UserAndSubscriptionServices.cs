@@ -121,7 +121,7 @@ public sealed class TenantUserService(
     public async Task<TenantUserDto> CreateAsync(CreateTenantUserRequest request, CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
-        ValidateAssignableRole(request.Role);
+        var role = await ResolveAssignableRoleAsync(businessId, request.Role, ct);
         await EnsureSeatCapacityAsync(businessId, ct);
 
         var email = request.Email.Trim().ToLowerInvariant();
@@ -129,9 +129,6 @@ public sealed class TenantUserService(
         {
             throw new ConflictException("An account with this email already exists.");
         }
-
-        var role = await db.Roles.FirstOrDefaultAsync(r => r.Name == request.Role, ct)
-            ?? throw new NotFoundException($"Role '{request.Role}' not found.");
 
         var user = new User
         {
@@ -154,7 +151,7 @@ public sealed class TenantUserService(
         await db.SaveChangesAsync(ct);
 
         await auditService.LogAsync("StaffUserCreated", nameof(User), user.Id.ToString(), null,
-            new { user.FullName, user.Email, Role = request.Role }, businessId, ct);
+            new { user.FullName, user.Email, Role = role.Name }, businessId, ct);
 
         return Map(user);
     }
@@ -163,7 +160,7 @@ public sealed class TenantUserService(
     {
         var businessId = tenantContext.RequireBusinessId();
         var currentUserId = tenantContext.RequireUserId();
-        ValidateAssignableRole(request.Role);
+        var nextRole = await ResolveAssignableRoleAsync(businessId, request.Role, ct);
 
         var user = await db.Users
             .Include(u => u.UserRoles)
@@ -177,16 +174,14 @@ public sealed class TenantUserService(
             throw new DomainException("The primary Business Owner role cannot be changed here.");
         }
 
-        if (id == currentUserId && !string.Equals(existingRole, request.Role, StringComparison.Ordinal))
+        if (id == currentUserId && !string.Equals(existingRole, nextRole.Name, StringComparison.Ordinal))
         {
             throw new DomainException("You cannot change your own role.");
         }
 
-        var roleChanged = !string.Equals(existingRole, request.Role, StringComparison.Ordinal);
+        var roleChanged = !string.Equals(existingRole, nextRole.Name, StringComparison.Ordinal);
         if (roleChanged)
         {
-            var nextRole = await db.Roles.FirstOrDefaultAsync(r => r.Name == request.Role, ct)
-                ?? throw new NotFoundException($"Role '{request.Role}' not found.");
             foreach (var oldRole in user.UserRoles.ToList())
             {
                 db.UserRoles.Remove(oldRole);
@@ -204,7 +199,7 @@ public sealed class TenantUserService(
 
         await db.SaveChangesAsync(ct);
         await auditService.LogAsync("StaffUserUpdated", nameof(User), user.Id.ToString(), null,
-            new { user.FullName, user.Phone, OldRole = existingRole, NewRole = request.Role }, businessId, ct);
+            new { user.FullName, user.Phone, OldRole = existingRole, NewRole = nextRole.Name }, businessId, ct);
 
         return Map(user);
     }
@@ -263,12 +258,20 @@ public sealed class TenantUserService(
         return Map(user);
     }
 
-    private static void ValidateAssignableRole(string role)
+    private async Task<Role> ResolveAssignableRoleAsync(Guid businessId, string roleName, CancellationToken ct)
     {
-        if (!RoleNames.AssignableStaff.Contains(role))
+        var trimmed = roleName?.Trim() ?? string.Empty;
+        if (string.Equals(trimmed, RoleNames.SuperAdmin, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, RoleNames.BusinessOwner, StringComparison.OrdinalIgnoreCase))
         {
-            throw new DomainException("Staff users can only be assigned Manager, Cashier, Accountant, or InventoryClerk roles.");
+            throw new DomainException("Staff users cannot be assigned SuperAdmin or BusinessOwner roles.");
         }
+
+        var role = await db.Roles.FirstOrDefaultAsync(
+            r => r.Name.ToLower() == trimmed.ToLower() && (r.BusinessId == null || r.BusinessId == businessId),
+            ct);
+
+        return role ?? throw new DomainException($"Role '{trimmed}' does not exist in your business.");
     }
 
     private async Task EnsureSeatCapacityAsync(Guid businessId, CancellationToken ct)

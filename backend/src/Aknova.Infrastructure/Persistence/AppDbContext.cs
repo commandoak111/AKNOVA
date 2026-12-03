@@ -81,6 +81,8 @@ public sealed class AppDbContext(
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
         modelBuilder.Entity<TenantRolePermission>().HasQueryFilter(e =>
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
+        modelBuilder.Entity<Role>().HasQueryFilter(r =>
+            r.BusinessId == null || _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && r.BusinessId == _tenantContext.BusinessId));
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

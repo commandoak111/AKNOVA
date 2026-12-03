@@ -1,3 +1,4 @@
+using Aknova.API.Security;
 using Aknova.Application.DTOs;
 using Aknova.Application.Services;
 using Aknova.Domain.Enums;
@@ -9,28 +10,81 @@ namespace Aknova.API.Controllers;
 [ApiController]
 [Route("api/users")]
 [Authorize]
-public sealed class UsersController(ITenantUserService userService) : ControllerBase
+public sealed class UsersController(
+    ITenantUserService userService,
+    IRolePermissionService permissionService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.UsersView)]
     public async Task<ActionResult<IReadOnlyList<TenantUserDto>>> GetAll(CancellationToken ct)
         => Ok(await userService.GetAllAsync(ct));
 
+    [HttpGet("seat-usage")]
+    [RequirePermission(RolePermissionCatalog.UsersView)]
+    public async Task<ActionResult<UserSeatUsageDto>> GetSeatUsage(CancellationToken ct)
+        => Ok(await userService.GetSeatUsageAsync(ct));
+
+    [HttpGet("counter-roster")]
+    [Authorize(Roles = RoleNames.AllStoreStaff)]
+    public async Task<ActionResult<IReadOnlyList<CounterRosterUserDto>>> GetCounterRoster(CancellationToken ct)
+        => Ok(await userService.GetCounterRosterAsync(ct));
+
+    [HttpGet("{id:guid}/activity")]
+    [RequirePermission(RolePermissionCatalog.UsersView)]
+    public async Task<ActionResult<StaffActivitySummaryDto>> GetActivity(Guid id, CancellationToken ct)
+        => Ok(await userService.GetActivityAsync(id, ct));
+
     [HttpPost]
-    [Authorize(Roles = RoleNames.BusinessOwner)]
+    [RequirePermission(RolePermissionCatalog.UsersEdit)]
     public async Task<ActionResult<TenantUserDto>> Create([FromBody] CreateTenantUserRequest request, CancellationToken ct)
     {
         var created = await userService.CreateAsync(request, ct);
         return Created($"/api/users/{created.Id}", created);
     }
 
+    [HttpPut("{id:guid}")]
+    [RequirePermission(RolePermissionCatalog.UsersEdit)]
+    public async Task<ActionResult<TenantUserDto>> Update(
+        Guid id,
+        [FromBody] UpdateTenantUserRequest request,
+        CancellationToken ct)
+        => Ok(await userService.UpdateAsync(id, request, ct));
+
+    [HttpPost("{id:guid}/reset-password")]
+    [RequirePermission(RolePermissionCatalog.UsersEdit)]
+    public async Task<ActionResult<TenantUserDto>> ResetPassword(
+        Guid id,
+        [FromBody] ResetUserPasswordRequest request,
+        CancellationToken ct)
+        => Ok(await userService.ResetPasswordAsync(id, request, ct));
+
     [HttpPatch("{id:guid}/status")]
-    [Authorize(Roles = RoleNames.BusinessOwner)]
+    [RequirePermission(RolePermissionCatalog.UsersEdit)]
     public async Task<ActionResult<TenantUserDto>> UpdateStatus(
         Guid id,
         [FromBody] UpdateUserStatusRequest request,
         CancellationToken ct)
         => Ok(await userService.UpdateStatusAsync(id, request, ct));
+
+    [HttpGet("roles/permissions")]
+    [RequirePermission(RolePermissionCatalog.UsersView)]
+    public async Task<ActionResult<RolePermissionMatrixDto>> GetRolePermissions(CancellationToken ct)
+        => Ok(await permissionService.GetMatrixAsync(ct));
+
+    [HttpPut("roles/{roleName}/permissions")]
+    [RequirePermission(RolePermissionCatalog.UsersEdit)]
+    public async Task<ActionResult<RolePermissionConfigDto>> UpdateRolePermissions(
+        string roleName,
+        [FromBody] UpdateRolePermissionsRequest request,
+        CancellationToken ct)
+        => Ok(await permissionService.UpdateRolePermissionsAsync(roleName, request, ct));
+
+    [HttpDelete("roles/{roleName}/permissions")]
+    [RequirePermission(RolePermissionCatalog.UsersEdit)]
+    public async Task<ActionResult<RolePermissionConfigDto>> ResetRolePermissions(
+        string roleName,
+        CancellationToken ct)
+        => Ok(await permissionService.ResetRolePermissionsAsync(roleName, ct));
 }
 
 [ApiController]
@@ -39,7 +93,7 @@ public sealed class UsersController(ITenantUserService userService) : Controller
 public sealed class SubscriptionsController(ITenantSubscriptionService subscriptionService) : ControllerBase
 {
     [HttpGet("current")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.SettingsView)]
     public async Task<ActionResult<TenantSubscriptionDto>> GetCurrent(CancellationToken ct)
         => Ok(await subscriptionService.GetCurrentAsync(ct));
 
@@ -49,7 +103,7 @@ public sealed class SubscriptionsController(ITenantSubscriptionService subscript
         => Ok(await subscriptionService.GetAvailablePlansAsync(ct));
 
     [HttpPost("change-plan")]
-    [Authorize(Roles = RoleNames.BusinessOwner)]
+    [RequirePermission(RolePermissionCatalog.SettingsEdit)]
     public async Task<ActionResult<TenantSubscriptionDto>> ChangePlan(
         [FromBody] ChangePlanRequest request,
         CancellationToken ct)
@@ -62,12 +116,12 @@ public sealed class SubscriptionsController(ITenantSubscriptionService subscript
 public sealed class ReportsController(IReportService reportService) : ControllerBase
 {
     [HttpGet("daily")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ReportsView)]
     public async Task<ActionResult<SalesReportDto>> GetDaily([FromQuery] DateOnly? date, CancellationToken ct)
         => Ok(await reportService.GetDailyReportAsync(date ?? DateOnly.FromDateTime(DateTime.UtcNow), ct));
 
     [HttpGet("monthly")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ReportsView)]
     public async Task<ActionResult<SalesReportDto>> GetMonthly(
         [FromQuery] int? year,
         [FromQuery] int? month,
@@ -78,7 +132,7 @@ public sealed class ReportsController(IReportService reportService) : Controller
     }
 
     [HttpGet("backup")]
-    [Authorize(Roles = RoleNames.BusinessOwner)]
+    [RequirePermission(RolePermissionCatalog.ReportsEdit)]
     public async Task<IActionResult> DownloadBackup(CancellationToken ct)
     {
         var bytes = await reportService.ExportTenantBackupJsonAsync(ct);
@@ -86,7 +140,7 @@ public sealed class ReportsController(IReportService reportService) : Controller
     }
 
     [HttpGet("export-csv")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ReportsView)]
     public async Task<IActionResult> ExportCsv(
         [FromQuery] DateOnly? date,
         [FromQuery] int? year,
@@ -99,7 +153,7 @@ public sealed class ReportsController(IReportService reportService) : Controller
     }
 
     [HttpGet("export-gst-csv")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ReportsView)]
     public async Task<IActionResult> ExportGstCsv(
         [FromQuery] DateOnly? date,
         [FromQuery] int? year,
@@ -112,7 +166,7 @@ public sealed class ReportsController(IReportService reportService) : Controller
     }
 
     [HttpGet("export-b2b-csv")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ReportsView)]
     public async Task<IActionResult> ExportB2BCsv(
         [FromQuery] DateOnly? date,
         [FromQuery] int? year,
@@ -125,7 +179,7 @@ public sealed class ReportsController(IReportService reportService) : Controller
     }
 
     [HttpGet("export-purchase-itc-csv")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ReportsView)]
     public async Task<IActionResult> ExportPurchaseItcCsv(
         [FromQuery] DateOnly? date,
         [FromQuery] int? year,
@@ -138,7 +192,7 @@ public sealed class ReportsController(IReportService reportService) : Controller
     }
 
     [HttpGet("audit-logs")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ReportsView)]
     public async Task<ActionResult<IReadOnlyList<AuditLogDto>>> GetAuditLogs(CancellationToken ct)
         => Ok(await reportService.GetAuditLogsAsync(ct));
 }

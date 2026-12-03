@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Truck, Plus, FilePlus2, Wallet, RefreshCw, X } from 'lucide-angular';
+import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Product, PurchaseBill, Supplier } from '../../../../core/models/api.models';
@@ -28,16 +29,18 @@ interface PurchaseLineDraft {
         <h1>Suppliers &amp; Purchase Inward</h1>
         <p>Record supplier bills to auto-increment stock, update cost/expiry, and track vendor payables &amp; GST ITC.</p>
       </div>
-      <div class="head-actions">
-        <button type="button" class="btn btn-outline" (click)="openSupplierModal()">
-          <lucide-icon [img]="Plus" [size]="16" />
-          <span>Add Supplier</span>
-        </button>
-        <button type="button" class="btn btn-primary" (click)="openBillModal()">
-          <lucide-icon [img]="FilePlus2" [size]="16" />
-          <span>New Purchase Bill</span>
-        </button>
-      </div>
+      @if (canCreate) {
+        <div class="head-actions">
+          <button type="button" class="btn btn-outline" (click)="openSupplierModal()">
+            <lucide-icon [img]="Plus" [size]="16" />
+            <span>Add Supplier</span>
+          </button>
+          <button type="button" class="btn btn-primary" (click)="openBillModal()">
+            <lucide-icon [img]="FilePlus2" [size]="16" />
+            <span>New Purchase Bill</span>
+          </button>
+        </div>
+      }
     </div>
 
     <div class="tabs-bar">
@@ -84,10 +87,12 @@ interface PurchaseLineDraft {
                   </span>
                 </td>
                 <td>
-                  @if (b.dueAmount > 0) {
+                  @if (b.dueAmount > 0 && canPay) {
                     <button type="button" class="btn btn-accent btn-icon-sm" appTooltip="Pay Supplier Due" (click)="openPayModal(b)">
                       <lucide-icon [img]="Wallet" [size]="15" />
                     </button>
+                  } @else if (b.dueAmount > 0) {
+                    <span class="muted">Due</span>
                   } @else {
                     <span class="muted">Settled</span>
                   }
@@ -224,7 +229,16 @@ interface PurchaseLineDraft {
 })
 export class PurchasesComponent implements OnInit {
   private readonly api = inject(BillingApiService);
+  private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
+
+  get canCreate(): boolean {
+    return this.auth.hasPermission('purchases.edit');
+  }
+
+  get canPay(): boolean {
+    return this.auth.hasPermission('purchases.edit');
+  }
 
   readonly tab = signal<'bills' | 'suppliers'>('bills');
   readonly suppliers = signal<Supplier[]>([]);

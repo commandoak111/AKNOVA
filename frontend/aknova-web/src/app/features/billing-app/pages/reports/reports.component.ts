@@ -317,7 +317,7 @@ export class ReportsComponent implements OnInit {
   ];
 
   get isOwner(): boolean {
-    return this.auth.hasAnyRole(['BusinessOwner']);
+    return this.auth.hasPermission('reports.edit');
   }
 
   ngOnInit(): void {

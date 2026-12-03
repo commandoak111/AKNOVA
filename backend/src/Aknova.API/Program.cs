@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
 using Aknova.API.Middleware;
@@ -47,6 +48,32 @@ builder.Services
             ValidAudience = jwtOptions.Audience,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.SigningKey)),
             ClockSkew = TimeSpan.FromMinutes(1)
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var sub = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                var tvClaim = context.Principal?.FindFirstValue("tv");
+                if (!Guid.TryParse(sub, out var userId) || !int.TryParse(tvClaim, out var tokenVersion))
+                {
+                    context.Fail("Invalid authentication token claims.");
+                    return;
+                }
+
+                var db = context.HttpContext.RequestServices.GetRequiredService<IAppDbContext>();
+                var userState = await db.Users
+                    .AsNoTracking()
+                    .IgnoreQueryFilters()
+                    .Where(u => u.Id == userId)
+                    .Select(u => new { u.IsActive, u.TokenVersion })
+                    .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+                if (userState is null || !userState.IsActive || userState.TokenVersion != tokenVersion)
+                {
+                    context.Fail("Session has been revoked or deactivated.");
+                }
+            }
         };
     });
 

@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, LockKeyhole, Printer, RefreshCw, FileDown } from 'lucide-angular';
+import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { downloadBlob } from '../../../../core/utils/download-blob';
@@ -44,35 +45,37 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           </div>
         </div>
 
-        <div class="card">
-          <h2>Close Counter Shift</h2>
-          <div class="close-form">
-            <div class="form-group">
-              <label>Opening Drawer Float (₹)</label>
-              <input type="number" min="0" step="0.01" class="form-control" [ngModel]="openingFloat()" (ngModelChange)="openingFloat.set(+$event || 0)" />
+        @if (canEdit) {
+          <div class="card">
+            <h2>Close Counter Shift</h2>
+            <div class="close-form">
+              <div class="form-group">
+                <label>Opening Drawer Float (₹)</label>
+                <input type="number" min="0" step="0.01" class="form-control" [ngModel]="openingFloat()" (ngModelChange)="openingFloat.set(+$event || 0)" />
+              </div>
+              <div class="expected-banner">
+                <span>Expected Cash in Drawer:</span>
+                <strong>{{ expectedDrawerCash() | inr:true }}</strong>
+              </div>
+              <div class="form-group">
+                <label>Actual Physical Counted Cash (₹) *</label>
+                <input type="number" min="0" step="0.01" class="form-control" [ngModel]="countedCash()" (ngModelChange)="countedCash.set(+$event || 0)" />
+              </div>
+              <div class="variance-banner" [class.short]="variance() < -0.5" [class.over]="variance() > 0.5">
+                <span>Drawer Variance:</span>
+                <strong>{{ variance() >= 0 ? '+' : '' }}{{ variance() | inr:true }}</strong>
+              </div>
+              <div class="form-group">
+                <label>Handover Notes (Optional)</label>
+                <input type="text" class="form-control" placeholder="e.g. Evening shift closed by manager" [ngModel]="notes()" (ngModelChange)="notes.set($event)" />
+              </div>
+              <button type="button" class="btn btn-primary" [disabled]="closing()" (click)="closeShift()">
+                <lucide-icon [img]="LockKeyhole" [size]="16" />
+                <span>{{ closing() ? 'Closing Shift...' : 'Close Shift & Save Z-Report' }}</span>
+              </button>
             </div>
-            <div class="expected-banner">
-              <span>Expected Cash in Drawer:</span>
-              <strong>{{ expectedDrawerCash() | inr:true }}</strong>
-            </div>
-            <div class="form-group">
-              <label>Actual Physical Counted Cash (₹) *</label>
-              <input type="number" min="0" step="0.01" class="form-control" [ngModel]="countedCash()" (ngModelChange)="countedCash.set(+$event || 0)" />
-            </div>
-            <div class="variance-banner" [class.short]="variance() < -0.5" [class.over]="variance() > 0.5">
-              <span>Drawer Variance:</span>
-              <strong>{{ variance() >= 0 ? '+' : '' }}{{ variance() | inr:true }}</strong>
-            </div>
-            <div class="form-group">
-              <label>Handover Notes (Optional)</label>
-              <input type="text" class="form-control" placeholder="e.g. Evening shift closed by manager" [ngModel]="notes()" (ngModelChange)="notes.set($event)" />
-            </div>
-            <button type="button" class="btn btn-primary" [disabled]="closing()" (click)="closeShift()">
-              <lucide-icon [img]="LockKeyhole" [size]="16" />
-              <span>{{ closing() ? 'Closing Shift...' : 'Close Shift & Save Z-Report' }}</span>
-            </button>
           </div>
-        </div>
+        }
       </div>
     }
 
@@ -133,7 +136,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 })
 export class ShiftsComponent implements OnInit {
   private readonly api = inject(BillingApiService);
+  private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
+
+  get canEdit(): boolean {
+    return this.auth.hasPermission('register.edit');
+  }
 
   readonly summary = signal<CurrentShiftSummary | null>(null);
   readonly history = signal<ShiftClose[]>([]);

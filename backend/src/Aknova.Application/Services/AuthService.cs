@@ -13,6 +13,9 @@ public interface IAuthService
     Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
     Task<AuthResponse> DemoLoginAsync(CancellationToken ct = default);
     Task<UserProfileDto> GetCurrentUserAsync(CancellationToken ct = default);
+    Task<AuthResponse> ChangeOwnPasswordAsync(ChangeOwnPasswordRequest request, CancellationToken ct = default);
+    Task SetOwnCounterPinAsync(SetCounterPinRequest request, CancellationToken ct = default);
+    Task<AuthResponse> QuickSwitchCounterAsync(QuickSwitchCounterRequest request, CancellationToken ct = default);
 }
 
 public sealed class AuthService(
@@ -141,10 +144,11 @@ public sealed class AuthService(
 
         var roles = new[] { RoleNames.BusinessOwner };
         var token = jwtService.GenerateToken(user, roles);
+        var permissions = RolePermissionCatalog.GetDefaultPermissions(RoleNames.BusinessOwner);
 
         return new AuthResponse(
             token,
-            new UserProfileDto(user.Id, user.BusinessId, business.Name, user.FullName, user.Email, user.Phone, roles)
+            new UserProfileDto(user.Id, user.BusinessId, business.Name, user.FullName, user.Email, user.Phone, roles, permissions)
         );
     }
 
@@ -177,7 +181,7 @@ public sealed class AuthService(
         user.LastLoginAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
-        return BuildAuthResponse(user, user.Business?.Name);
+        return await BuildAuthResponseAsync(user, user.Business?.Name, ct);
     }
 
     public async Task<AuthResponse> DemoLoginAsync(CancellationToken ct = default)
@@ -215,13 +219,14 @@ public sealed class AuthService(
             user.BusinessId,
             ct);
 
-        return BuildAuthResponse(user, user.Business.Name);
+        return await BuildAuthResponseAsync(user, user.Business.Name, ct);
     }
 
-    private AuthResponse BuildAuthResponse(User user, string? businessName)
+    private async Task<AuthResponse> BuildAuthResponseAsync(User user, string? businessName, CancellationToken ct)
     {
         var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
         var token = jwtService.GenerateToken(user, roles);
+        var permissions = await RolePermissionService.ResolveEffectivePermissionsAsync(db, user.BusinessId, roles, ct);
 
         return new AuthResponse(
             token,
@@ -232,7 +237,8 @@ public sealed class AuthService(
                 user.FullName,
                 user.Email,
                 user.Phone,
-                roles)
+                roles,
+                permissions)
         );
     }
 
@@ -248,6 +254,7 @@ public sealed class AuthService(
             ?? throw new NotFoundException("User account not found.");
 
         var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
+        var permissions = await RolePermissionService.ResolveEffectivePermissionsAsync(db, user.BusinessId, roles, ct);
         return new UserProfileDto(
             user.Id,
             user.BusinessId,
@@ -255,7 +262,85 @@ public sealed class AuthService(
             user.FullName,
             user.Email,
             user.Phone,
-            roles);
+            roles,
+            permissions);
+    }
+
+    public async Task<AuthResponse> ChangeOwnPasswordAsync(ChangeOwnPasswordRequest request, CancellationToken ct = default)
+    {
+        var userId = tenantContext.RequireUserId();
+        var user = await db.Users
+            .IgnoreQueryFilters()
+            .Include(u => u.Business)
+            .Include(u => u.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.Id == userId, ct)
+            ?? throw new NotFoundException("User account not found.");
+
+        if (!passwordService.VerifyPassword(user, user.PasswordHash, request.CurrentPassword))
+        {
+            throw new DomainException("Current password is incorrect.");
+        }
+
+        user.PasswordHash = passwordService.HashPassword(user, request.NewPassword);
+        user.TokenVersion += 1;
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync("OwnPasswordChanged", nameof(User), user.Id.ToString(), null,
+            new { user.Email }, user.BusinessId, ct);
+
+        return await BuildAuthResponseAsync(user, user.Business?.Name, ct);
+    }
+
+    public async Task SetOwnCounterPinAsync(SetCounterPinRequest request, CancellationToken ct = default)
+    {
+        var userId = tenantContext.RequireUserId();
+        var user = await db.Users
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Id == userId, ct)
+            ?? throw new NotFoundException("User account not found.");
+
+        user.CounterPinHash = passwordService.HashPassword(user, request.Pin.Trim());
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync("CounterPinUpdated", nameof(User), user.Id.ToString(), null,
+            new { user.Email }, user.BusinessId, ct);
+    }
+
+    public async Task<AuthResponse> QuickSwitchCounterAsync(QuickSwitchCounterRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var target = await db.Users
+            .IgnoreQueryFilters()
+            .Include(u => u.Business)
+            .Include(u => u.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.Id == request.UserId && u.BusinessId == businessId, ct)
+            ?? throw new NotFoundException("Staff member not found in your business.");
+
+        if (!target.IsActive)
+        {
+            throw new ForbiddenAppException("This staff account is deactivated.");
+        }
+
+        if (string.IsNullOrEmpty(target.CounterPinHash) ||
+            !passwordService.VerifyPassword(target, target.CounterPinHash, request.Pin.Trim()))
+        {
+            throw new UnauthorizedAppException("Invalid counter PIN.");
+        }
+
+        if (target.Business is { IsActive: false })
+        {
+            throw new ForbiddenAppException("This business workspace is currently inactive.");
+        }
+
+        target.LastLoginAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync("CounterQuickSwitched", nameof(User), target.Id.ToString(), null,
+            new { target.FullName, target.Email }, businessId, ct);
+
+        return await BuildAuthResponseAsync(target, target.Business?.Name, ct);
     }
 }
 

@@ -11,7 +11,12 @@ namespace Aknova.Application.Services;
 public interface ITenantUserService
 {
     Task<IReadOnlyList<TenantUserDto>> GetAllAsync(CancellationToken ct = default);
+    Task<UserSeatUsageDto> GetSeatUsageAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<CounterRosterUserDto>> GetCounterRosterAsync(CancellationToken ct = default);
+    Task<StaffActivitySummaryDto> GetActivityAsync(Guid id, CancellationToken ct = default);
     Task<TenantUserDto> CreateAsync(CreateTenantUserRequest request, CancellationToken ct = default);
+    Task<TenantUserDto> UpdateAsync(Guid id, UpdateTenantUserRequest request, CancellationToken ct = default);
+    Task<TenantUserDto> ResetPasswordAsync(Guid id, ResetUserPasswordRequest request, CancellationToken ct = default);
     Task<TenantUserDto> UpdateStatusAsync(Guid id, UpdateUserStatusRequest request, CancellationToken ct = default);
 }
 
@@ -35,29 +40,89 @@ public sealed class TenantUserService(
         return users.Select(Map).ToList();
     }
 
-    public async Task<TenantUserDto> CreateAsync(CreateTenantUserRequest request, CancellationToken ct = default)
+    public async Task<UserSeatUsageDto> GetSeatUsageAsync(CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
-
-        if (request.Role != RoleNames.Manager && request.Role != RoleNames.Cashier)
-        {
-            throw new DomainException("Staff users can only be assigned Manager or Cashier roles.");
-        }
-
+        var activeCount = await db.Users.CountAsync(u => u.BusinessId == businessId && u.IsActive, ct);
         var activeSub = await db.Subscriptions
             .Include(s => s.Plan)
             .OrderByDescending(s => s.CreatedAt)
             .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
 
-        if (activeSub is not null)
-        {
-            var currentUserCount = await db.Users.CountAsync(u => u.BusinessId == businessId && u.IsActive, ct);
-            if (currentUserCount >= activeSub.Plan.MaxUsers)
-            {
-                throw new DomainException(
-                    $"Active user limit ({activeSub.Plan.MaxUsers}) reached for your {activeSub.Plan.Name} plan.");
-            }
-        }
+        return new UserSeatUsageDto(
+            activeCount,
+            activeSub?.Plan.MaxUsers ?? int.MaxValue,
+            activeSub?.Plan.Name ?? "Default");
+    }
+
+    public async Task<IReadOnlyList<CounterRosterUserDto>> GetCounterRosterAsync(CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var users = await db.Users
+            .AsNoTracking()
+            .Where(u => u.BusinessId == businessId && u.IsActive && u.CounterPinHash != null)
+            .Include(u => u.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .OrderBy(u => u.FullName)
+            .ToListAsync(ct);
+
+        return users.Select(u => new CounterRosterUserDto(
+            u.Id,
+            u.FullName,
+            u.UserRoles.Select(ur => ur.Role.Name).FirstOrDefault() ?? RoleNames.Cashier)).ToList();
+    }
+
+    public async Task<StaffActivitySummaryDto> GetActivityAsync(Guid id, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var user = await db.Users
+            .AsNoTracking()
+            .Include(u => u.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.Id == id && u.BusinessId == businessId, ct)
+            ?? throw new NotFoundException("User not found in your business.");
+
+        var invoiceAgg = await db.Invoices
+            .AsNoTracking()
+            .Where(i => i.CreatedByUserId == id && i.Status != InvoiceStatus.Cancelled)
+            .Select(i => new { i.Id, i.InvoiceNumber, i.InvoiceDate, i.GrandTotal, i.ReturnedAmount, i.Status })
+            .OrderByDescending(i => i.InvoiceDate)
+            .ToListAsync(ct);
+
+        var shiftCount = await db.ShiftCloses
+            .AsNoTracking()
+            .CountAsync(s => s.ClosedByUserId == id, ct);
+
+        var recentShifts = await db.ShiftCloses
+            .AsNoTracking()
+            .Where(s => s.ClosedByUserId == id)
+            .OrderByDescending(s => s.ClosedAt)
+            .Take(8)
+            .Select(s => new StaffRecentShiftDto(s.Id, s.ClosedAt, s.ExpectedCash, s.CountedCash, s.Variance))
+            .ToListAsync(ct);
+
+        var roleName = user.UserRoles.Select(ur => ur.Role.Name).FirstOrDefault() ?? RoleNames.Cashier;
+        var recentInvoices = invoiceAgg
+            .Take(10)
+            .Select(i => new StaffRecentInvoiceDto(i.Id, i.InvoiceNumber, i.InvoiceDate, i.GrandTotal, i.Status.ToString()))
+            .ToList();
+
+        return new StaffActivitySummaryDto(
+            user.Id,
+            user.FullName,
+            roleName,
+            invoiceAgg.Count,
+            invoiceAgg.Sum(i => Math.Max(0m, i.GrandTotal - i.ReturnedAmount)),
+            shiftCount,
+            recentInvoices,
+            recentShifts);
+    }
+
+    public async Task<TenantUserDto> CreateAsync(CreateTenantUserRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        ValidateAssignableRole(request.Role);
+        await EnsureSeatCapacityAsync(businessId, ct);
 
         var email = request.Email.Trim().ToLowerInvariant();
         if (await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == email, ct))
@@ -77,6 +142,10 @@ public sealed class TenantUserService(
             IsActive = true
         };
         user.PasswordHash = passwordService.HashPassword(user, request.Password);
+        if (!string.IsNullOrWhiteSpace(request.CounterPin))
+        {
+            user.CounterPinHash = passwordService.HashPassword(user, request.CounterPin.Trim());
+        }
 
         var userRole = new UserRole { UserId = user.Id, RoleId = role.Id, Role = role };
         user.UserRoles.Add(userRole);
@@ -86,6 +155,75 @@ public sealed class TenantUserService(
 
         await auditService.LogAsync("StaffUserCreated", nameof(User), user.Id.ToString(), null,
             new { user.FullName, user.Email, Role = request.Role }, businessId, ct);
+
+        return Map(user);
+    }
+
+    public async Task<TenantUserDto> UpdateAsync(Guid id, UpdateTenantUserRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var currentUserId = tenantContext.RequireUserId();
+        ValidateAssignableRole(request.Role);
+
+        var user = await db.Users
+            .Include(u => u.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.Id == id && u.BusinessId == businessId, ct)
+            ?? throw new NotFoundException("User not found in your business.");
+
+        var existingRole = user.UserRoles.Select(ur => ur.Role.Name).FirstOrDefault() ?? RoleNames.Cashier;
+        if (existingRole == RoleNames.BusinessOwner)
+        {
+            throw new DomainException("The primary Business Owner role cannot be changed here.");
+        }
+
+        if (id == currentUserId && !string.Equals(existingRole, request.Role, StringComparison.Ordinal))
+        {
+            throw new DomainException("You cannot change your own role.");
+        }
+
+        var roleChanged = !string.Equals(existingRole, request.Role, StringComparison.Ordinal);
+        if (roleChanged)
+        {
+            var nextRole = await db.Roles.FirstOrDefaultAsync(r => r.Name == request.Role, ct)
+                ?? throw new NotFoundException($"Role '{request.Role}' not found.");
+            foreach (var oldRole in user.UserRoles.ToList())
+            {
+                db.UserRoles.Remove(oldRole);
+            }
+            user.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = nextRole.Id, Role = nextRole });
+            user.TokenVersion += 1;
+        }
+
+        user.FullName = request.FullName.Trim();
+        user.Phone = request.Phone.Trim();
+        if (!string.IsNullOrWhiteSpace(request.CounterPin))
+        {
+            user.CounterPinHash = passwordService.HashPassword(user, request.CounterPin.Trim());
+        }
+
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("StaffUserUpdated", nameof(User), user.Id.ToString(), null,
+            new { user.FullName, user.Phone, OldRole = existingRole, NewRole = request.Role }, businessId, ct);
+
+        return Map(user);
+    }
+
+    public async Task<TenantUserDto> ResetPasswordAsync(Guid id, ResetUserPasswordRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var user = await db.Users
+            .Include(u => u.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.Id == id && u.BusinessId == businessId, ct)
+            ?? throw new NotFoundException("User not found in your business.");
+
+        user.PasswordHash = passwordService.HashPassword(user, request.NewPassword);
+        user.TokenVersion += 1;
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync("StaffPasswordReset", nameof(User), user.Id.ToString(), null,
+            new { user.Email }, businessId, ct);
 
         return Map(user);
     }
@@ -106,6 +244,16 @@ public sealed class TenantUserService(
             .FirstOrDefaultAsync(u => u.Id == id && u.BusinessId == businessId, ct)
             ?? throw new NotFoundException("User not found in your business.");
 
+        if (!user.IsActive && request.IsActive)
+        {
+            await EnsureSeatCapacityAsync(businessId, ct);
+        }
+
+        if (user.IsActive && !request.IsActive)
+        {
+            user.TokenVersion += 1;
+        }
+
         user.IsActive = request.IsActive;
         await db.SaveChangesAsync(ct);
 
@@ -113,6 +261,31 @@ public sealed class TenantUserService(
             null, new { user.Email, user.IsActive }, businessId, ct);
 
         return Map(user);
+    }
+
+    private static void ValidateAssignableRole(string role)
+    {
+        if (!RoleNames.AssignableStaff.Contains(role))
+        {
+            throw new DomainException("Staff users can only be assigned Manager, Cashier, Accountant, or InventoryClerk roles.");
+        }
+    }
+
+    private async Task EnsureSeatCapacityAsync(Guid businessId, CancellationToken ct)
+    {
+        var activeSub = await db.Subscriptions
+            .Include(s => s.Plan)
+            .OrderByDescending(s => s.CreatedAt)
+            .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
+
+        if (activeSub is null) return;
+
+        var currentUserCount = await db.Users.CountAsync(u => u.BusinessId == businessId && u.IsActive, ct);
+        if (currentUserCount >= activeSub.Plan.MaxUsers)
+        {
+            throw new DomainException(
+                $"Active user limit ({activeSub.Plan.MaxUsers}) reached for your {activeSub.Plan.Name} plan.");
+        }
     }
 
     private static TenantUserDto Map(User u) => new(
@@ -123,7 +296,8 @@ public sealed class TenantUserService(
         u.UserRoles.Select(ur => ur.Role.Name).FirstOrDefault() ?? RoleNames.Cashier,
         u.IsActive,
         u.LastLoginAt,
-        u.CreatedAt);
+        u.CreatedAt,
+        HasCounterPin: !string.IsNullOrEmpty(u.CounterPinHash));
 }
 
 public interface ITenantSubscriptionService

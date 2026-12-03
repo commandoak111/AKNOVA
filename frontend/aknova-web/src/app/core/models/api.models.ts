@@ -1,4 +1,4 @@
-export type UserRole = 'SuperAdmin' | 'BusinessOwner' | 'Manager' | 'Cashier';
+export type UserRole = 'SuperAdmin' | 'BusinessOwner' | 'Manager' | 'Cashier' | 'Accountant' | 'InventoryClerk';
 
 export interface UserProfile {
   id: string;
@@ -8,6 +8,7 @@ export interface UserProfile {
   email: string;
   phone: string;
   roles: UserRole[];
+  permissions?: string[];
 }
 
 export interface AuthResponse {
@@ -229,6 +230,61 @@ export interface TenantUser {
   isActive: boolean;
   lastLoginAt?: string | null;
   createdAt: string;
+  hasCounterPin?: boolean;
+}
+
+export interface UserSeatUsage {
+  activeUsers: number;
+  maxUsers: number;
+  planName: string;
+}
+
+export interface CounterRosterUser {
+  id: string;
+  fullName: string;
+  role: UserRole;
+}
+
+export interface StaffActivitySummary {
+  userId: string;
+  fullName: string;
+  role: UserRole;
+  invoiceCount: number;
+  totalSalesAmount: number;
+  shiftCloseCount: number;
+  recentInvoices: {
+    id: string;
+    invoiceNumber: string;
+    invoiceDate: string;
+    grandTotal: number;
+    status: string;
+  }[];
+  recentShifts: {
+    id: string;
+    closedAt: string;
+    expectedCash: number;
+    countedCash: number;
+    variance: number;
+  }[];
+}
+
+export interface PermissionModule {
+  key: string;
+  label: string;
+  description: string;
+  viewPermission: string;
+  editPermission: string;
+}
+
+export interface RolePermissionConfig {
+  roleName: UserRole;
+  isCustomized: boolean;
+  permissions: string[];
+}
+
+export interface RolePermissionMatrix {
+  modules: PermissionModule[];
+  roles: RolePermissionConfig[];
 }
 
 export interface SubscriptionPlan {

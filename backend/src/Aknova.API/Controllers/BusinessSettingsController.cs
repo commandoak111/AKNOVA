@@ -1,3 +1,4 @@
+using Aknova.API.Security;
 using Aknova.Application.DTOs;
 using Aknova.Application.Services;
 using Aknova.Domain.Enums;
@@ -12,7 +13,7 @@ namespace Aknova.API.Controllers;
 public sealed class BusinessSettingsController(IBusinessSettingsService settingsService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
+    [Authorize(Roles = RoleNames.AllStoreStaff)]
     [ProducesResponseType<BusinessSettingsDto>(StatusCodes.Status200OK)]
     public async Task<ActionResult<BusinessSettingsDto>> Get(CancellationToken ct)
     {
@@ -21,7 +22,7 @@ public sealed class BusinessSettingsController(IBusinessSettingsService settings
     }
 
     [HttpPut]
-    [Authorize(Roles = RoleNames.BusinessOwner)]
+    [RequirePermission(RolePermissionCatalog.SettingsEdit)]
     [ProducesResponseType<BusinessSettingsDto>(StatusCodes.Status200OK)]
     public async Task<ActionResult<BusinessSettingsDto>> Update(
         [FromBody] UpdateBusinessSettingsRequest request,

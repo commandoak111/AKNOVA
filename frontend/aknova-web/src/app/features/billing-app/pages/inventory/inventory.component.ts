@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { LucideAngularModule, ArrowUpDown, AlertTriangle, PackagePlus, Search, X, RefreshCw, Sparkles } from 'lucide-angular';
+import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { AiInsights, AiReorderPrediction, Product, StockTransaction } from '../../../../core/models/api.models';
@@ -19,9 +20,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         <h1>Inventory Management</h1>
         <p>Monitor low-stock alerts, record purchase inward, and review the full stock ledger.</p>
       </div>
-      <button type="button" class="btn btn-primary btn-icon" appTooltip="Manual Stock Adjustment" (click)="openAdjust()">
-        <lucide-icon [img]="ArrowUpDown" [size]="17" />
-      </button>
+      @if (canEdit) {
+        <button type="button" class="btn btn-primary btn-icon" appTooltip="Manual Stock Adjustment" (click)="openAdjust()">
+          <lucide-icon [img]="ArrowUpDown" [size]="17" />
+        </button>
+      }
     </div>
 
     @if (aiInsights()) {
@@ -266,8 +269,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 })
 export class InventoryComponent implements OnInit {
   private readonly api = inject(BillingApiService);
+  private readonly auth = inject(AuthService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
+
+  get canEdit(): boolean {
+    return this.auth.hasPermission('inventory.edit');
+  }
 
   readonly lowStock = signal<Product[]>([]);
   readonly products = signal<Product[]>([]);

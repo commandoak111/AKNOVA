@@ -12,6 +12,7 @@ import {
   BulkProductImportResult,
   BusinessSettings,
   Category,
+  CounterRosterUser,
   CurrentShiftSummary,
   Customer,
   DashboardSummary,
@@ -24,14 +25,18 @@ import {
   ProductBatch,
   PurchaseBill,
   Quotation,
+  RolePermissionConfig,
+  RolePermissionMatrix,
   SalesReport,
   ShiftClose,
+  StaffActivitySummary,
   StarterPack,
   StockTransaction,
   SubscriptionPlan,
   Supplier,
   TenantSubscription,
-  TenantUser
+  TenantUser,
+  UserSeatUsage
 } from '../models/api.models';
 
 @Injectable({ providedIn: 'root' })
@@ -212,12 +217,44 @@ export class BillingApiService {
     return this.http.get<TenantUser[]>(`${this.api}/users`);
   }
 
-  createUser(payload: { fullName: string; email: string; phone: string; role: string; password: string }): Observable<TenantUser> {
+  getUserSeatUsage(): Observable<UserSeatUsage> {
+    return this.http.get<UserSeatUsage>(`${this.api}/users/seat-usage`);
+  }
+
+  getCounterRoster(): Observable<CounterRosterUser[]> {
+    return this.http.get<CounterRosterUser[]>(`${this.api}/users/counter-roster`);
+  }
+
+  getUserActivity(id: string): Observable<StaffActivitySummary> {
+    return this.http.get<StaffActivitySummary>(`${this.api}/users/${id}/activity`);
+  }
+
+  createUser(payload: { fullName: string; email: string; phone: string; role: string; password: string; counterPin?: string }): Observable<TenantUser> {
     return this.http.post<TenantUser>(`${this.api}/users`, payload);
+  }
+
+  updateUser(id: string, payload: { fullName: string; phone: string; role: string; counterPin?: string }): Observable<TenantUser> {
+    return this.http.put<TenantUser>(`${this.api}/users/${id}`, payload);
+  }
+
+  resetUserPassword(id: string, newPassword: string): Observable<TenantUser> {
+    return this.http.post<TenantUser>(`${this.api}/users/${id}/reset-password`, { newPassword });
   }
 
   updateUserStatus(id: string, isActive: boolean): Observable<TenantUser> {
     return this.http.patch<TenantUser>(`${this.api}/users/${id}/status`, { isActive });
+  }
+
+  getRolePermissions(): Observable<RolePermissionMatrix> {
+    return this.http.get<RolePermissionMatrix>(`${this.api}/users/roles/permissions`);
+  }
+
+  updateRolePermissions(roleName: string, permissions: string[]): Observable<RolePermissionConfig> {
+    return this.http.put<RolePermissionConfig>(`${this.api}/users/roles/${roleName}/permissions`, { permissions });
+  }
+
+  resetRolePermissions(roleName: string): Observable<RolePermissionConfig> {
+    return this.http.delete<RolePermissionConfig>(`${this.api}/users/roles/${roleName}/permissions`);
   }
 
   // Subscriptions

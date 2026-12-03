@@ -10,6 +10,8 @@ public class User : BaseEntity
     public string Phone { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
+    public int TokenVersion { get; set; } = 1;
+    public string? CounterPinHash { get; set; }
     public DateTime? LastLoginAt { get; set; }
 
     public Business? Business { get; set; }

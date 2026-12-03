@@ -41,6 +41,7 @@ public interface IAppDbContext
     DbSet<QuotationItem> QuotationItems { get; }
     DbSet<ShiftClose> ShiftCloses { get; }
     DbSet<ProductBatch> ProductBatches { get; }
+    DbSet<TenantRolePermission> TenantRolePermissions { get; }
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<Enquiry> Enquiries { get; }
     DbSet<PlatformSettings> PlatformSettings { get; }

@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Plus, Trash2 } from 'lucide-angular';
+import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Expense, ExpenseCategory, PaymentMethod } from '../../../../core/models/api.models';
@@ -19,10 +20,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         <h1>Store Expenses</h1>
         <p>Log daily shop expenses (rent, utilities, salaries, transport) for true net profit &amp; cash drawer tracking.</p>
       </div>
-      <button type="button" class="btn btn-primary" (click)="openModal()">
-        <lucide-icon [img]="Plus" [size]="16" />
-        <span>Add Expense</span>
-      </button>
+      @if (canCreate) {
+        <button type="button" class="btn btn-primary" (click)="openModal()">
+          <lucide-icon [img]="Plus" [size]="16" />
+          <span>Add Expense</span>
+        </button>
+      }
     </div>
 
     <div class="kpi-row">
@@ -63,9 +66,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
               <td>{{ e.createdByName }}</td>
               <td class="num"><strong>{{ e.amount | inr:true }}</strong></td>
               <td>
-                <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Delete Expense" (click)="deleteExpense(e.id)">
-                  <lucide-icon [img]="Trash2" [size]="14" />
-                </button>
+                @if (canDelete) {
+                  <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Delete Expense" (click)="deleteExpense(e.id)">
+                    <lucide-icon [img]="Trash2" [size]="14" />
+                  </button>
+                }
               </td>
             </tr>
           } @empty {
@@ -117,7 +122,16 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 })
 export class ExpensesComponent implements OnInit {
   private readonly api = inject(BillingApiService);
+  private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
+
+  get canCreate(): boolean {
+    return this.auth.hasPermission('expenses.edit');
+  }
+
+  get canDelete(): boolean {
+    return this.auth.hasPermission('expenses.edit');
+  }
 
   readonly expenses = signal<Expense[]>([]);
   readonly modalOpen = signal(false);

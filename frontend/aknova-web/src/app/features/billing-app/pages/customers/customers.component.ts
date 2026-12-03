@@ -346,7 +346,7 @@ export class CustomersComponent implements OnInit {
   readonly Wallet = Wallet;
 
   get canEdit(): boolean {
-    return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
+    return this.auth.hasPermission('customers.edit');
   }
 
   readonly form = this.fb.nonNullable.group({

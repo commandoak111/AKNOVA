@@ -10,7 +10,8 @@ public sealed record TenantUserDto(
     string Role,
     bool IsActive,
     DateTime? LastLoginAt,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    bool HasCounterPin = false
 );
 
 public sealed record CreateTenantUserRequest(
@@ -18,10 +19,74 @@ public sealed record CreateTenantUserRequest(
     [Required, EmailAddress, MaxLength(180)] string Email,
     [Required, MaxLength(25)] string Phone,
     [Required] string Role,
-    [Required, MinLength(8), MaxLength(100)] string Password
+    [Required, MinLength(8), MaxLength(100)] string Password,
+    [RegularExpression(@"^\d{4,6}$", ErrorMessage = "Counter PIN must be 4 to 6 digits.")] string? CounterPin = null
+);
+
+public sealed record UpdateTenantUserRequest(
+    [Required, MaxLength(120)] string FullName,
+    [Required, MaxLength(25)] string Phone,
+    [Required] string Role,
+    [RegularExpression(@"^\d{4,6}$", ErrorMessage = "Counter PIN must be 4 to 6 digits.")] string? CounterPin = null
+);
+
+public sealed record ResetUserPasswordRequest(
+    [Required, MinLength(8), MaxLength(100)] string NewPassword
 );
 
 public sealed record UpdateUserStatusRequest(bool IsActive);
+
+public sealed record UserSeatUsageDto(int ActiveUsers, int MaxUsers, string PlanName);
+
+public sealed record CounterRosterUserDto(Guid Id, string FullName, string Role);
+
+public sealed record StaffRecentInvoiceDto(
+    Guid Id,
+    string InvoiceNumber,
+    DateTime InvoiceDate,
+    decimal GrandTotal,
+    string Status
+);
+
+public sealed record StaffRecentShiftDto(
+    Guid Id,
+    DateTime ClosedAt,
+    decimal ExpectedCash,
+    decimal CountedCash,
+    decimal Variance
+);
+
+public sealed record StaffActivitySummaryDto(
+    Guid UserId,
+    string FullName,
+    string Role,
+    int InvoiceCount,
+    decimal TotalSalesAmount,
+    int ShiftCloseCount,
+    IReadOnlyList<StaffRecentInvoiceDto> RecentInvoices,
+    IReadOnlyList<StaffRecentShiftDto> RecentShifts
+);
+
+public sealed record PermissionModuleDto(
+    string Key,
+    string Label,
+    string Description,
+    string ViewPermission,
+    string EditPermission
+);
+
+public sealed record RolePermissionConfigDto(
+    string RoleName,
+    bool IsCustomized,
+    IReadOnlyList<string> Permissions
+);
+
+public sealed record RolePermissionMatrixDto(
+    IReadOnlyList<PermissionModuleDto> Modules,
+    IReadOnlyList<RolePermissionConfigDto> Roles
+);
+
+public sealed record UpdateRolePermissionsRequest(IReadOnlyList<string> Permissions);
 
 public sealed record SubscriptionPlanDto(
     Guid Id,

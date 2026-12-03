@@ -25,7 +25,8 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options) : IJwtTokenSer
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(JwtRegisteredClaimNames.Email, user.Email),
             new(ClaimTypes.Email, user.Email),
-            new("full_name", user.FullName)
+            new("full_name", user.FullName),
+            new("tv", user.TokenVersion.ToString())
         };
 
         if (user.BusinessId.HasValue)

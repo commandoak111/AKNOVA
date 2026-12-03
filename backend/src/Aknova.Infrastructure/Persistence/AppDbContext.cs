@@ -33,6 +33,7 @@ public sealed class AppDbContext(
     public DbSet<QuotationItem> QuotationItems => Set<QuotationItem>();
     public DbSet<ShiftClose> ShiftCloses => Set<ShiftClose>();
     public DbSet<ProductBatch> ProductBatches => Set<ProductBatch>();
+    public DbSet<TenantRolePermission> TenantRolePermissions => Set<TenantRolePermission>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<Enquiry> Enquiries => Set<Enquiry>();
     public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
@@ -77,6 +78,8 @@ public sealed class AppDbContext(
         modelBuilder.Entity<ShiftClose>().HasQueryFilter(e =>
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
         modelBuilder.Entity<ProductBatch>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
+        modelBuilder.Entity<TenantRolePermission>().HasQueryFilter(e =>
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId.HasValue && e.BusinessId == _tenantContext.BusinessId.Value));
     }
 

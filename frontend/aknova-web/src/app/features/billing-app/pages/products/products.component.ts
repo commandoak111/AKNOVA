@@ -550,7 +550,7 @@ export class ProductsComponent implements OnInit {
   readonly Layers = Layers;
 
   get canEdit(): boolean {
-    return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
+    return this.auth.hasPermission('products.edit');
   }
 
   readonly form = this.fb.nonNullable.group({

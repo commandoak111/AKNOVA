@@ -33,6 +33,21 @@ public sealed record UserProfileDto(
     string FullName,
     string Email,
     string Phone,
-    IReadOnlyList<string> Roles
+    IReadOnlyList<string> Roles,
+    IReadOnlyList<string>? Permissions = null
+);
+
+public sealed record ChangeOwnPasswordRequest(
+    [Required] string CurrentPassword,
+    [Required, MinLength(8), MaxLength(100)] string NewPassword
+);
+
+public sealed record SetCounterPinRequest(
+    [Required, RegularExpression(@"^\d{4,6}$", ErrorMessage = "Counter PIN must be 4 to 6 digits.")] string Pin
+);
+
+public sealed record QuickSwitchCounterRequest(
+    [Required] Guid UserId,
+    [Required, MinLength(4), MaxLength(6)] string Pin
 );
 

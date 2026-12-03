@@ -51,6 +51,7 @@ internal static class EntityConfigurations
             b.Property(x => x.Email).HasMaxLength(180).IsRequired();
             b.Property(x => x.Phone).HasMaxLength(25).IsRequired();
             b.Property(x => x.PasswordHash).HasMaxLength(500).IsRequired();
+            b.Property(x => x.CounterPinHash).HasMaxLength(500);
             b.HasIndex(x => x.Email).IsUnique();
             b.HasIndex(x => x.BusinessId);
             b.HasOne(x => x.Business)
@@ -398,6 +399,13 @@ internal static class EntityConfigurations
                 .WithMany(x => x.Batches)
                 .HasForeignKey(x => x.ProductId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TenantRolePermission>(b =>
+        {
+            b.Property(x => x.RoleName).HasMaxLength(50).IsRequired();
+            b.Property(x => x.PermissionsJson).IsRequired();
+            b.HasIndex(x => new { x.BusinessId, x.RoleName }).IsUnique();
         });
     }
 }

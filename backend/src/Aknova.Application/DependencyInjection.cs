@@ -17,6 +17,7 @@ public static class DependencyInjection
         services.AddScoped<IBillingService, BillingService>();
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<ITenantUserService, TenantUserService>();
+        services.AddScoped<IRolePermissionService, RolePermissionService>();
         services.AddScoped<ITenantSubscriptionService, TenantSubscriptionService>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<ISuperAdminService, SuperAdminService>();

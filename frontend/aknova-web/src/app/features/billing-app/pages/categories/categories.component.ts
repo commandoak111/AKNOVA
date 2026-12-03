@@ -1,6 +1,7 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { LucideAngularModule, FolderPlus, Pencil, RefreshCw } from 'lucide-angular';
+import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Category } from '../../../../core/models/api.models';
@@ -17,9 +18,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         <h1>Product Categories</h1>
         <p>Group products cleanly for fast counter lookup and reporting.</p>
       </div>
-      <button type="button" class="btn btn-primary btn-icon" appTooltip="Add Product Category" (click)="openCreate()">
-        <lucide-icon [img]="FolderPlus" [size]="18" />
-      </button>
+      @if (canEdit) {
+        <button type="button" class="btn btn-primary btn-icon" appTooltip="Add Product Category" (click)="openCreate()">
+          <lucide-icon [img]="FolderPlus" [size]="18" />
+        </button>
+      }
     </div>
 
     <div class="table-wrapper">
@@ -59,9 +62,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                   </span>
                 </td>
                 <td>
-                  <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Category" (click)="openEdit(cat)">
-                    <lucide-icon [img]="Pencil" [size]="15" />
-                  </button>
+                  @if (canEdit) {
+                    <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Category" (click)="openEdit(cat)">
+                      <lucide-icon [img]="Pencil" [size]="15" />
+                    </button>
+                  }
                 </td>
               </tr>
             } @empty {
@@ -99,8 +104,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 })
 export class CategoriesComponent implements OnInit {
   private readonly api = inject(BillingApiService);
+  private readonly auth = inject(AuthService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
+
+  get canEdit(): boolean {
+    return this.auth.hasPermission('products.edit');
+  }
 
   readonly categories = signal<Category[]>([]);
   readonly loading = signal(true);

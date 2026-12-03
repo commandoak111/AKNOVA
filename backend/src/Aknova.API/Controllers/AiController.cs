@@ -8,7 +8,7 @@ namespace Aknova.API.Controllers;
 
 [ApiController]
 [Route("api/ai")]
-[Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
+[Authorize(Roles = RoleNames.AllStoreStaff)]
 public sealed class AiController(IAiAssistantService aiService) : ControllerBase
 {
     [HttpGet("insights")]

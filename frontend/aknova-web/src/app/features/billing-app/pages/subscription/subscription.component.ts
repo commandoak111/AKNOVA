@@ -101,7 +101,7 @@ export class SubscriptionComponent implements OnInit {
   readonly CreditCard = CreditCard;
 
   get isOwner(): boolean {
-    return this.auth.hasAnyRole(['BusinessOwner']);
+    return this.auth.hasPermission('settings.edit');
   }
 
   ngOnInit(): void {

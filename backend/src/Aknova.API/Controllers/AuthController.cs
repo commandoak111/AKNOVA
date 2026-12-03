@@ -45,5 +45,29 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         var profile = await authService.GetCurrentUserAsync(ct);
         return Ok(profile);
     }
+
+    [HttpPost("change-password")]
+    [Authorize]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<AuthResponse>> ChangePassword(
+        [FromBody] ChangeOwnPasswordRequest request,
+        CancellationToken ct)
+        => Ok(await authService.ChangeOwnPasswordAsync(request, ct));
+
+    [HttpPost("set-pin")]
+    [Authorize]
+    public async Task<IActionResult> SetCounterPin([FromBody] SetCounterPinRequest request, CancellationToken ct)
+    {
+        await authService.SetOwnCounterPinAsync(request, ct);
+        return NoContent();
+    }
+
+    [HttpPost("quick-switch")]
+    [Authorize]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<AuthResponse>> QuickSwitchCounter(
+        [FromBody] QuickSwitchCounterRequest request,
+        CancellationToken ct)
+        => Ok(await authService.QuickSwitchCounterAsync(request, ct));
 }
 

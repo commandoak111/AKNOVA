@@ -1,3 +1,4 @@
+using Aknova.API.Security;
 using Aknova.Application.DTOs;
 using Aknova.Application.Services;
 using Aknova.Domain.Enums;
@@ -12,12 +13,12 @@ namespace Aknova.API.Controllers;
 public sealed class CategoriesController(ICategoryService categoryService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
+    [Authorize(Roles = RoleNames.AllStoreStaff)]
     public async Task<ActionResult<IReadOnlyList<CategoryDto>>> GetAll(CancellationToken ct)
         => Ok(await categoryService.GetAllAsync(ct));
 
     [HttpPost]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ProductsEdit)]
     public async Task<ActionResult<CategoryDto>> Create([FromBody] SaveCategoryRequest request, CancellationToken ct)
     {
         var created = await categoryService.CreateAsync(request, ct);
@@ -25,7 +26,7 @@ public sealed class CategoriesController(ICategoryService categoryService) : Con
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ProductsEdit)]
     public async Task<ActionResult<CategoryDto>> Update(Guid id, [FromBody] SaveCategoryRequest request, CancellationToken ct)
         => Ok(await categoryService.UpdateAsync(id, request, ct));
 }
@@ -36,7 +37,7 @@ public sealed class CategoriesController(ICategoryService categoryService) : Con
 public sealed class ProductsController(IProductService productService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
+    [Authorize(Roles = RoleNames.AllStoreStaff)]
     public async Task<ActionResult<IReadOnlyList<ProductDto>>> GetAll(
         [FromQuery] string? search,
         [FromQuery] Guid? categoryId,
@@ -45,7 +46,7 @@ public sealed class ProductsController(IProductService productService) : Control
         => Ok(await productService.GetAllAsync(search, categoryId, lowStockOnly, ct));
 
     [HttpPost]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ProductsEdit)]
     public async Task<ActionResult<ProductDto>> Create([FromBody] SaveProductRequest request, CancellationToken ct)
     {
         var created = await productService.CreateAsync(request, ct);
@@ -53,17 +54,17 @@ public sealed class ProductsController(IProductService productService) : Control
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ProductsEdit)]
     public async Task<ActionResult<ProductDto>> Update(Guid id, [FromBody] SaveProductRequest request, CancellationToken ct)
         => Ok(await productService.UpdateAsync(id, request, ct));
 
     [HttpGet("{id:guid}/batches")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
+    [RequirePermission(RolePermissionCatalog.ProductsView)]
     public async Task<ActionResult<IReadOnlyList<ProductBatchDto>>> GetBatches(Guid id, CancellationToken ct)
         => Ok(await productService.GetBatchesAsync(id, ct));
 
     [HttpPost("bulk-import")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ProductsEdit)]
     public async Task<ActionResult<BulkProductImportResult>> BulkImport(
         [FromBody] IReadOnlyList<BulkProductImportItem> items,
         CancellationToken ct)
@@ -75,7 +76,7 @@ public sealed class ProductsController(IProductService productService) : Control
         => Ok(StarterPackCatalog.GetAllPacks());
 
     [HttpPost("starter-pack")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.ProductsEdit)]
     public async Task<ActionResult<BulkProductImportResult>> ApplyStarterPack(
         [FromBody] ApplyStarterPackRequest request,
         CancellationToken ct)
@@ -88,12 +89,12 @@ public sealed class ProductsController(IProductService productService) : Control
 public sealed class CustomersController(ICustomerService customerService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
+    [Authorize(Roles = RoleNames.AllStoreStaff)]
     public async Task<ActionResult<IReadOnlyList<CustomerDto>>> GetAll([FromQuery] string? search, CancellationToken ct)
         => Ok(await customerService.GetAllAsync(search, ct));
 
     [HttpPost]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
+    [RequirePermission(RolePermissionCatalog.CustomersEdit)]
     public async Task<ActionResult<CustomerDto>> Create([FromBody] SaveCustomerRequest request, CancellationToken ct)
     {
         var created = await customerService.CreateAsync(request, ct);
@@ -101,12 +102,12 @@ public sealed class CustomersController(ICustomerService customerService) : Cont
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager}")]
+    [RequirePermission(RolePermissionCatalog.CustomersEdit)]
     public async Task<ActionResult<CustomerDto>> Update(Guid id, [FromBody] SaveCustomerRequest request, CancellationToken ct)
         => Ok(await customerService.UpdateAsync(id, request, ct));
 
     [HttpPost("{id:guid}/collect-payment")]
-    [Authorize(Roles = $"{RoleNames.BusinessOwner},{RoleNames.Manager},{RoleNames.Cashier}")]
+    [RequirePermission(RolePermissionCatalog.CustomersEdit)]
     public async Task<ActionResult<CustomerDto>> CollectDuePayment(
         Guid id,
         [FromBody] CollectDuePaymentRequest request,

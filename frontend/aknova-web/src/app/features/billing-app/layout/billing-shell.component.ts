@@ -26,7 +26,8 @@ import {
   Wallet,
   ClipboardList,
   LockKeyhole,
-  ChevronDown
+  ChevronDown,
+  ArrowLeftRight
 } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
 import { PwaInstallService } from '../../../core/services/pwa-install.service';
@@ -34,12 +35,13 @@ import { SiteConfigService } from '../../../core/services/site-config.service';
 import { UserRole } from '../../../core/models/api.models';
 import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 import { AiCopilotDrawerComponent } from '../../../shared/components/ai-copilot-drawer/ai-copilot-drawer.component';
+import { AccountSwitchModalComponent } from '../../../shared/components/account-switch-modal/account-switch-modal.component';
 
 interface NavItem {
   label: string;
   route: string;
   icon: typeof LayoutDashboard;
-  roles: UserRole[];
+  permission: string;
 }
 
 interface NavGroup {
@@ -49,13 +51,10 @@ interface NavGroup {
   items: NavItem[];
 }
 
-const ALL_ROLES: UserRole[] = ['BusinessOwner', 'Manager', 'Cashier'];
-const MANAGER_UP: UserRole[] = ['BusinessOwner', 'Manager'];
-
 @Component({
   selector: 'app-billing-shell',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, TooltipDirective, AiCopilotDrawerComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, TooltipDirective, AiCopilotDrawerComponent, AccountSwitchModalComponent],
   template: `
     <div class="app-layout">
       @if (sidebarOpen()) {
@@ -116,9 +115,14 @@ const MANAGER_UP: UserRole[] = ['BusinessOwner', 'Manager'];
             <strong>{{ auth.user()?.fullName }}</strong>
             <small>{{ auth.primaryRole() }} • {{ auth.user()?.businessName }}</small>
           </div>
-          <button type="button" class="btn btn-outline btn-icon logout-btn" appTooltip="Sign Out" (click)="auth.logout(true)">
-            <lucide-icon [img]="LogOut" [size]="16" />
-          </button>
+          <div style="display:flex;gap:0.35rem;flex-shrink:0">
+            <button type="button" class="btn btn-outline btn-icon logout-btn" appTooltip="Quick Switch Counter / PIN / Password" (click)="accountModalOpen.set(true)">
+              <lucide-icon [img]="ArrowLeftRight" [size]="15" />
+            </button>
+            <button type="button" class="btn btn-outline btn-icon logout-btn" appTooltip="Sign Out" (click)="auth.logout(true)">
+              <lucide-icon [img]="LogOut" [size]="16" />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -142,12 +146,17 @@ const MANAGER_UP: UserRole[] = ['BusinessOwner', 'Manager'];
                 <lucide-icon [img]="Download" [size]="17" />
               </button>
             }
+            <button type="button" class="btn btn-outline btn-icon" appTooltip="Switch Counter (PIN) / Security" tooltipPosition="bottom" (click)="accountModalOpen.set(true)">
+              <lucide-icon [img]="ArrowLeftRight" [size]="16" />
+            </button>
             <button type="button" class="btn btn-accent btn-icon" appTooltip="AI Store Copilot" tooltipPosition="bottom" (click)="copilotOpen.set(true)">
               <lucide-icon [img]="Sparkles" [size]="17" />
             </button>
-            <a routerLink="/app/pos" class="btn btn-primary btn-icon" appTooltip="New POS Bill (F2)" tooltipPosition="bottom">
-              <lucide-icon [img]="ShoppingCart" [size]="17" />
-            </a>
+            @if (canAccessPos) {
+              <a routerLink="/app/pos" class="btn btn-primary btn-icon" appTooltip="New POS Bill (F2)" tooltipPosition="bottom">
+                <lucide-icon [img]="ShoppingCart" [size]="17" />
+              </a>
+            }
           </div>
         </header>
 
@@ -158,6 +167,7 @@ const MANAGER_UP: UserRole[] = ['BusinessOwner', 'Manager'];
     </div>
 
     <app-ai-copilot-drawer [open]="copilotOpen()" (closed)="copilotOpen.set(false)" />
+    <app-account-switch-modal [open]="accountModalOpen()" (closed)="accountModalOpen.set(false)" (switched)="onCounterSwitched()" />
   `,
   styles: [`
     .app-layout {
@@ -457,6 +467,7 @@ export class BillingShellComponent {
 
   readonly sidebarOpen = signal(false);
   readonly copilotOpen = signal(false);
+  readonly accountModalOpen = signal(false);
   readonly currentUrl = signal(this.router.url);
   readonly openGroups = signal<Set<string>>(new Set(['sales']));
 
@@ -464,11 +475,16 @@ export class BillingShellComponent {
   readonly LayoutDashboard = LayoutDashboard;
   readonly ShoppingCart = ShoppingCart;
   readonly ChevronDown = ChevronDown;
+  readonly ArrowLeftRight = ArrowLeftRight;
   readonly LogOut = LogOut;
   readonly Menu = Menu;
   readonly X = X;
   readonly Sparkles = Sparkles;
   readonly Download = Download;
+
+  get canAccessPos(): boolean {
+    return this.auth.hasPermission('pos.view');
+  }
 
   private readonly navGroups: NavGroup[] = [
     {
@@ -476,10 +492,10 @@ export class BillingShellComponent {
       label: 'Billing & Sales',
       icon: ShoppingCart,
       items: [
-        { label: 'POS Billing', route: '/app/pos', icon: ShoppingCart, roles: ALL_ROLES },
-        { label: 'Invoices', route: '/app/invoices', icon: Receipt, roles: ALL_ROLES },
-        { label: 'Quotations', route: '/app/quotations', icon: ClipboardList, roles: ALL_ROLES },
-        { label: 'Customers', route: '/app/customers', icon: Users, roles: ALL_ROLES }
+        { label: 'POS Billing', route: '/app/pos', icon: ShoppingCart, permission: 'pos.view' },
+        { label: 'Invoices', route: '/app/invoices', icon: Receipt, permission: 'invoices.view' },
+        { label: 'Quotations', route: '/app/quotations', icon: ClipboardList, permission: 'pos.view' },
+        { label: 'Customers', route: '/app/customers', icon: Users, permission: 'customers.view' }
       ]
     },
     {
@@ -487,10 +503,10 @@ export class BillingShellComponent {
       label: 'Catalog & Stock',
       icon: Package,
       items: [
-        { label: 'Products', route: '/app/products', icon: Package, roles: ALL_ROLES },
-        { label: 'Categories', route: '/app/categories', icon: Tags, roles: MANAGER_UP },
-        { label: 'Inventory', route: '/app/inventory', icon: Boxes, roles: MANAGER_UP },
-        { label: 'Purchases', route: '/app/purchases', icon: Truck, roles: MANAGER_UP }
+        { label: 'Products', route: '/app/products', icon: Package, permission: 'products.view' },
+        { label: 'Categories', route: '/app/categories', icon: Tags, permission: 'products.view' },
+        { label: 'Inventory', route: '/app/inventory', icon: Boxes, permission: 'inventory.view' },
+        { label: 'Purchases', route: '/app/purchases', icon: Truck, permission: 'purchases.view' }
       ]
     },
     {
@@ -498,9 +514,9 @@ export class BillingShellComponent {
       label: 'Finance & Reports',
       icon: BarChart3,
       items: [
-        { label: 'Cash Register', route: '/app/register', icon: LockKeyhole, roles: ALL_ROLES },
-        { label: 'Expenses', route: '/app/expenses', icon: Wallet, roles: MANAGER_UP },
-        { label: 'Sales Reports', route: '/app/reports', icon: BarChart3, roles: MANAGER_UP }
+        { label: 'Cash Register', route: '/app/register', icon: LockKeyhole, permission: 'register.view' },
+        { label: 'Expenses', route: '/app/expenses', icon: Wallet, permission: 'expenses.view' },
+        { label: 'Sales Reports', route: '/app/reports', icon: BarChart3, permission: 'reports.view' }
       ]
     },
     {
@@ -508,22 +524,23 @@ export class BillingShellComponent {
       label: 'Administration',
       icon: Settings,
       items: [
-        { label: 'Audit Logs', route: '/app/audit-logs', icon: History, roles: MANAGER_UP },
-        { label: 'Users & Roles', route: '/app/users', icon: UserCog, roles: ['BusinessOwner'] },
-        { label: 'Subscription', route: '/app/subscription', icon: CreditCard, roles: MANAGER_UP },
-        { label: 'Business Settings', route: '/app/settings', icon: Settings, roles: ['BusinessOwner'] }
+        { label: 'Audit Logs', route: '/app/audit-logs', icon: History, permission: 'reports.view' },
+        { label: 'Users & Roles', route: '/app/users', icon: UserCog, permission: 'users.view' },
+        { label: 'Subscription', route: '/app/subscription', icon: CreditCard, permission: 'settings.view' },
+        { label: 'Business Settings', route: '/app/settings', icon: Settings, permission: 'settings.view' }
       ]
     }
   ];
 
   readonly visibleGroups = computed(() =>
     this.navGroups
-      .map((g) => ({ ...g, items: g.items.filter((i) => this.auth.hasAnyRole(i.roles)) }))
+      .map((g) => ({ ...g, items: g.items.filter((i) => this.auth.hasPermission(i.permission)) }))
       .filter((g) => g.items.length > 0)
   );
 
   constructor() {
     this.expandGroupForUrl(this.router.url);
+    this.auth.refreshProfile().subscribe({ error: () => {} });
     this.router.events
       .pipe(
         filter((e): e is NavigationEnd => e instanceof NavigationEnd),
@@ -557,6 +574,11 @@ export class BillingShellComponent {
     const match = this.navGroups.find((g) => g.items.some((i) => url.startsWith(i.route)));
     if (!match || this.openGroups().has(match.id)) return;
     this.openGroups.update((prev) => new Set([...prev, match.id]));
+  }
+
+  onCounterSwitched(): void {
+    this.openGroups.set(new Set(['sales']));
+    void this.router.navigate(['/app/dashboard']);
   }
 }
 

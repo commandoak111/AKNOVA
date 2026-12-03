@@ -9,6 +9,13 @@ import { ToastService } from './toast.service';
 const TOKEN_KEY = 'aknova_access_token';
 const USER_KEY = 'aknova_user_profile';
 
+const DEFAULT_ROLE_PERMISSIONS: Record<string, string[]> = {
+  Manager: ['pos.view', 'pos.edit', 'invoices.view', 'invoices.edit', 'customers.view', 'customers.edit', 'products.view', 'products.edit', 'inventory.view', 'inventory.edit', 'purchases.view', 'purchases.edit', 'expenses.view', 'expenses.edit', 'register.view', 'register.edit', 'reports.view', 'users.view', 'settings.view'],
+  Cashier: ['pos.view', 'pos.edit', 'invoices.view', 'customers.view', 'customers.edit', 'products.view', 'inventory.view', 'expenses.view', 'expenses.edit', 'register.view', 'register.edit', 'settings.view'],
+  InventoryClerk: ['products.view', 'products.edit', 'inventory.view', 'inventory.edit', 'purchases.view', 'purchases.edit', 'settings.view'],
+  Accountant: ['invoices.view', 'products.view', 'inventory.view', 'purchases.view', 'purchases.edit', 'expenses.view', 'register.view', 'reports.view', 'settings.view']
+};
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
@@ -60,6 +67,22 @@ export class AuthService {
       .pipe(tap((res) => this.setSession(res)));
   }
 
+  changeOwnPassword(currentPassword: string, newPassword: string): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${this.apiUrl}/change-password`, { currentPassword, newPassword })
+      .pipe(tap((res) => this.setSession(res)));
+  }
+
+  setOwnCounterPin(pin: string): Observable<void> {
+    return this.http.post<void>(`${this.apiUrl}/set-pin`, { pin });
+  }
+
+  quickSwitchCounter(userId: string, pin: string): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${this.apiUrl}/quick-switch`, { userId, pin })
+      .pipe(tap((res) => this.setSession(res)));
+  }
+
   refreshProfile(): Observable<UserProfile> {
     return this.http.get<UserProfile>(`${this.apiUrl}/me`).pipe(
       tap((user) => {
@@ -72,6 +95,16 @@ export class AuthService {
   hasAnyRole(roles: UserRole[]): boolean {
     const userRoles = this._user()?.roles ?? [];
     return roles.some((r) => userRoles.includes(r));
+  }
+
+  hasPermission(permissionKey: string): boolean {
+    const user = this._user();
+    if (!user) return false;
+    if (user.roles.includes('BusinessOwner') || user.roles.includes('SuperAdmin')) return true;
+    if (user.permissions) {
+      return user.permissions.includes(permissionKey);
+    }
+    return DEFAULT_ROLE_PERMISSIONS[user.roles[0] ?? 'Cashier']?.includes(permissionKey) ?? false;
   }
 
   logout(redirectToLogin = true): void {

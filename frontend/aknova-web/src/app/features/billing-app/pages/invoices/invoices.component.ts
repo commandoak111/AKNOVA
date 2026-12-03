@@ -447,7 +447,7 @@ export class InvoicesComponent implements OnInit {
   readonly RotateCcw = RotateCcw;
 
   get canCancel(): boolean {
-    return this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
+    return this.auth.hasPermission('invoices.edit');
   }
 
   ngOnInit(): void {

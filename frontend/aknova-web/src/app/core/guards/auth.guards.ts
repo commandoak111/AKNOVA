@@ -50,3 +50,14 @@ export function roleGuard(allowed: UserRole[]): CanActivateFn {
   };
 }
 
+export function permissionGuard(permissionKey: string): CanActivateFn {
+  return () => {
+    const auth = inject(AuthService);
+    const router = inject(Router);
+    if (auth.hasPermission(permissionKey)) {
+      return true;
+    }
+    return router.createUrlTree(['/app/dashboard']);
+  };
+}
+

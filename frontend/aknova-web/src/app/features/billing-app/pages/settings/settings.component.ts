@@ -1,6 +1,7 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { LucideAngularModule, Save } from 'lucide-angular';
+import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 
@@ -87,10 +88,12 @@ import { ToastService } from '../../../../core/services/toast.service';
 
         <div class="form-group"><label>Invoice Footer Note</label><input type="text" class="form-control" formControlName="invoiceFooterNote" /></div>
 
-        <button type="submit" class="btn btn-primary btn-lg" [disabled]="saving()">
-          <lucide-icon [img]="Save" [size]="17" />
-          <span>{{ saving() ? 'Saving...' : 'Save Settings' }}</span>
-        </button>
+        @if (canEdit) {
+          <button type="submit" class="btn btn-primary btn-lg" [disabled]="saving()">
+            <lucide-icon [img]="Save" [size]="17" />
+            <span>{{ saving() ? 'Saving...' : 'Save Settings' }}</span>
+          </button>
+        }
       </form>
     </div>
   `,
@@ -106,8 +109,13 @@ import { ToastService } from '../../../../core/services/toast.service';
 })
 export class BusinessSettingsComponent implements OnInit {
   private readonly api = inject(BillingApiService);
+  private readonly auth = inject(AuthService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
+
+  get canEdit(): boolean {
+    return this.auth.hasPermission('settings.edit');
+  }
 
   readonly saving = signal(false);
   readonly Save = Save;

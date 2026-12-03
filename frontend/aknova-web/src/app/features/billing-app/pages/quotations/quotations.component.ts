@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { LucideAngularModule, Plus, ArrowRightLeft, MessageCircle, ShoppingCart, Ban, X, FileDown } from 'lucide-angular';
+import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { normalizeWhatsAppPhone } from '../../../../core/utils/whatsapp-share';
@@ -28,10 +29,12 @@ interface QuoteDraftLine {
         <h1>Quotations &amp; Estimates</h1>
         <p>Create price quotes without touching stock, share on WhatsApp, and convert to POS bills in 1 click.</p>
       </div>
-      <button type="button" class="btn btn-primary" (click)="openCreate()">
-        <lucide-icon [img]="Plus" [size]="16" />
-        <span>New Quotation</span>
-      </button>
+      @if (canEdit) {
+        <button type="button" class="btn btn-primary" (click)="openCreate()">
+          <lucide-icon [img]="Plus" [size]="16" />
+          <span>New Quotation</span>
+        </button>
+      }
     </div>
 
     <div class="table-wrapper">
@@ -71,7 +74,7 @@ interface QuoteDraftLine {
                   <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Share Estimate on WhatsApp" (click)="shareQuote(q)">
                     <lucide-icon [img]="MessageCircle" [size]="14" />
                   </button>
-                  @if (q.status === 'Open') {
+                  @if (q.status === 'Open' && canEdit) {
                     <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Load into POS Cart" (click)="loadInPos(q)">
                       <lucide-icon [img]="ShoppingCart" [size]="14" />
                     </button>
@@ -155,8 +158,13 @@ interface QuoteDraftLine {
 })
 export class QuotationsComponent implements OnInit {
   private readonly api = inject(BillingApiService);
+  private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
+
+  get canEdit(): boolean {
+    return this.auth.hasPermission('pos.edit');
+  }
 
   readonly quotations = signal<Quotation[]>([]);
   readonly products = signal<Product[]>([]);

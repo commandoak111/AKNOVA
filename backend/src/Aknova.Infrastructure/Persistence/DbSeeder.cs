@@ -21,7 +21,9 @@ public static class DbSeeder
             (RoleNames.SuperAdmin, "Platform administrator managing businesses, plans, and enquiries."),
             (RoleNames.BusinessOwner, "Full control of a tenant business, users, billing, and settings."),
             (RoleNames.Manager, "Manages catalog, inventory, billing, cancellations, and reports."),
-            (RoleNames.Cashier, "Creates sales invoices, prints bills, and views customers.")
+            (RoleNames.Cashier, "Creates sales invoices, prints bills, and views customers."),
+            (RoleNames.Accountant, "Read-only access to financial reports, GST/ITC exports, purchases, expenses, and audit logs."),
+            (RoleNames.InventoryClerk, "Manages product catalog, categories, stock batches, and purchase inward bills.")
         };
 
         foreach (var (name, desc) in roleDefinitions)

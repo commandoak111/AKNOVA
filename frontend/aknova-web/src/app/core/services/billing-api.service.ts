@@ -300,32 +300,40 @@ export class BillingApiService {
     });
   }
 
+  getRangeReport(fromDate: string, toDate: string): Observable<SalesReport> {
+    return this.http.get<SalesReport>(`${this.api}/reports/range`, {
+      params: new HttpParams().set('fromDate', fromDate).set('toDate', toDate)
+    });
+  }
+
   downloadBackup(): Observable<Blob> {
     return this.http.get(`${this.api}/reports/backup`, { responseType: 'blob' });
   }
 
-  private buildReportParams(date?: string, year?: number, month?: number): HttpParams {
+  private buildReportParams(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string): HttpParams {
     let params = new HttpParams();
     if (date) params = params.set('date', date);
     if (year) params = params.set('year', year);
     if (month) params = params.set('month', month);
+    if (fromDate) params = params.set('fromDate', fromDate);
+    if (toDate) params = params.set('toDate', toDate);
     return params;
   }
 
-  exportSalesCsv(date?: string, year?: number, month?: number): Observable<Blob> {
-    return this.http.get(`${this.api}/reports/export-csv`, { params: this.buildReportParams(date, year, month), responseType: 'blob' });
+  exportSalesCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate), responseType: 'blob' });
   }
 
-  exportGstSummaryCsv(date?: string, year?: number, month?: number): Observable<Blob> {
-    return this.http.get(`${this.api}/reports/export-gst-csv`, { params: this.buildReportParams(date, year, month), responseType: 'blob' });
+  exportGstSummaryCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-gst-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate), responseType: 'blob' });
   }
 
-  exportB2BCsv(date?: string, year?: number, month?: number): Observable<Blob> {
-    return this.http.get(`${this.api}/reports/export-b2b-csv`, { params: this.buildReportParams(date, year, month), responseType: 'blob' });
+  exportB2BCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-b2b-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate), responseType: 'blob' });
   }
 
-  exportPurchaseItcCsv(date?: string, year?: number, month?: number): Observable<Blob> {
-    return this.http.get(`${this.api}/reports/export-purchase-itc-csv`, { params: this.buildReportParams(date, year, month), responseType: 'blob' });
+  exportPurchaseItcCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-purchase-itc-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate), responseType: 'blob' });
   }
 
   getAuditLogs(): Observable<AuditLog[]> {

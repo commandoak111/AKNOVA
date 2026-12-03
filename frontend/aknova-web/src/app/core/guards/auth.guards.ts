@@ -1,7 +1,18 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateFn, CanDeactivateFn, Router } from '@angular/router';
 import { AuthService } from '../services/auth.service';
 import { UserRole } from '../models/api.models';
+
+export interface HasUnsavedChanges {
+  hasUnsavedChanges(): boolean;
+}
+
+export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (component) => {
+  if (component && typeof component.hasUnsavedChanges === 'function' && component.hasUnsavedChanges()) {
+    return confirm('You have unsaved changes. Leave this page without saving?');
+  }
+  return true;
+};
 
 export const authGuard: CanActivateFn = () => {
   const auth = inject(AuthService);

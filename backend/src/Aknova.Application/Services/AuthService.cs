@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Aknova.Application.Common;
 using Aknova.Application.DTOs;
 using Aknova.Domain.Entities;
@@ -16,6 +18,8 @@ public interface IAuthService
     Task<AuthResponse> ChangeOwnPasswordAsync(ChangeOwnPasswordRequest request, CancellationToken ct = default);
     Task SetOwnCounterPinAsync(SetCounterPinRequest request, CancellationToken ct = default);
     Task<AuthResponse> QuickSwitchCounterAsync(QuickSwitchCounterRequest request, CancellationToken ct = default);
+    Task<ForgotPasswordResponse> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken ct = default);
+    Task<AuthResponse> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct = default);
 }
 
 public sealed class AuthService(
@@ -24,7 +28,8 @@ public sealed class AuthService(
     IJwtTokenService jwtService,
     ITenantContext tenantContext,
     IAuditService auditService,
-    ISessionValidationCache? sessionCache = null) : IAuthService
+    ISessionValidationCache? sessionCache = null,
+    IEmailSender? emailSender = null) : IAuthService
 {
     public async Task<AuthResponse> RegisterBusinessAsync(RegisterBusinessRequest request, CancellationToken ct = default)
     {
@@ -343,6 +348,85 @@ public sealed class AuthService(
             new { target.FullName, target.Email }, businessId, ct);
 
         return await BuildAuthResponseAsync(target, target.Business?.Name, ct);
+    }
+
+    public async Task<ForgotPasswordResponse> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken ct = default)
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+        const string genericMsg = "If an active account exists for this email, a reset code has been issued.";
+
+        var user = await db.Users
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Email == email && u.IsActive, ct);
+
+        if (user is null)
+        {
+            return new ForgotPasswordResponse(genericMsg);
+        }
+
+        var rawCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(4));
+        user.PasswordResetTokenHash = HashResetCode(rawCode);
+        user.PasswordResetExpiresAt = DateTime.UtcNow.AddMinutes(20);
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync("PasswordResetRequested", nameof(User), user.Id.ToString(), null,
+            new { user.Email }, user.BusinessId, ct);
+
+        if (emailSender is not null)
+        {
+            var body = $"Hello {user.FullName},\n\nYour AKNOVA password reset code is: {rawCode}\nThis code expires in 20 minutes.\n\nIf you did not request this, you can safely ignore this email.";
+            await emailSender.SendAsync(user.Email, "AKNOVA Password Reset Code", body, ct);
+        }
+
+        var devCode = emailSender is { IsConfigured: false, ExposeDevResetCode: true } ? rawCode : null;
+        return new ForgotPasswordResponse(genericMsg, devCode);
+    }
+
+    public async Task<AuthResponse> ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct = default)
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+        var user = await db.Users
+            .IgnoreQueryFilters()
+            .Include(u => u.Business)
+            .Include(u => u.UserRoles)
+                .ThenInclude(ur => ur.Role)
+            .FirstOrDefaultAsync(u => u.Email == email, ct);
+
+        if (user is null ||
+            !user.IsActive ||
+            string.IsNullOrWhiteSpace(user.PasswordResetTokenHash) ||
+            user.PasswordResetExpiresAt is null ||
+            user.PasswordResetExpiresAt.Value < DateTime.UtcNow)
+        {
+            throw new DomainException("Invalid or expired password reset code.");
+        }
+
+        var incomingHash = Convert.FromHexString(HashResetCode(request.ResetCode.Trim().ToUpperInvariant()));
+        var storedHash = Convert.FromHexString(user.PasswordResetTokenHash);
+        if (!CryptographicOperations.FixedTimeEquals(incomingHash, storedHash))
+        {
+            throw new DomainException("Invalid or expired password reset code.");
+        }
+
+        user.PasswordHash = passwordService.HashPassword(user, request.NewPassword);
+        user.PasswordResetTokenHash = null;
+        user.PasswordResetExpiresAt = null;
+        user.TokenVersion += 1;
+        user.LastLoginAt = DateTime.UtcNow;
+
+        await db.SaveChangesAsync(ct);
+        sessionCache?.Invalidate(user.Id);
+
+        await auditService.LogAsync("PasswordResetCompleted", nameof(User), user.Id.ToString(), null,
+            new { user.Email }, user.BusinessId, ct);
+
+        return await BuildAuthResponseAsync(user, user.Business?.Name, ct);
+    }
+
+    private static string HashResetCode(string code)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(code));
+        return Convert.ToHexString(bytes);
     }
 }
 

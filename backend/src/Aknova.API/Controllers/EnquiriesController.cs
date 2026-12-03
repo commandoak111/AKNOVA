@@ -3,6 +3,7 @@ using Aknova.Application.Services;
 using Aknova.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Aknova.API.Controllers;
 
@@ -12,6 +13,7 @@ public sealed class EnquiriesController(IEnquiryService enquiryService) : Contro
 {
     [HttpPost]
     [AllowAnonymous]
+    [EnableRateLimiting("public-submit")]
     [ProducesResponseType<EnquiryDto>(StatusCodes.Status201Created)]
     public async Task<ActionResult<EnquiryDto>> Create(
         [FromBody] CreateEnquiryRequest request,

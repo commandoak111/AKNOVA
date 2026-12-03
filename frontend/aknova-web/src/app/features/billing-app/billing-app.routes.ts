@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 import { BillingShellComponent } from './layout/billing-shell.component';
-import { permissionGuard, tenantGuard } from '../../core/guards/auth.guards';
+import { permissionGuard, tenantGuard, unsavedChangesGuard } from '../../core/guards/auth.guards';
 
 export const BILLING_APP_ROUTES: Routes = [
   {
@@ -89,6 +89,7 @@ export const BILLING_APP_ROUTES: Routes = [
       {
         path: 'users',
         canActivate: [permissionGuard('users.view')],
+        canDeactivate: [unsavedChangesGuard],
         loadComponent: () => import('./pages/users/users.component').then((m) => m.UsersComponent),
         title: 'Users & Roles — AKNOVA'
       },
@@ -101,6 +102,7 @@ export const BILLING_APP_ROUTES: Routes = [
       {
         path: 'settings',
         canActivate: [permissionGuard('settings.view')],
+        canDeactivate: [unsavedChangesGuard],
         loadComponent: () => import('./pages/settings/settings.component').then((m) => m.BusinessSettingsComponent),
         title: 'Business Settings — AKNOVA'
       }

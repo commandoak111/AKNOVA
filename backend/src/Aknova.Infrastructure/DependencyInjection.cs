@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<IInvoicePdfService, QuestPdfInvoiceService>();
         services.AddScoped<IAiLlmClient, GeminiAiLlmClient>();
+        services.AddScoped<IEmailSender, SmtpEmailSender>();
 
         return services;
     }

@@ -157,6 +157,14 @@ public sealed class ReportsController(IReportService reportService) : Controller
         return Ok(await reportService.GetMonthlyReportAsync(year ?? now.Year, month ?? now.Month, ct));
     }
 
+    [HttpGet("range")]
+    [RequirePermission(RolePermissionCatalog.ReportsView)]
+    public async Task<ActionResult<SalesReportDto>> GetRange(
+        [FromQuery] DateOnly fromDate,
+        [FromQuery] DateOnly toDate,
+        CancellationToken ct)
+        => Ok(await reportService.GetRangeReportAsync(fromDate, toDate, ct));
+
     [HttpGet("backup")]
     [RequirePermission(RolePermissionCatalog.ReportsEdit)]
     public async Task<IActionResult> DownloadBackup(CancellationToken ct)
@@ -165,17 +173,25 @@ public sealed class ReportsController(IReportService reportService) : Controller
         return File(bytes, "application/json", $"aknova-backup-{DateTime.UtcNow:yyyyMMdd}.json");
     }
 
+    private static string ResolveSuffix(DateOnly? date, int? year, int? month, DateOnly? fromDate, DateOnly? toDate) =>
+        fromDate.HasValue && toDate.HasValue
+            ? $"{fromDate.Value:yyyyMMdd}-{toDate.Value:yyyyMMdd}"
+            : date.HasValue
+                ? date.Value.ToString("yyyyMMdd")
+                : $"{year ?? DateTime.UtcNow.Year}-{month ?? DateTime.UtcNow.Month:D2}";
+
     [HttpGet("export-csv")]
     [RequirePermission(RolePermissionCatalog.ReportsView)]
     public async Task<IActionResult> ExportCsv(
         [FromQuery] DateOnly? date,
         [FromQuery] int? year,
         [FromQuery] int? month,
+        [FromQuery] DateOnly? fromDate,
+        [FromQuery] DateOnly? toDate,
         CancellationToken ct)
     {
-        var bytes = await reportService.ExportSalesCsvAsync(date, year, month, ct);
-        var suffix = date.HasValue ? date.Value.ToString("yyyyMMdd") : $"{year ?? DateTime.UtcNow.Year}-{month ?? DateTime.UtcNow.Month:D2}";
-        return File(bytes, "text/csv", $"aknova-sales-{suffix}.csv");
+        var bytes = await reportService.ExportSalesCsvAsync(date, year, month, ct, fromDate, toDate);
+        return File(bytes, "text/csv", $"aknova-sales-{ResolveSuffix(date, year, month, fromDate, toDate)}.csv");
     }
 
     [HttpGet("export-gst-csv")]
@@ -184,11 +200,12 @@ public sealed class ReportsController(IReportService reportService) : Controller
         [FromQuery] DateOnly? date,
         [FromQuery] int? year,
         [FromQuery] int? month,
+        [FromQuery] DateOnly? fromDate,
+        [FromQuery] DateOnly? toDate,
         CancellationToken ct)
     {
-        var bytes = await reportService.ExportGstSummaryCsvAsync(date, year, month, ct);
-        var suffix = date.HasValue ? date.Value.ToString("yyyyMMdd") : $"{year ?? DateTime.UtcNow.Year}-{month ?? DateTime.UtcNow.Month:D2}";
-        return File(bytes, "text/csv", $"aknova-gst-hsn-{suffix}.csv");
+        var bytes = await reportService.ExportGstSummaryCsvAsync(date, year, month, ct, fromDate, toDate);
+        return File(bytes, "text/csv", $"aknova-gst-hsn-{ResolveSuffix(date, year, month, fromDate, toDate)}.csv");
     }
 
     [HttpGet("export-b2b-csv")]
@@ -197,11 +214,12 @@ public sealed class ReportsController(IReportService reportService) : Controller
         [FromQuery] DateOnly? date,
         [FromQuery] int? year,
         [FromQuery] int? month,
+        [FromQuery] DateOnly? fromDate,
+        [FromQuery] DateOnly? toDate,
         CancellationToken ct)
     {
-        var bytes = await reportService.ExportB2BInvoicesCsvAsync(date, year, month, ct);
-        var suffix = date.HasValue ? date.Value.ToString("yyyyMMdd") : $"{year ?? DateTime.UtcNow.Year}-{month ?? DateTime.UtcNow.Month:D2}";
-        return File(bytes, "text/csv", $"aknova-b2b-gstin-{suffix}.csv");
+        var bytes = await reportService.ExportB2BInvoicesCsvAsync(date, year, month, ct, fromDate, toDate);
+        return File(bytes, "text/csv", $"aknova-b2b-gstin-{ResolveSuffix(date, year, month, fromDate, toDate)}.csv");
     }
 
     [HttpGet("export-purchase-itc-csv")]
@@ -210,11 +228,12 @@ public sealed class ReportsController(IReportService reportService) : Controller
         [FromQuery] DateOnly? date,
         [FromQuery] int? year,
         [FromQuery] int? month,
+        [FromQuery] DateOnly? fromDate,
+        [FromQuery] DateOnly? toDate,
         CancellationToken ct)
     {
-        var bytes = await reportService.ExportPurchaseItcCsvAsync(date, year, month, ct);
-        var suffix = date.HasValue ? date.Value.ToString("yyyyMMdd") : $"{year ?? DateTime.UtcNow.Year}-{month ?? DateTime.UtcNow.Month:D2}";
-        return File(bytes, "text/csv", $"aknova-purchase-itc-{suffix}.csv");
+        var bytes = await reportService.ExportPurchaseItcCsvAsync(date, year, month, ct, fromDate, toDate);
+        return File(bytes, "text/csv", $"aknova-purchase-itc-{ResolveSuffix(date, year, month, fromDate, toDate)}.csv");
     }
 
     [HttpGet("audit-logs")]

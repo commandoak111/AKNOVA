@@ -12,6 +12,8 @@ public class User : BaseEntity
     public bool IsActive { get; set; } = true;
     public int TokenVersion { get; set; } = 1;
     public string? CounterPinHash { get; set; }
+    public string? PasswordResetTokenHash { get; set; }
+    public DateTime? PasswordResetExpiresAt { get; set; }
     public DateTime? LastLoginAt { get; set; }
 
     public Business? Business { get; set; }

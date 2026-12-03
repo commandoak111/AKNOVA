@@ -258,10 +258,66 @@ public sealed class UserAndRoleSuiteTests : IDisposable
         Assert.Equal("Bala", custPage[0].Name);
     }
 
+    [Fact]
+    public async Task ForgotPassword_ResetFlow_InvalidatesOldSession_AndCustomRangeReports_WorkProperly()
+    {
+        var audit = new AuditService(_db, _tenantContext);
+        var passwordService = new PasswordService();
+        var emailSender = new StubDevEmailSender();
+        var authService = new AuthService(_db, passwordService, new DummyJwtService(), _tenantContext, audit, null, emailSender);
+
+        var reg = await authService.RegisterBusinessAsync(new RegisterBusinessRequest(
+            "Reset Flow Mart",
+            "Owner Reset",
+            "reset-owner@test.in",
+            "9876543299",
+            "Mysuru",
+            "Karnataka",
+            "OldPass@123",
+            false,
+            null,
+            "BASIC",
+            null));
+
+        var forgot = await authService.ForgotPasswordAsync(new ForgotPasswordRequest("reset-owner@test.in"));
+        Assert.False(string.IsNullOrWhiteSpace(forgot.DevResetCode));
+
+        await Assert.ThrowsAsync<DomainException>(() => authService.ResetPasswordAsync(
+            new ResetPasswordRequest("reset-owner@test.in", "WRONGCODE", "NewPass@123")));
+
+        var resetRes = await authService.ResetPasswordAsync(
+            new ResetPasswordRequest("reset-owner@test.in", forgot.DevResetCode!, "NewPass@123"));
+        Assert.Equal("reset-owner@test.in", resetRes.User.Email);
+
+        var updatedUser = await _db.Users.IgnoreQueryFilters().FirstAsync(u => u.Id == reg.User.Id);
+        Assert.Equal(2, updatedUser.TokenVersion);
+        Assert.Null(updatedUser.PasswordResetTokenHash);
+
+        var loginAfterReset = await authService.LoginAsync(new LoginRequest("reset-owner@test.in", "NewPass@123"));
+        Assert.Equal(reg.User.Id, loginAfterReset.User.Id);
+
+        _tenantContext.SetTenant(reg.User.BusinessId!.Value, reg.User.Id, reg.User.Roles);
+        var reportService = new ReportService(_db, _tenantContext);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var range = await reportService.GetRangeReportAsync(today.AddDays(-7), today);
+        Assert.Contains("–", range.PeriodLabel);
+
+        await Assert.ThrowsAsync<DomainException>(() =>
+            reportService.GetRangeReportAsync(today, today.AddDays(-1)));
+    }
+
     public void Dispose()
     {
         _db.Dispose();
         _connection.Dispose();
+    }
+
+    private sealed class StubDevEmailSender : IEmailSender
+    {
+        public bool IsConfigured => false;
+        public bool ExposeDevResetCode => true;
+        public Task SendAsync(string toEmail, string subject, string textBody, CancellationToken ct = default)
+            => Task.CompletedTask;
     }
 
     private sealed class DummyJwtService : IJwtTokenService

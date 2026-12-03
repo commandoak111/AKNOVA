@@ -51,6 +51,12 @@ Open `http://localhost:4200`:
 - `Cors__AllowedOrigins__0=https://your-domain.com`
 - `Seed__SuperAdminEmail=admin@your-domain.com`
 - `Seed__SuperAdminPassword=<strong-initial-password>`
+- `Database__MigrateOnStartup=false` *(recommended once production schema is up to date so cold starts stay fast)*
+- `Email__SmtpHost` / `Email__SmtpPort` / `Email__Username` / `Email__Password` / `Email__FromAddress` *(optional SMTP credentials for forgot-password emails)*
+
+### Health & Readiness Endpoints
+- **Liveness**: `GET /api/health` (fast ping suitable for keeping free instances awake)
+- **Readiness**: `GET /api/health/ready` (verifies live PostgreSQL connectivity via EF Core `CanConnectAsync`)
 
 ### Free / Low-Cost Hosting Options
 - **PostgreSQL**: Neon, Supabase, or self-hosted PostgreSQL 16 via Docker.

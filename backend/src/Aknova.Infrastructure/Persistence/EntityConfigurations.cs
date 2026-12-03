@@ -52,6 +52,7 @@ internal static class EntityConfigurations
             b.Property(x => x.Phone).HasMaxLength(25).IsRequired();
             b.Property(x => x.PasswordHash).HasMaxLength(500).IsRequired();
             b.Property(x => x.CounterPinHash).HasMaxLength(500);
+            b.Property(x => x.PasswordResetTokenHash).HasMaxLength(128);
             b.HasIndex(x => x.Email).IsUnique();
             b.HasIndex(x => x.BusinessId);
             b.HasOne(x => x.Business)

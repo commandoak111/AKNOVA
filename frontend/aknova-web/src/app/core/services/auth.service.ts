@@ -83,6 +83,16 @@ export class AuthService {
       .pipe(tap((res) => this.setSession(res)));
   }
 
+  forgotPassword(email: string): Observable<{ message: string; devResetCode?: string | null }> {
+    return this.http.post<{ message: string; devResetCode?: string | null }>(`${this.apiUrl}/forgot-password`, { email });
+  }
+
+  resetPassword(email: string, resetCode: string, newPassword: string): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${this.apiUrl}/reset-password`, { email, resetCode, newPassword })
+      .pipe(tap((res) => this.setSession(res)));
+  }
+
   refreshProfile(): Observable<UserProfile> {
     return this.http.get<UserProfile>(`${this.apiUrl}/me`).pipe(
       tap((user) => {

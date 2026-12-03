@@ -7,6 +7,7 @@ import { BillingApiService } from '../../../../core/services/billing-api.service
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { extractApiError } from '../../../../core/utils/api-error';
+import { createPagination } from '../../../../core/utils/pagination';
 import { Customer, InvoiceDetail, InvoiceSummary, PaymentMethod } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
@@ -85,7 +86,7 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
               </td>
             </tr>
           } @else {
-            @for (c of visibleCustomers(); track c.id) {
+            @for (c of pager.items(); track c.id) {
               <tr>
                 <td><strong>{{ c.name }}</strong></td>
                 <td>{{ c.phone }}</td>
@@ -131,6 +132,17 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
         </tbody>
       </table>
     </div>
+
+    @if (pager.totalPages() > 1) {
+      <div class="pager-bar">
+        <span>Showing {{ pager.startIndex() }}–{{ pager.endIndex() }} of {{ pager.total() }} customers</span>
+        <div class="pager-actions">
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="pager.page() <= 1" (click)="pager.prev()">Previous</button>
+          <span>Page {{ pager.page() }} / {{ pager.totalPages() }}</span>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="pager.page() >= pager.totalPages()" (click)="pager.next()">Next</button>
+        </div>
+      </div>
+    }
 
     <app-modal
       [open]="collectOpen()"
@@ -329,6 +341,8 @@ export class CustomersComponent implements OnInit {
       );
     });
   });
+
+  readonly pager = createPagination(this.visibleCustomers, 25);
 
   readonly UserPlus = UserPlus;
   readonly Pencil = Pencil;

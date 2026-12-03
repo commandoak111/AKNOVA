@@ -282,6 +282,10 @@ export class BusinessSettingsComponent implements OnInit {
     return this.auth.hasPermission('settings.edit');
   }
 
+  hasUnsavedChanges(): boolean {
+    return this.form.dirty && this.canEdit;
+  }
+
   readonly activeTab = signal<SettingsTab>('profile');
   readonly loading = signal(true);
   readonly saving = signal(false);

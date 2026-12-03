@@ -556,6 +556,10 @@ export class UsersComponent implements OnInit {
     return this.auth.hasPermission('users.edit');
   }
 
+  hasUnsavedChanges(): boolean {
+    return this.permissionsDirty() && this.canEditUsers;
+  }
+
   readonly form = this.fb.nonNullable.group({
     fullName: ['', [Validators.required]],
     email: ['', [Validators.required, Validators.email]],

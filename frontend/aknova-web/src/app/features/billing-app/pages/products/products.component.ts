@@ -6,6 +6,7 @@ import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { BulkProductImportItem, BulkProductImportResult, Category, Product, ProductBatch, StarterPack } from '../../../../core/models/api.models';
 import { extractApiError } from '../../../../core/utils/api-error';
+import { createPagination } from '../../../../core/utils/pagination';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-import';
@@ -109,7 +110,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
               </td>
             </tr>
           } @else {
-            @for (p of visibleProducts(); track p.id) {
+            @for (p of pager.items(); track p.id) {
               <tr>
                 <td>
                   <strong>{{ p.name }}</strong>
@@ -161,6 +162,17 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         </tbody>
       </table>
     </div>
+
+    @if (pager.totalPages() > 1) {
+      <div class="pager-bar no-print">
+        <span>Showing {{ pager.startIndex() }}–{{ pager.endIndex() }} of {{ pager.total() }} products</span>
+        <div class="pager-actions">
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="pager.page() <= 1" (click)="pager.prev()">Previous</button>
+          <span>Page {{ pager.page() }} / {{ pager.totalPages() }}</span>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="pager.page() >= pager.totalPages()" (click)="pager.next()">Next</button>
+        </div>
+      </div>
+    }
 
     <app-modal [open]="modalOpen()" [title]="editingId() ? 'Edit Product' : 'Add Product'" maxWidth="640px" (closed)="modalOpen.set(false)">
       <form [formGroup]="form" (ngSubmit)="save()">
@@ -536,6 +548,8 @@ export class ProductsComponent implements OnInit {
       );
     });
   });
+
+  readonly pager = createPagination(this.visibleProducts, 25);
 
   readonly PackagePlus = PackagePlus;
   readonly Pencil = Pencil;

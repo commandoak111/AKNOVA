@@ -1,0 +1,50 @@
+using System.Net;
+using System.Net.Mail;
+using Aknova.Application.Common;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+
+namespace Aknova.Infrastructure.Identity;
+
+/// <summary>
+/// Sends transactional emails over SMTP when configured; logs safely in local development when omitted.
+/// </summary>
+public sealed class SmtpEmailSender(
+    IConfiguration configuration,
+    ILogger<SmtpEmailSender> logger) : IEmailSender
+{
+    private readonly string? _host = configuration["Email:SmtpHost"];
+
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(_host);
+
+    public bool ExposeDevResetCode =>
+        string.Equals(configuration["ASPNETCORE_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase);
+
+    public async Task SendAsync(string toEmail, string subject, string textBody, CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+        {
+            logger.LogInformation("SMTP not configured; skipping email to {Email} ({Subject}).", toEmail, subject);
+            return;
+        }
+
+        var port = configuration.GetValue("Email:SmtpPort", 587);
+        var from = configuration["Email:FromAddress"] ?? "noreply@aknova.in";
+        var username = configuration["Email:Username"];
+        var password = configuration["Email:Password"];
+        var enableSsl = configuration.GetValue("Email:EnableSsl", true);
+
+        using var message = new MailMessage(from, toEmail, subject, textBody);
+        using var client = new SmtpClient(_host, port)
+        {
+            EnableSsl = enableSsl
+        };
+        if (!string.IsNullOrWhiteSpace(username))
+        {
+            client.Credentials = new NetworkCredential(username, password);
+        }
+
+        await client.SendMailAsync(message, ct);
+    }
+}

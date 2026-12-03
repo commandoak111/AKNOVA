@@ -13,10 +13,11 @@ public interface IReportService
 {
     Task<SalesReportDto> GetDailyReportAsync(DateOnly date, CancellationToken ct = default);
     Task<SalesReportDto> GetMonthlyReportAsync(int year, int month, CancellationToken ct = default);
-    Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default);
-    Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default);
-    Task<byte[]> ExportB2BInvoicesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default);
-    Task<byte[]> ExportPurchaseItcCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default);
+    Task<SalesReportDto> GetRangeReportAsync(DateOnly fromDate, DateOnly toDate, CancellationToken ct = default);
+    Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null);
+    Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null);
+    Task<byte[]> ExportB2BInvoicesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null);
+    Task<byte[]> ExportPurchaseItcCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null);
     Task<IReadOnlyList<AuditLogDto>> GetAuditLogsAsync(CancellationToken ct = default);
     Task<byte[]> ExportTenantBackupJsonAsync(CancellationToken ct = default);
 }
@@ -51,13 +52,43 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return await BuildReportAsync(label, start, end, tz, ct);
     }
 
+    public async Task<SalesReportDto> GetRangeReportAsync(DateOnly fromDate, DateOnly toDate, CancellationToken ct = default)
+    {
+        if (toDate < fromDate)
+            throw new DomainException("End date must be on or after start date.");
+        if (toDate.DayNumber - fromDate.DayNumber > 366)
+            throw new DomainException("Custom report range cannot exceed 366 days.");
+
+        var tz = await GetBusinessTimeZoneAsync(ct);
+        var (start, _) = TimeZoneHelper.GetLocalDayRangeUtc(fromDate, tz);
+        var (_, end) = TimeZoneHelper.GetLocalDayRangeUtc(toDate, tz);
+        var label = fromDate == toDate
+            ? fromDate.ToString("dd MMM yyyy")
+            : $"{fromDate:dd MMM yyyy} – {toDate:dd MMM yyyy}";
+        return await BuildReportAsync(label, start, end, tz, ct);
+    }
+
     private async Task<(TimeZoneInfo Tz, DateTime StartUtc, DateTime EndUtc)> ResolveDateRangeAsync(
         DateOnly? date,
         int? year,
         int? month,
-        CancellationToken ct)
+        DateOnly? fromDate = null,
+        DateOnly? toDate = null,
+        CancellationToken ct = default)
     {
         var tz = await GetBusinessTimeZoneAsync(ct);
+        if (fromDate.HasValue && toDate.HasValue)
+        {
+            if (toDate.Value < fromDate.Value)
+                throw new DomainException("End date must be on or after start date.");
+            if (toDate.Value.DayNumber - fromDate.Value.DayNumber > 366)
+                throw new DomainException("Custom export range cannot exceed 366 days.");
+
+            var (rs, _) = TimeZoneHelper.GetLocalDayRangeUtc(fromDate.Value, tz);
+            var (_, re) = TimeZoneHelper.GetLocalDayRangeUtc(toDate.Value, tz);
+            return (tz, rs, re);
+        }
+
         if (date.HasValue)
         {
             var (s, e) = TimeZoneHelper.GetLocalDayRangeUtc(date.Value, tz);
@@ -69,9 +100,9 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return (tz, ms, me);
     }
 
-    public async Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default)
+    public async Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null)
     {
-        var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, ct);
+        var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
         var invoices = await db.Invoices
             .Include(i => i.Customer)
@@ -96,9 +127,9 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
-    public async Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default)
+    public async Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null)
     {
-        var (_, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, ct);
+        var (_, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
         var activeInvoices = await db.Invoices
             .Include(i => i.Items)
@@ -144,9 +175,9 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
-    public async Task<byte[]> ExportB2BInvoicesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default)
+    public async Task<byte[]> ExportB2BInvoicesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null)
     {
-        var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, ct);
+        var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
         var invoices = await db.Invoices
             .Include(i => i.Customer)
@@ -177,9 +208,9 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
-    public async Task<byte[]> ExportPurchaseItcCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default)
+    public async Task<byte[]> ExportPurchaseItcCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null)
     {
-        var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, ct);
+        var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
         var bills = await db.PurchaseBills
             .Include(b => b.Supplier)
@@ -281,6 +312,7 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         tenantContext.RequireBusinessId();
 
         var invoices = await db.Invoices
+            .AsNoTracking()
             .Include(i => i.Items)
             .Include(i => i.Payments)
             .Where(i => i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc)

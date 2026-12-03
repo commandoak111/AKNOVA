@@ -51,3 +51,18 @@ public sealed record QuickSwitchCounterRequest(
     [Required, MinLength(4), MaxLength(6)] string Pin
 );
 
+public sealed record ForgotPasswordRequest(
+    [Required, EmailAddress, MaxLength(180)] string Email
+);
+
+public sealed record ForgotPasswordResponse(
+    string Message,
+    string? DevResetCode = null
+);
+
+public sealed record ResetPasswordRequest(
+    [Required, EmailAddress, MaxLength(180)] string Email,
+    [Required, MaxLength(64)] string ResetCode,
+    [Required, MinLength(8), MaxLength(100)] string NewPassword
+);
+

@@ -176,3 +176,10 @@ public interface ISessionValidationCache
     void Invalidate(Guid userId);
 }
 
+public interface IEmailSender
+{
+    bool IsConfigured { get; }
+    bool ExposeDevResetCode { get; }
+    Task SendAsync(string toEmail, string subject, string textBody, CancellationToken ct = default);
+}
+

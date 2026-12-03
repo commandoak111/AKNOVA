@@ -45,6 +45,7 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
       <div class="mode-tabs">
         <button type="button" [class.active]="mode() === 'daily'" (click)="switchMode('daily')">Daily Report</button>
         <button type="button" [class.active]="mode() === 'monthly'" (click)="switchMode('monthly')">Monthly Report</button>
+        <button type="button" [class.active]="mode() === 'range'" (click)="switchMode('range')">Custom Range</button>
       </div>
 
       @if (mode() === 'daily') {
@@ -54,7 +55,7 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
             <lucide-icon [img]="RefreshCw" [size]="16" />
           </button>
         </div>
-      } @else {
+      } @else if (mode() === 'monthly') {
         <div class="controls">
           <input type="number" class="form-control year-in" [ngModel]="selectedYear()" (ngModelChange)="selectedYear.set(+$event)" />
           <select class="form-control" [ngModel]="selectedMonth()" (ngModelChange)="selectedMonth.set(+$event)">
@@ -63,6 +64,15 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
             }
           </select>
           <button type="button" class="btn btn-primary btn-icon" appTooltip="Load Monthly Report" (click)="loadReport()">
+            <lucide-icon [img]="RefreshCw" [size]="16" />
+          </button>
+        </div>
+      } @else {
+        <div class="controls">
+          <input type="date" class="form-control" aria-label="From date" [ngModel]="rangeFrom()" (ngModelChange)="rangeFrom.set($event)" />
+          <span class="range-sep">to</span>
+          <input type="date" class="form-control" aria-label="To date" [ngModel]="rangeTo()" (ngModelChange)="rangeTo.set($event)" />
+          <button type="button" class="btn btn-primary btn-icon" appTooltip="Load Range Report" (click)="loadReport()">
             <lucide-icon [img]="RefreshCw" [size]="16" />
           </button>
         </div>
@@ -247,6 +257,7 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
     .mode-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; }
     .mode-tabs { display: flex; gap: 0.4rem; flex-wrap: wrap; button { padding: 0.45rem 0.9rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; cursor: pointer; &.active { background: #1e3a8a; border-color: #1e3a8a; color: #fff; } } }
     .controls { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; max-width: 100%; }
+    .range-sep { color: #64748b; font-size: 0.85rem; font-weight: 600; }
     .year-in { width: 96px; min-width: 80px; }
     .kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.25rem; @media (max-width: 1200px) { grid-template-columns: repeat(3, minmax(0, 1fr)); } @media (max-width: 768px) { grid-template-columns: repeat(2, minmax(0, 1fr)); } @media (max-width: 480px) { grid-template-columns: 1fr; } }
     .profit-kpi strong { color: #059669; }
@@ -272,8 +283,10 @@ export class ReportsComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
 
-  readonly mode = signal<'daily' | 'monthly'>('daily');
+  readonly mode = signal<'daily' | 'monthly' | 'range'>('daily');
   readonly selectedDate = signal(new Date().toISOString().slice(0, 10));
+  readonly rangeFrom = signal(new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10));
+  readonly rangeTo = signal(new Date().toISOString().slice(0, 10));
   readonly selectedYear = signal(new Date().getFullYear());
   readonly selectedMonth = signal(new Date().getMonth() + 1);
   readonly report = signal<SalesReport | null>(null);
@@ -324,7 +337,7 @@ export class ReportsComponent implements OnInit {
     this.loadReport();
   }
 
-  switchMode(next: 'daily' | 'monthly'): void {
+  switchMode(next: 'daily' | 'monthly' | 'range'): void {
     this.mode.set(next);
     this.loadReport();
   }
@@ -332,10 +345,13 @@ export class ReportsComponent implements OnInit {
   loadReport(): void {
     this.loading.set(true);
     this.loadError.set(false);
+    const m = this.mode();
     const req$ =
-      this.mode() === 'daily'
+      m === 'daily'
         ? this.api.getDailyReport(this.selectedDate())
-        : this.api.getMonthlyReport(this.selectedYear(), this.selectedMonth());
+        : m === 'monthly'
+          ? this.api.getMonthlyReport(this.selectedYear(), this.selectedMonth())
+          : this.api.getRangeReport(this.rangeFrom(), this.rangeTo());
 
     req$.subscribe({
       next: (res) => {
@@ -350,35 +366,40 @@ export class ReportsComponent implements OnInit {
   }
 
   exportCsv(): void {
-    this.runCsvExport('sales', (d, y, m) => this.api.exportSalesCsv(d, y, m), 'sales CSV');
+    this.runCsvExport('sales', (d, y, m, f, t) => this.api.exportSalesCsv(d, y, m, f, t), 'sales CSV');
   }
 
   exportGstCsv(): void {
-    this.runCsvExport('gst-hsn', (d, y, m) => this.api.exportGstSummaryCsv(d, y, m), 'GST HSN CSV');
+    this.runCsvExport('gst-hsn', (d, y, m, f, t) => this.api.exportGstSummaryCsv(d, y, m, f, t), 'GST HSN CSV');
   }
 
   exportB2BCsv(): void {
-    this.runCsvExport('b2b-gstin', (d, y, m) => this.api.exportB2BCsv(d, y, m), 'B2B GSTIN CSV');
+    this.runCsvExport('b2b-gstin', (d, y, m, f, t) => this.api.exportB2BCsv(d, y, m, f, t), 'B2B GSTIN CSV');
   }
 
   exportPurchaseItcCsv(): void {
-    this.runCsvExport('purchase-itc', (d, y, m) => this.api.exportPurchaseItcCsv(d, y, m), 'Purchase ITC CSV');
+    this.runCsvExport('purchase-itc', (d, y, m, f, t) => this.api.exportPurchaseItcCsv(d, y, m, f, t), 'Purchase ITC CSV');
   }
 
   private runCsvExport(
     prefix: string,
-    fetcher: (date?: string, year?: number, month?: number) => ReturnType<BillingApiService['exportSalesCsv']>,
+    fetcher: (date?: string, year?: number, month?: number, fromDate?: string, toDate?: string) => ReturnType<BillingApiService['exportSalesCsv']>,
     label: string
   ): void {
+    const mode = this.mode();
     const req$ =
-      this.mode() === 'daily'
+      mode === 'daily'
         ? fetcher(this.selectedDate())
-        : fetcher(undefined, this.selectedYear(), this.selectedMonth());
+        : mode === 'monthly'
+          ? fetcher(undefined, this.selectedYear(), this.selectedMonth())
+          : fetcher(undefined, undefined, undefined, this.rangeFrom(), this.rangeTo());
 
     const fileName =
-      this.mode() === 'daily'
+      mode === 'daily'
         ? `aknova-${prefix}-${this.selectedDate()}.csv`
-        : `aknova-${prefix}-${this.selectedYear()}-${this.selectedMonth()}.csv`;
+        : mode === 'monthly'
+          ? `aknova-${prefix}-${this.selectedYear()}-${this.selectedMonth()}.csv`
+          : `aknova-${prefix}-${this.rangeFrom()}-to-${this.rangeTo()}.csv`;
 
     req$.subscribe({
       next: (blob) => downloadBlob(blob, fileName),

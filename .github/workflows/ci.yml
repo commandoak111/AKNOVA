@@ -1,0 +1,41 @@
+name: AKNOVA CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend Build & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore & Build API
+        run: dotnet build backend/src/Aknova.API/Aknova.API.csproj -c Release -m:1
+      - name: Run Backend Unit Tests
+        run: dotnet test backend/tests/Aknova.UnitTests/Aknova.UnitTests.csproj -c Release -m:1
+
+  frontend:
+    name: Frontend Build & Karma Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/aknova-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/aknova-web/package-lock.json
+      - name: Install Dependencies
+        run: npm ci
+      - name: Production Build
+        run: npx ng build
+      - name: Unit Tests (ChromeHeadless)
+        run: npx ng test --watch=false --browsers=ChromeHeadless

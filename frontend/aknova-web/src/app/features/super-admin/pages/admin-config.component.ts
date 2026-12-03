@@ -1,7 +1,7 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, Save, PackagePlus, Pencil, Trash2, CreditCard } from 'lucide-angular';
+import { Building2, CreditCard, LucideAngularModule, Package, PackagePlus, Pencil, Save, Trash2 } from 'lucide-angular';
 import { AdminApiService } from '../../../core/services/admin-api.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -10,6 +10,8 @@ import { InrCurrencyPipe } from '../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 
+type AdminConfigTab = 'brand' | 'packages';
+
 @Component({
   selector: 'app-admin-config',
   standalone: true,
@@ -17,88 +19,111 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
   template: `
     <div class="page-head">
       <div>
-        <h1>Site Configuration, Contact Details &amp; Packages</h1>
-        <p>Manage public company contact info, announcement banner, and website packages dynamically.</p>
+        <h1>Site Settings &amp; Website Packages</h1>
+        <p>Manage public company contact info, announcement banner, and website packages.</p>
       </div>
       <a routerLink="/admin/plans" class="btn btn-outline btn-icon" appTooltip="Configure Billing SaaS Plans">
         <lucide-icon [img]="CreditCard" [size]="17" />
       </a>
     </div>
 
-    <!-- Company Brand & Contact Details -->
-    <div class="card config-card">
-      <h2>Company Brand &amp; Contact Details</h2>
-      <form [formGroup]="brandForm" (ngSubmit)="saveBrand()">
-        <div class="grid-2">
-          <div class="form-group"><label>Brand Name *</label><input type="text" class="form-control" formControlName="brandName" /></div>
-          <div class="form-group"><label>Tagline *</label><input type="text" class="form-control" formControlName="tagline" /></div>
-        </div>
-
-        <div class="grid-3">
-          <div class="form-group"><label>Contact Email *</label><input type="email" class="form-control" formControlName="email" /></div>
-          <div class="form-group"><label>Phone Display *</label><input type="text" class="form-control" formControlName="phone" /></div>
-          <div class="form-group"><label>WhatsApp Digits (with country code) *</label><input type="text" class="form-control" formControlName="whatsAppNumber" /></div>
-        </div>
-
-        <div class="grid-2">
-          <div class="form-group"><label>Office Location *</label><input type="text" class="form-control" formControlName="location" /></div>
-          <div class="form-group"><label>Business Hours *</label><input type="text" class="form-control" formControlName="businessHours" /></div>
-        </div>
-
-        <div class="form-group">
-          <label>Top Announcement Banner Text</label>
-          <input type="text" class="form-control" formControlName="announcementText" />
-        </div>
-
-        <button type="submit" class="btn btn-primary btn-icon" appTooltip="Save Brand & Contact Settings" [disabled]="savingBrand()">
-          <lucide-icon [img]="Save" [size]="17" />
-        </button>
-      </form>
-    </div>
-
-    <!-- Website Packages -->
-    <div class="section-bar">
-      <div>
-        <h2>Website Development Packages</h2>
-        <p>Displayed on Home, Website Services, Pricing, and the Interactive Quote Estimator.</p>
-      </div>
-      <button type="button" class="btn btn-primary btn-icon" appTooltip="Add Website Package" (click)="openCreatePkg()">
-        <lucide-icon [img]="PackagePlus" [size]="17" />
+    <div class="app-tabs" role="tablist" aria-label="Site settings sections">
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="activeTab() === 'brand'"
+        [class.active]="activeTab() === 'brand'"
+        (click)="activeTab.set('brand')">
+        <lucide-icon [img]="Building2" [size]="15" />
+        <span>Brand &amp; Contact Settings</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="activeTab() === 'packages'"
+        [class.active]="activeTab() === 'packages'"
+        (click)="activeTab.set('packages')">
+        <lucide-icon [img]="PackageIcon" [size]="15" />
+        <span>Website Packages</span>
+        <span class="tab-pill">{{ packages().length }}</span>
       </button>
     </div>
 
-    <div class="pkg-grid">
-      @for (pkg of packages(); track pkg.id) {
-        <div class="card pkg-card" [class.inactive]="!pkg.isActive">
-          <div class="pkg-top">
-            <div>
-              <span class="badge badge-navy">#{{ pkg.displayOrder }} &bull; {{ pkg.code }}</span>
-              @if (pkg.isPopular) { <span class="badge badge-purple">Popular</span> }
-              <h3>{{ pkg.name }}</h3>
-            </div>
-            <span class="badge" [class.badge-success]="pkg.isActive" [class.badge-neutral]="!pkg.isActive">
-              {{ pkg.isActive ? 'Active' : 'Hidden' }}
-            </span>
+    @if (activeTab() === 'brand') {
+      <div class="card config-card">
+        <h2>Company Brand &amp; Contact Details</h2>
+        <form [formGroup]="brandForm" (ngSubmit)="saveBrand()">
+          <div class="grid-2">
+            <div class="form-group"><label>Brand Name *</label><input type="text" class="form-control" formControlName="brandName" /></div>
+            <div class="form-group"><label>Tagline *</label><input type="text" class="form-control" formControlName="tagline" /></div>
           </div>
 
-          <div class="pkg-price">
-            @if (pkg.pricePrefix) { <small>{{ pkg.pricePrefix }} </small> }
-            <strong>{{ pkg.price | inr }}</strong>
+          <div class="grid-3">
+            <div class="form-group"><label>Contact Email *</label><input type="email" class="form-control" formControlName="email" /></div>
+            <div class="form-group"><label>Phone Display *</label><input type="text" class="form-control" formControlName="phone" /></div>
+            <div class="form-group"><label>WhatsApp Digits (with country code) *</label><input type="text" class="form-control" formControlName="whatsAppNumber" /></div>
           </div>
-          <p class="pkg-meta">{{ pkg.audienceLabel }} &bull; {{ pkg.deliveryEstimate }}</p>
-          <p class="pkg-tag">{{ pkg.tagline }}</p>
 
-          <div class="pkg-actions">
-            <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Website Package" (click)="openEditPkg(pkg)">
-              <lucide-icon [img]="Pencil" [size]="15" />
-            </button>
-            <button type="button" class="btn btn-danger btn-icon-sm" appTooltip="Delete Website Package" (click)="deletePkg(pkg)">
-              <lucide-icon [img]="Trash2" [size]="15" />
-            </button>
+          <div class="grid-2">
+            <div class="form-group"><label>Office Location *</label><input type="text" class="form-control" formControlName="location" /></div>
+            <div class="form-group"><label>Business Hours *</label><input type="text" class="form-control" formControlName="businessHours" /></div>
           </div>
+
+          <div class="form-group">
+            <label>Top Announcement Banner Text</label>
+            <input type="text" class="form-control" formControlName="announcementText" />
+          </div>
+
+          <button type="submit" class="btn btn-primary" [disabled]="savingBrand()">
+            <lucide-icon [img]="Save" [size]="17" />
+            <span>{{ savingBrand() ? 'Saving...' : 'Save Brand Settings' }}</span>
+          </button>
+        </form>
+      </div>
+    } @else {
+      <div class="section-bar">
+        <div>
+          <h2>Website Development Packages</h2>
+          <p>Displayed on Home, Website Services, Pricing, and the Interactive Quote Estimator.</p>
         </div>
-      }
-    </div>
+        <button type="button" class="btn btn-primary btn-icon" appTooltip="Add Website Package" (click)="openCreatePkg()">
+          <lucide-icon [img]="PackagePlus" [size]="17" />
+        </button>
+      </div>
+
+      <div class="pkg-grid">
+        @for (pkg of packages(); track pkg.id) {
+          <div class="card pkg-card" [class.inactive]="!pkg.isActive">
+            <div class="pkg-top">
+              <div>
+                <span class="badge badge-navy">#{{ pkg.displayOrder }} &bull; {{ pkg.code }}</span>
+                @if (pkg.isPopular) { <span class="badge badge-purple">Popular</span> }
+                <h3>{{ pkg.name }}</h3>
+              </div>
+              <span class="badge" [class.badge-success]="pkg.isActive" [class.badge-neutral]="!pkg.isActive">
+                {{ pkg.isActive ? 'Active' : 'Hidden' }}
+              </span>
+            </div>
+
+            <div class="pkg-price">
+              @if (pkg.pricePrefix) { <small>{{ pkg.pricePrefix }} </small> }
+              <strong>{{ pkg.price | inr }}</strong>
+            </div>
+            <p class="pkg-meta">{{ pkg.audienceLabel }} &bull; {{ pkg.deliveryEstimate }}</p>
+            <p class="pkg-tag">{{ pkg.tagline }}</p>
+
+            <div class="pkg-actions">
+              <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Website Package" (click)="openEditPkg(pkg)">
+                <lucide-icon [img]="Pencil" [size]="15" />
+              </button>
+              <button type="button" class="btn btn-danger btn-icon-sm" appTooltip="Delete Website Package" (click)="deletePkg(pkg)">
+                <lucide-icon [img]="Trash2" [size]="15" />
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+    }
 
     <app-modal [open]="pkgModalOpen()" [title]="editingPkgId() ? 'Edit Website Package' : 'Add Website Package'" maxWidth="620px" (closed)="pkgModalOpen.set(false)">
       <form [formGroup]="pkgForm" (ngSubmit)="savePkg()">
@@ -157,6 +182,7 @@ export class AdminConfigComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
 
+  readonly activeTab = signal<AdminConfigTab>('brand');
   readonly packages = signal<WebsitePackageConfig[]>([]);
   readonly savingBrand = signal(false);
   readonly pkgModalOpen = signal(false);
@@ -168,6 +194,8 @@ export class AdminConfigComponent implements OnInit {
   readonly Pencil = Pencil;
   readonly Trash2 = Trash2;
   readonly CreditCard = CreditCard;
+  readonly Building2 = Building2;
+  readonly PackageIcon = Package;
 
   readonly brandForm = this.fb.nonNullable.group({
     brandName: ['', [Validators.required]],

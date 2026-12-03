@@ -48,7 +48,7 @@ public sealed record UpdateBusinessSettingsRequest(
     [MaxLength(100)] string? UpiId = null,
     bool EnableLoyaltyPoints = true,
     [Range(0, 100)] decimal LoyaltyEarnPer100 = 1m,
-    [Range(0.01, 1000)] decimal LoyaltyPointValue = 1m,
+    [Range(0, 1000)] decimal LoyaltyPointValue = 1m,
     [Range(0, 100)] decimal MaxCashierDiscountPercent = 10m,
     [MaxLength(20)] string? ManagerOverridePin = null
 );

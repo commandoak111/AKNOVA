@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, ArrowUpDown, AlertTriangle, PackagePlus, Search, X, RefreshCw, Sparkles } from 'lucide-angular';
+import { LucideAngularModule, ArrowUpDown, AlertTriangle, PackagePlus, Search, X, RefreshCw, Sparkles, ClipboardList } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -9,6 +9,8 @@ import { AiInsights, AiReorderPrediction, Product, StockTransaction } from '../.
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
+
+type InventoryTab = 'ledger' | 'low-stock' | 'ai-advisor';
 
 @Component({
   selector: 'app-inventory',
@@ -18,7 +20,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     <div class="page-head">
       <div>
         <h1>Inventory Management</h1>
-        <p>Monitor low-stock alerts, record purchase inward, and review the full stock ledger.</p>
+        <p>Review the stock ledger, low-stock alerts, and AI reorder forecasts.</p>
       </div>
       @if (canEdit) {
         <button type="button" class="btn btn-primary btn-icon" appTooltip="Manual Stock Adjustment" (click)="openAdjust()">
@@ -27,139 +29,182 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       }
     </div>
 
-    @if (aiInsights()) {
-      <div class="card ai-inv-box">
-        <div class="ai-inv-head">
-          <div class="ai-inv-title">
-            <lucide-icon [img]="Sparkles" [size]="17" />
-            <div>
-              <h2>AI Velocity Reorder Advisor &amp; Idle Stock</h2>
-              <p>Predicted stockouts based on last 30 days sales velocity and slow-moving working capital.</p>
-            </div>
-          </div>
-          @if (aiInsights()!.slowMovingItems.length > 0) {
-            <span class="badge badge-warning">
-              {{ aiInsights()!.slowMovingItems.length }} Idle SKU(s) • {{ slowCapitalTotal() | inr:true }} locked
-            </span>
-          }
-        </div>
+    <div class="app-tabs" role="tablist" aria-label="Inventory sections">
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="activeTab() === 'ledger'"
+        [class.active]="activeTab() === 'ledger'"
+        (click)="activeTab.set('ledger')">
+        <lucide-icon [img]="ClipboardList" [size]="15" />
+        <span>Stock Ledger</span>
+        <span class="tab-pill">{{ visibleTransactions().length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="activeTab() === 'low-stock'"
+        [class.active]="activeTab() === 'low-stock'"
+        (click)="activeTab.set('low-stock')">
+        <lucide-icon [img]="AlertTriangle" [size]="15" />
+        <span>Low-Stock Alerts</span>
+        <span class="tab-pill">{{ lowStock().length }}</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        [attr.aria-selected]="activeTab() === 'ai-advisor'"
+        [class.active]="activeTab() === 'ai-advisor'"
+        (click)="activeTab.set('ai-advisor')">
+        <lucide-icon [img]="Sparkles" [size]="15" />
+        <span>AI Reorder Advisor</span>
+        <span class="tab-pill">{{ aiInsights()?.reorderPredictions?.length || 0 }}</span>
+      </button>
+    </div>
 
-        @if (aiInsights()!.reorderPredictions.length === 0) {
-          <p class="empty">AI predicts all active items have at least 14 days of stock cover.</p>
-        } @else {
-          <div class="ai-reorder-grid">
-            @for (pred of aiInsights()!.reorderPredictions; track pred.productId) {
-              <div class="ai-reorder-pill" [class]="'ai-reorder-pill urg-' + pred.urgency.toLowerCase()">
-                <div class="ai-reorder-info">
-                  <div class="top-row">
-                    <strong>{{ pred.productName }}</strong>
-                    <span class="badge" [class.badge-danger]="pred.urgency === 'Critical'" [class.badge-warning]="pred.urgency === 'Soon'" [class.badge-navy]="pred.urgency === 'Watch'">
-                      {{ pred.urgency }}
-                    </span>
-                  </div>
-                  <small>
-                    Stock: {{ pred.currentStock }} {{ pred.unit }}
-                    • {{ pred.averageDailyUnits }}/day
-                    • {{ pred.estimatedDaysLeft !== null && pred.estimatedDaysLeft !== undefined ? '~' + pred.estimatedDaysLeft + 'd left' : 'Below threshold' }}
-                  </small>
-                  <small class="suggest-line">Suggest +{{ pred.suggestedOrderQty }} {{ pred.unit }} (Est. {{ pred.estimatedRestockCost | inr:true }})</small>
+    @switch (activeTab()) {
+      @case ('ai-advisor') {
+        @if (aiInsights()) {
+          <div class="card ai-inv-box">
+            <div class="ai-inv-head">
+              <div class="ai-inv-title">
+                <lucide-icon [img]="Sparkles" [size]="17" />
+                <div>
+                  <h2>AI Velocity Reorder Advisor &amp; Idle Stock</h2>
+                  <p>Predicted stockouts based on last 30 days sales velocity and slow-moving working capital.</p>
                 </div>
-                <button type="button" class="btn btn-primary btn-icon-sm" appTooltip="Restock AI Suggested Qty" (click)="openAiRestock(pred)">
-                  <lucide-icon [img]="PackagePlus" [size]="15" />
-                </button>
+              </div>
+              @if (aiInsights()!.slowMovingItems.length > 0) {
+                <span class="badge badge-warning">
+                  {{ aiInsights()!.slowMovingItems.length }} Idle SKU(s) • {{ slowCapitalTotal() | inr:true }} locked
+                </span>
+              }
+            </div>
+
+            @if (aiInsights()!.reorderPredictions.length === 0) {
+              <p class="empty">AI predicts all active items have at least 14 days of stock cover.</p>
+            } @else {
+              <div class="ai-reorder-grid">
+                @for (pred of aiInsights()!.reorderPredictions; track pred.productId) {
+                  <div class="ai-reorder-pill" [class]="'ai-reorder-pill urg-' + pred.urgency.toLowerCase()">
+                    <div class="ai-reorder-info">
+                      <div class="top-row">
+                        <strong>{{ pred.productName }}</strong>
+                        <span class="badge" [class.badge-danger]="pred.urgency === 'Critical'" [class.badge-warning]="pred.urgency === 'Soon'" [class.badge-navy]="pred.urgency === 'Watch'">
+                          {{ pred.urgency }}
+                        </span>
+                      </div>
+                      <small>
+                        Stock: {{ pred.currentStock }} {{ pred.unit }}
+                        • {{ pred.averageDailyUnits }}/day
+                        • {{ pred.estimatedDaysLeft !== null && pred.estimatedDaysLeft !== undefined ? '~' + pred.estimatedDaysLeft + 'd left' : 'Below threshold' }}
+                      </small>
+                      <small class="suggest-line">Suggest +{{ pred.suggestedOrderQty }} {{ pred.unit }} (Est. {{ pred.estimatedRestockCost | inr:true }})</small>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-icon-sm" appTooltip="Restock AI Suggested Qty" (click)="openAiRestock(pred)">
+                      <lucide-icon [img]="PackagePlus" [size]="15" />
+                    </button>
+                  </div>
+                }
               </div>
             }
           </div>
+        } @else {
+          <div class="card"><p class="empty">Loading AI inventory advisor...</p></div>
         }
-      </div>
-    }
+      }
 
-    <div class="card low-box">
-      <h2>Low-Stock Alerts ({{ lowStock().length }})</h2>
-      @if (lowStock().length === 0) {
-        <p class="empty">All products are healthy above reorder levels.</p>
-      } @else {
-        <div class="low-grid">
-          @for (p of lowStock(); track p.id) {
-            <div class="low-pill">
-              <div>
-                <strong>{{ p.name }}</strong>
-                <small>Current: {{ p.currentStock }} / Reorder: {{ p.reorderLevel }} {{ p.unit }}</small>
-              </div>
-              <button type="button" class="btn btn-primary btn-icon-sm" appTooltip="Restock This Product" (click)="openRestock(p)">
-                <lucide-icon [img]="PackagePlus" [size]="15" />
-              </button>
+      @case ('low-stock') {
+        <div class="card low-box">
+          <h2>Low-Stock Alerts ({{ lowStock().length }})</h2>
+          @if (lowStock().length === 0) {
+            <p class="empty">All products are healthy above reorder levels.</p>
+          } @else {
+            <div class="low-grid">
+              @for (p of lowStock(); track p.id) {
+                <div class="low-pill">
+                  <div>
+                    <strong>{{ p.name }}</strong>
+                    <small>Current: {{ p.currentStock }} / Reorder: {{ p.reorderLevel }} {{ p.unit }}</small>
+                  </div>
+                  <button type="button" class="btn btn-primary btn-icon-sm" appTooltip="Restock This Product" (click)="openRestock(p)">
+                    <lucide-icon [img]="PackagePlus" [size]="15" />
+                  </button>
+                </div>
+              }
             </div>
           }
         </div>
       }
-    </div>
 
-    <div class="ledger-head">
-      <h2>Stock Ledger</h2>
-      <div class="ledger-search">
-        <lucide-icon [img]="Search" [size]="15" class="search-icon" />
-        <input
-          type="text"
-          class="form-control"
-          placeholder="Filter by product, type, user, or notes..."
-          [ngModel]="ledgerSearch()"
-          (ngModelChange)="ledgerSearch.set($event)" />
-        @if (ledgerSearch()) {
-          <button type="button" class="clear-btn" (click)="ledgerSearch.set('')" aria-label="Clear search">
-            <lucide-icon [img]="X" [size]="13" />
-          </button>
-        }
-      </div>
-    </div>
-
-    <div class="table-wrapper">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Product</th>
-            <th>Type</th>
-            <th>Change</th>
-            <th>Stock After</th>
-            <th>User</th>
-            <th>Notes</th>
-          </tr>
-        </thead>
-        <tbody>
-          @if (loading()) {
-            @for (n of [1, 2, 3, 4]; track n) {
-              <tr><td colspan="7"><div class="skeleton skeleton-line"></div></td></tr>
+      @default {
+        <div class="ledger-head">
+          <h2>Stock Ledger</h2>
+          <div class="ledger-search">
+            <lucide-icon [img]="Search" [size]="15" class="search-icon" />
+            <input
+              type="text"
+              class="form-control"
+              placeholder="Filter by product, type, user, or notes..."
+              [ngModel]="ledgerSearch()"
+              (ngModelChange)="ledgerSearch.set($event)" />
+            @if (ledgerSearch()) {
+              <button type="button" class="clear-btn" (click)="ledgerSearch.set('')" aria-label="Clear search">
+                <lucide-icon [img]="X" [size]="13" />
+              </button>
             }
-          } @else if (loadError()) {
-            <tr>
-              <td colspan="7" class="empty-row">
-                Could not load stock ledger.
-                <button type="button" class="btn btn-outline btn-icon-sm" style="margin-left: 0.5rem" appTooltip="Retry Loading Stock Ledger" (click)="load()">
-                  <lucide-icon [img]="RefreshCw" [size]="14" />
-                </button>
-              </td>
-            </tr>
-          } @else {
-            @for (tx of visibleTransactions(); track tx.id) {
+          </div>
+        </div>
+
+        <div class="table-wrapper">
+          <table class="data-table">
+            <thead>
               <tr>
-                <td>{{ tx.createdAt | date:'dd MMM yyyy, h:mm a' }}</td>
-                <td><strong>{{ tx.productName }}</strong></td>
-                <td><span class="badge badge-navy">{{ tx.transactionType }}</span></td>
-                <td [class.pos]="tx.quantityDelta > 0" [class.neg]="tx.quantityDelta < 0">
-                  <strong>{{ tx.quantityDelta > 0 ? '+' : '' }}{{ tx.quantityDelta }}</strong>
-                </td>
-                <td>{{ tx.stockAfter }}</td>
-                <td>{{ tx.createdByName }}</td>
-                <td>{{ tx.notes || '—' }}</td>
+                <th>Date</th>
+                <th>Product</th>
+                <th>Type</th>
+                <th>Change</th>
+                <th>Stock After</th>
+                <th>User</th>
+                <th>Notes</th>
               </tr>
-            } @empty {
-              <tr><td colspan="7" class="empty-row">No matching stock transactions.</td></tr>
-            }
-          }
-        </tbody>
-      </table>
-    </div>
+            </thead>
+            <tbody>
+              @if (loading()) {
+                @for (n of [1, 2, 3, 4]; track n) {
+                  <tr><td colspan="7"><div class="skeleton skeleton-line"></div></td></tr>
+                }
+              } @else if (loadError()) {
+                <tr>
+                  <td colspan="7" class="empty-row">
+                    Could not load stock ledger.
+                    <button type="button" class="btn btn-outline btn-icon-sm" style="margin-left: 0.5rem" appTooltip="Retry Loading Stock Ledger" (click)="load()">
+                      <lucide-icon [img]="RefreshCw" [size]="14" />
+                    </button>
+                  </td>
+                </tr>
+              } @else {
+                @for (tx of visibleTransactions(); track tx.id) {
+                  <tr>
+                    <td>{{ tx.createdAt | date:'dd MMM yyyy, h:mm a' }}</td>
+                    <td><strong>{{ tx.productName }}</strong></td>
+                    <td><span class="badge badge-navy">{{ tx.transactionType }}</span></td>
+                    <td [class.pos]="tx.quantityDelta > 0" [class.neg]="tx.quantityDelta < 0">
+                      <strong>{{ tx.quantityDelta > 0 ? '+' : '' }}{{ tx.quantityDelta }}</strong>
+                    </td>
+                    <td>{{ tx.stockAfter }}</td>
+                    <td>{{ tx.createdByName }}</td>
+                    <td>{{ tx.notes || '—' }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="7" class="empty-row">No matching stock transactions.</td></tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
 
     <app-modal [open]="adjustOpen()" title="Manual Stock Adjustment" (closed)="adjustOpen.set(false)">
       <form [formGroup]="form" (ngSubmit)="submitAdjustment()">
@@ -277,6 +322,7 @@ export class InventoryComponent implements OnInit {
     return this.auth.hasPermission('inventory.edit');
   }
 
+  readonly activeTab = signal<InventoryTab>('ledger');
   readonly lowStock = signal<Product[]>([]);
   readonly products = signal<Product[]>([]);
   readonly transactions = signal<StockTransaction[]>([]);
@@ -310,6 +356,7 @@ export class InventoryComponent implements OnInit {
   readonly X = X;
   readonly RefreshCw = RefreshCw;
   readonly Sparkles = Sparkles;
+  readonly ClipboardList = ClipboardList;
 
   readonly form = this.fb.nonNullable.group({
     productId: ['', [Validators.required]],

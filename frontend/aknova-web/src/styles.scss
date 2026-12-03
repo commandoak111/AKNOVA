@@ -306,7 +306,8 @@ img {
     @include focus-ring;
   }
 
-  &.is-invalid {
+  &.is-invalid,
+  &.ng-invalid.ng-touched {
     border-color: $color-danger;
   }
 }
@@ -463,5 +464,62 @@ table.data-table {
   &.visible {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+.app-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.32rem;
+  border-radius: 12px;
+  background: #e2e8f0;
+  margin-bottom: 1.15rem;
+  max-width: 100%;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.5rem 0.9rem;
+    border-radius: 9px;
+    border: none;
+    background: transparent;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #475569;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+
+    &:hover {
+      color: #0f172a;
+    }
+
+    &.active {
+      background: #ffffff;
+      color: #1e3a8a;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    }
+
+    .tab-pill {
+      padding: 0.08rem 0.45rem;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: #334155;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    &.active .tab-pill {
+      background: #dbeafe;
+      color: #1e3a8a;
+    }
+
+    .tab-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #dc2626;
+    }
   }
 }

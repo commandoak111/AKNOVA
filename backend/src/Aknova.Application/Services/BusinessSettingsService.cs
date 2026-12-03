@@ -38,6 +38,11 @@ public sealed class BusinessSettingsService(
             throw new DomainException("GSTIN is required when GST registration is enabled.");
         }
 
+        if (request.EnableLoyaltyPoints && request.LoyaltyPointValue <= 0m)
+        {
+            throw new DomainException("Value per point must be greater than ₹0 when loyalty points are enabled.");
+        }
+
         var settings = await db.BusinessSettings
             .Include(s => s.Business)
             .FirstOrDefaultAsync(s => s.BusinessId == businessId, ct)

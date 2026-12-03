@@ -23,7 +23,8 @@ public sealed class AuthService(
     IPasswordService passwordService,
     IJwtTokenService jwtService,
     ITenantContext tenantContext,
-    IAuditService auditService) : IAuthService
+    IAuditService auditService,
+    ISessionValidationCache? sessionCache = null) : IAuthService
 {
     public async Task<AuthResponse> RegisterBusinessAsync(RegisterBusinessRequest request, CancellationToken ct = default)
     {
@@ -285,6 +286,7 @@ public sealed class AuthService(
         user.PasswordHash = passwordService.HashPassword(user, request.NewPassword);
         user.TokenVersion += 1;
         await db.SaveChangesAsync(ct);
+        sessionCache?.Invalidate(user.Id);
 
         await auditService.LogAsync("OwnPasswordChanged", nameof(User), user.Id.ToString(), null,
             new { user.Email }, user.BusinessId, ct);

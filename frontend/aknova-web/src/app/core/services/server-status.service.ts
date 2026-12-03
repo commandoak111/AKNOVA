@@ -3,22 +3,38 @@ import { Injectable, computed, signal } from '@angular/core';
 @Injectable({ providedIn: 'root' })
 export class ServerStatusService {
   private readonly _activeRequests = signal(0);
+  private readonly _isNavigating = signal(false);
+  private readonly _showBusyPill = signal(false);
   private readonly _isSlowWake = signal(false);
   private readonly _isRetrying = signal(false);
   private readonly _connectionIssue = signal(false);
   private readonly _recoveryTick = signal(0);
 
+  private busyTimer: ReturnType<typeof setTimeout> | null = null;
   private slowTimer: ReturnType<typeof setTimeout> | null = null;
   private hadIssueOrSlow = false;
 
+  readonly isLoading = computed(() => this._activeRequests() > 0 || this._isNavigating());
+  readonly showLoadingPill = computed(() => this.isLoading() && this._showBusyPill() && !this.isBannerVisible());
   readonly isSlowWake = this._isSlowWake.asReadonly();
   readonly isRetrying = this._isRetrying.asReadonly();
   readonly connectionIssue = this._connectionIssue.asReadonly();
   readonly recoveryTick = this._recoveryTick.asReadonly();
   readonly isBannerVisible = computed(() => this._isSlowWake() || this._connectionIssue());
 
+  setNavigating(navigating: boolean): void {
+    this._isNavigating.set(navigating);
+    if (navigating) {
+      this.scheduleBusyPill();
+    } else if (this._activeRequests() === 0) {
+      this.clearBusyTimer();
+      this._showBusyPill.set(false);
+    }
+  }
+
   trackStart(): void {
     this._activeRequests.update((n) => n + 1);
+    this.scheduleBusyPill();
 
     if (!this.slowTimer && !this._isSlowWake()) {
       this.slowTimer = setTimeout(() => {
@@ -64,11 +80,33 @@ export class ServerStatusService {
       this.clearSlowTimer();
       this._isSlowWake.set(false);
       this._isRetrying.set(false);
+      if (!this._isNavigating()) {
+        this.clearBusyTimer();
+        this._showBusyPill.set(false);
+      }
     }
   }
 
   dismissIssue(): void {
     this._connectionIssue.set(false);
+  }
+
+  private scheduleBusyPill(): void {
+    if (!this.busyTimer && !this._showBusyPill()) {
+      this.busyTimer = setTimeout(() => {
+        this.busyTimer = null;
+        if (this.isLoading()) {
+          this._showBusyPill.set(true);
+        }
+      }, 350);
+    }
+  }
+
+  private clearBusyTimer(): void {
+    if (this.busyTimer) {
+      clearTimeout(this.busyTimer);
+      this.busyTimer = null;
+    }
   }
 
   private clearSlowTimer(): void {

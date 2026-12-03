@@ -290,6 +290,7 @@ public sealed class BillingService(
     {
         tenantContext.RequireBusinessId();
         var query = db.Invoices
+            .AsNoTracking()
             .Include(i => i.Customer)
             .Include(i => i.Payments)
             .AsQueryable();

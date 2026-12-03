@@ -1,5 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router } from '@angular/router';
 import { LucideAngularModule, Loader2, WifiOff, RefreshCw, X } from 'lucide-angular';
 import { ServerStatusService } from '../../../core/services/server-status.service';
 import { environment } from '../../../../environments/environment';
@@ -9,6 +11,19 @@ import { environment } from '../../../../environments/environment';
   standalone: true,
   imports: [LucideAngularModule],
   template: `
+    @if (status.isLoading() || pinging()) {
+      <div class="global-progress no-print" role="progressbar" aria-label="Loading data">
+        <div class="global-progress-bar"></div>
+      </div>
+    }
+
+    @if (status.showLoadingPill()) {
+      <div class="loading-pill no-print" role="status" aria-live="polite">
+        <lucide-icon [img]="Loader2" [size]="14" class="spin" />
+        <span>Loading data...</span>
+      </div>
+    }
+
     @if (status.isBannerVisible()) {
       <div
         class="wake-banner no-print"
@@ -41,6 +56,45 @@ import { environment } from '../../../../environments/environment';
     }
   `,
   styles: [`
+    .global-progress {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      z-index: 2200;
+      background: rgba(37, 99, 235, 0.14);
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .global-progress-bar {
+      width: 40%;
+      height: 100%;
+      background: linear-gradient(90deg, #2563eb, #0ea5e9, #3b82f6);
+      border-radius: 999px;
+      animation: global-progress-slide 1.15s ease-in-out infinite;
+    }
+
+    .loading-pill {
+      position: fixed;
+      top: 0.75rem;
+      right: 1rem;
+      z-index: 1550;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.42rem 0.85rem;
+      border-radius: 999px;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 0.78rem;
+      font-weight: 600;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+      pointer-events: none;
+      animation: pill-fade-in 0.15s ease-out;
+    }
+
     .wake-banner {
       position: fixed;
       bottom: 1rem;
@@ -120,11 +174,23 @@ import { environment } from '../../../../environments/environment';
       from { opacity: 0; transform: translate(-50%, 10px); }
       to { opacity: 1; transform: translate(-50%, 0); }
     }
+
+    @keyframes global-progress-slide {
+      0% { transform: translateX(-110%); }
+      50% { transform: translateX(95%); }
+      100% { transform: translateX(260%); }
+    }
+
+    @keyframes pill-fade-in {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
   `]
 })
 export class ServerWakeBannerComponent {
   readonly status = inject(ServerStatusService);
   private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
 
   readonly pinging = signal(false);
 
@@ -132,6 +198,20 @@ export class ServerWakeBannerComponent {
   readonly WifiOff = WifiOff;
   readonly RefreshCw = RefreshCw;
   readonly X = X;
+
+  constructor() {
+    this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
+      if (event instanceof NavigationStart) {
+        this.status.setNavigating(true);
+      } else if (
+        event instanceof NavigationEnd ||
+        event instanceof NavigationCancel ||
+        event instanceof NavigationError
+      ) {
+        this.status.setNavigating(false);
+      }
+    });
+  }
 
   retryHealthCheck(): void {
     if (this.pinging()) return;

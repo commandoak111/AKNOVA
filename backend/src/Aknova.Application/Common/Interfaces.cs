@@ -168,3 +168,11 @@ public interface IAiLlmClient
     Task<string?> GenerateTextAsync(string systemPrompt, string userPrompt, CancellationToken ct = default);
 }
 
+public sealed record UserSessionState(bool IsActive, int TokenVersion);
+
+public interface ISessionValidationCache
+{
+    Task<UserSessionState?> GetOrFetchAsync(Guid userId, Func<Task<UserSessionState?>> loader);
+    void Invalidate(Guid userId);
+}
+

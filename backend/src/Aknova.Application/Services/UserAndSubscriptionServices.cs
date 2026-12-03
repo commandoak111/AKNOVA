@@ -24,13 +24,15 @@ public sealed class TenantUserService(
     IAppDbContext db,
     ITenantContext tenantContext,
     IPasswordService passwordService,
-    IAuditService auditService) : ITenantUserService
+    IAuditService auditService,
+    ISessionValidationCache? sessionCache = null) : ITenantUserService
 {
     public async Task<IReadOnlyList<TenantUserDto>> GetAllAsync(CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
 
         var users = await db.Users
+            .AsNoTracking()
             .Where(u => u.BusinessId == businessId)
             .Include(u => u.UserRoles)
                 .ThenInclude(ur => ur.Role)
@@ -198,6 +200,10 @@ public sealed class TenantUserService(
         }
 
         await db.SaveChangesAsync(ct);
+        if (roleChanged)
+        {
+            sessionCache?.Invalidate(user.Id);
+        }
         await auditService.LogAsync("StaffUserUpdated", nameof(User), user.Id.ToString(), null,
             new { user.FullName, user.Phone, OldRole = existingRole, NewRole = nextRole.Name }, businessId, ct);
 
@@ -216,6 +222,7 @@ public sealed class TenantUserService(
         user.PasswordHash = passwordService.HashPassword(user, request.NewPassword);
         user.TokenVersion += 1;
         await db.SaveChangesAsync(ct);
+        sessionCache?.Invalidate(user.Id);
 
         await auditService.LogAsync("StaffPasswordReset", nameof(User), user.Id.ToString(), null,
             new { user.Email }, businessId, ct);
@@ -251,6 +258,7 @@ public sealed class TenantUserService(
 
         user.IsActive = request.IsActive;
         await db.SaveChangesAsync(ct);
+        sessionCache?.Invalidate(user.Id);
 
         await auditService.LogAsync("StaffUserStatusUpdated", nameof(User), user.Id.ToString(),
             null, new { user.Email, user.IsActive }, businessId, ct);

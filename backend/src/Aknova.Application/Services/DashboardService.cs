@@ -17,6 +17,7 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
         var businessId = tenantContext.RequireBusinessId();
 
         var tzId = await db.BusinessSettings
+            .AsNoTracking()
             .Where(s => s.BusinessId == businessId)
             .Select(s => s.TimeZoneId)
             .FirstOrDefaultAsync(ct);
@@ -27,16 +28,18 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
         var (monthStart, _) = TimeZoneHelper.GetLocalMonthRangeUtc(localToday.Year, localToday.Month, tz);
 
         var paidMonthInvoices = await db.Invoices
+            .AsNoTracking()
             .Where(i => i.Status != InvoiceStatus.Cancelled && i.InvoiceDate >= monthStart)
             .Select(i => new { i.InvoiceDate, NetTotal = i.GrandTotal - i.ReturnedAmount })
             .ToListAsync(ct);
 
         var todayList = paidMonthInvoices.Where(i => i.InvoiceDate >= todayStart).ToList();
 
-        var totalProducts = await db.Products.CountAsync(p => p.IsActive, ct);
-        var totalCustomers = await db.Customers.CountAsync(c => c.IsActive, ct);
+        var totalProducts = await db.Products.AsNoTracking().CountAsync(p => p.IsActive, ct);
+        var totalCustomers = await db.Customers.AsNoTracking().CountAsync(c => c.IsActive, ct);
 
         var dueInvoices = await db.Invoices
+            .AsNoTracking()
             .Where(i => i.Status != InvoiceStatus.Cancelled && i.DueAmount > 0m && i.CustomerId != null)
             .Select(i => new { i.CustomerId, i.DueAmount })
             .ToListAsync(ct);
@@ -44,29 +47,48 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
         var pendingDueCustomers = dueInvoices.Select(d => d.CustomerId).Distinct().Count();
 
         var lowStockEntities = await db.Products
+            .AsNoTracking()
             .Include(p => p.Category)
             .Where(p => p.IsActive && p.CurrentStock <= p.ReorderLevel)
             .OrderBy(p => p.CurrentStock)
             .Take(8)
             .ToListAsync(ct);
 
-        var lowStockCount = await db.Products.CountAsync(p => p.IsActive && p.CurrentStock <= p.ReorderLevel, ct);
+        var lowStockCount = await db.Products.AsNoTracking().CountAsync(p => p.IsActive && p.CurrentStock <= p.ReorderLevel, ct);
 
         var expiryCutoff = localToday.AddDays(30);
         var expiringQuery = db.Products
-            .Include(p => p.Category)
-            .Include(p => p.Batches)
+            .AsNoTracking()
             .Where(p => p.IsActive && p.Batches.Any(b => b.RemainingQuantity > 0m && b.ExpiryDate != null && b.ExpiryDate <= expiryCutoff));
 
         var expiringCount = await expiringQuery.CountAsync(ct);
-        var expiringEntities = (await expiringQuery.ToListAsync(ct))
-            .OrderBy(p => p.Batches
-                .Where(b => b.RemainingQuantity > 0m && b.ExpiryDate != null)
-                .Min(b => b.ExpiryDate))
-            .Take(8)
-            .ToList();
+        var expiringEntities = new List<Aknova.Domain.Entities.Product>();
+        if (expiringCount > 0)
+        {
+            var expiringTopIds = await db.ProductBatches
+                .AsNoTracking()
+                .Where(b => b.RemainingQuantity > 0m && b.ExpiryDate != null && b.ExpiryDate <= expiryCutoff && b.Product.IsActive)
+                .GroupBy(b => b.ProductId)
+                .Select(g => new { ProductId = g.Key, EarliestExpiry = g.Min(b => b.ExpiryDate) })
+                .OrderBy(x => x.EarliestExpiry)
+                .Take(8)
+                .Select(x => x.ProductId)
+                .ToListAsync(ct);
+
+            expiringEntities = (await db.Products
+                .AsNoTracking()
+                .Include(p => p.Category)
+                .Include(p => p.Batches)
+                .Where(p => expiringTopIds.Contains(p.Id))
+                .ToListAsync(ct))
+                .OrderBy(p => p.Batches
+                    .Where(b => b.RemainingQuantity > 0m && b.ExpiryDate != null)
+                    .Min(b => b.ExpiryDate))
+                .ToList();
+        }
 
         var recent = await db.Invoices
+            .AsNoTracking()
             .Include(i => i.Customer)
             .Include(i => i.Payments)
             .OrderByDescending(i => i.InvoiceDate)

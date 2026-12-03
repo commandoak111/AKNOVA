@@ -165,7 +165,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="7" class="empty-row">No staff members match the active filters.</td></tr>
+              <tr>
+                <td colspan="7" class="empty-row">
+                  {{ usersLoading() ? 'Loading staff members...' : 'No staff members match the active filters.' }}
+                </td>
+              </tr>
             }
           </tbody>
         </table>
@@ -472,6 +476,7 @@ export class UsersComponent implements OnInit {
   private readonly toast = inject(ToastService);
 
   readonly activeTab = signal<'users' | 'roles'>('users');
+  readonly usersLoading = signal(true);
   readonly users = signal<TenantUser[]>([]);
   readonly seatUsage = signal<UserSeatUsage | null>(null);
   readonly searchTerm = signal('');
@@ -564,7 +569,14 @@ export class UsersComponent implements OnInit {
   }
 
   load(): void {
-    this.api.getUsers().subscribe((res) => this.users.set(res));
+    this.usersLoading.set(true);
+    this.api.getUsers().subscribe({
+      next: (res) => {
+        this.users.set(res);
+        this.usersLoading.set(false);
+      },
+      error: () => this.usersLoading.set(false)
+    });
     this.api.getUserSeatUsage().subscribe((u) => this.seatUsage.set(u));
     this.api.getRolePermissions().subscribe((m) => {
       this.permissionMatrix.set(m);

@@ -22,7 +22,8 @@ public interface IRolePermissionService
 public sealed class RolePermissionService(
     IAppDbContext db,
     ITenantContext tenantContext,
-    IAuditService auditService) : IRolePermissionService
+    IAuditService auditService,
+    ISessionValidationCache? sessionCache = null) : IRolePermissionService
 {
     public async Task<RolePermissionMatrixDto> GetMatrixAsync(CancellationToken ct = default)
     {
@@ -171,6 +172,7 @@ public sealed class RolePermissionService(
             }
         }
 
+        List<Guid> invalidatedUserIds = [];
         if (renamed)
         {
             var affectedUsers = await db.Users
@@ -179,10 +181,15 @@ public sealed class RolePermissionService(
             foreach (var u in affectedUsers)
             {
                 u.TokenVersion += 1;
+                invalidatedUserIds.Add(u.Id);
             }
         }
 
         await db.SaveChangesAsync(ct);
+        foreach (var uid in invalidatedUserIds)
+        {
+            sessionCache?.Invalidate(uid);
+        }
         await auditService.LogAsync("CustomRoleUpdated", nameof(Role), role.Id.ToString(), null,
             new { OldName = oldName, NewName = nextName, role.Description, Permissions = permissions }, businessId, ct);
 

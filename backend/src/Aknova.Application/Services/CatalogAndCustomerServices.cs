@@ -20,6 +20,7 @@ public sealed class CategoryService(IAppDbContext db, ITenantContext tenantConte
     {
         tenantContext.RequireBusinessId();
         return await db.Categories
+            .AsNoTracking()
             .OrderBy(c => c.Name)
             .Select(c => new CategoryDto(c.Id, c.Name, c.Description, c.IsActive, c.Products.Count))
             .ToListAsync(ct);
@@ -87,7 +88,11 @@ public sealed class ProductService(
         CancellationToken ct = default)
     {
         tenantContext.RequireBusinessId();
-        var query = db.Products.Include(p => p.Category).Include(p => p.Batches).AsQueryable();
+        var query = db.Products
+            .AsNoTracking()
+            .Include(p => p.Category)
+            .Include(p => p.Batches)
+            .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -343,7 +348,7 @@ public sealed class CustomerService(
     public async Task<IReadOnlyList<CustomerDto>> GetAllAsync(string? search, CancellationToken ct = default)
     {
         tenantContext.RequireBusinessId();
-        var query = db.Customers.AsQueryable();
+        var query = db.Customers.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -9,6 +10,7 @@ using Aknova.Infrastructure;
 using Aknova.Infrastructure.Identity;
 using Aknova.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -16,7 +18,18 @@ using Microsoft.OpenApi;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<ISessionValidationCache, MemorySessionValidationCache>();
 builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["application/json"]);
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -62,12 +75,14 @@ builder.Services
                 }
 
                 var db = context.HttpContext.RequestServices.GetRequiredService<IAppDbContext>();
-                var userState = await db.Users
-                    .AsNoTracking()
-                    .IgnoreQueryFilters()
-                    .Where(u => u.Id == userId)
-                    .Select(u => new { u.IsActive, u.TokenVersion })
-                    .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+                var sessionCache = context.HttpContext.RequestServices.GetRequiredService<ISessionValidationCache>();
+                var userState = await sessionCache.GetOrFetchAsync(userId, () =>
+                    db.Users
+                        .AsNoTracking()
+                        .IgnoreQueryFilters()
+                        .Where(u => u.Id == userId)
+                        .Select(u => new UserSessionState(u.IsActive, u.TokenVersion))
+                        .FirstOrDefaultAsync(context.HttpContext.RequestAborted));
 
                 if (userState is null || !userState.IsActive || userState.TokenVersion != tokenVersion)
                 {
@@ -126,6 +141,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseResponseCompression();
 app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseAuthorization();
@@ -134,8 +150,9 @@ app.MapMethods("/api/health", ["GET", "HEAD"], () => Results.Ok(new { status = "
 app.MapControllers();
 
 // Apply migrations and seed baseline roles, plans, and optional super admin
-using (var scope = app.Services.CreateScope())
+if (builder.Configuration.GetValue("Database:MigrateOnStartup", true))
 {
+    using var scope = app.Services.CreateScope();
     var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
     try
     {

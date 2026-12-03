@@ -99,7 +99,7 @@ type SettingsTab = 'profile' | 'tax' | 'invoicing' | 'pos';
                     <div class="dev-verify-hint">Development verification code: <strong>{{ devVerifyCode() }}</strong></div>
                   }
                   <div class="verify-inputs">
-                    <input type="text" class="form-control" [ngModel]="verifyCodeInput()" [ngModelOptions]="{ standalone: true }" (ngModelChange)="verifyCodeInput.set($event)" placeholder="Enter 8-char code" />
+                    <input type="text" aria-label="Verification code" class="form-control" [ngModel]="verifyCodeInput()" [ngModelOptions]="{ standalone: true }" (ngModelChange)="verifyCodeInput.set($event)" placeholder="Verification code (8 chars)" />
                     <button type="button" class="btn btn-primary btn-sm" [disabled]="verifyingEmail() || !verifyCodeInput().trim()" (click)="confirmEmailCode()">
                       Verify Email
                     </button>

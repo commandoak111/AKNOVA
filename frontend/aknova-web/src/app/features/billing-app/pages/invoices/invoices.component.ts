@@ -42,8 +42,14 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
           </button>
         }
       </div>
-      <input type="date" class="form-control date-input" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)" />
-      <input type="date" class="form-control date-input" [ngModel]="toDate()" (ngModelChange)="toDate.set($event)" />
+      <label class="date-filter-grp">
+        <span>From</span>
+        <input type="date" class="form-control date-input" aria-label="From date" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)" />
+      </label>
+      <label class="date-filter-grp">
+        <span>To</span>
+        <input type="date" class="form-control date-input" aria-label="To date" [ngModel]="toDate()" (ngModelChange)="toDate.set($event)" />
+      </label>
       <button type="button" class="btn btn-primary btn-icon" appTooltip="Apply Date Filter" (click)="load()">
         <lucide-icon [img]="CalendarCheck" [size]="16" />
       </button>
@@ -338,7 +344,8 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
     .chip-btn { padding: 0.28rem 0.65rem; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #475569; font-size: 0.78rem; font-weight: 600; cursor: pointer; &.active { background: #1e3a8a; border-color: #1e3a8a; color: #fff; } }
     .sep { color: #cbd5e1; margin-inline: 0.2rem; }
     .summary-strip { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; font-size: 0.85rem; color: #475569; strong { color: #0f172a; } }
-    .date-input { width: 165px; @media (max-width: 600px) { width: 100%; } }
+    .date-filter-grp { display: inline-flex; align-items: center; gap: 0.4rem; span { font-size: 0.78rem; font-weight: 600; color: #64748b; } @media (max-width: 600px) { width: 100%; .date-input { flex: 1; } } }
+    .date-input { width: 155px; @media (max-width: 600px) { width: 100%; } }
     .row-actions { display: flex; gap: 0.45rem; flex-wrap: wrap; }
     .empty-row { text-align: center; padding: 2rem; color: #64748b; }
     .modal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }

@@ -50,28 +50,27 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
 
       @if (mode() === 'daily') {
         <div class="controls">
-          <input type="date" class="form-control" [ngModel]="selectedDate()" (ngModelChange)="selectedDate.set($event)" />
+          <label class="inline-ctrl"><span>Date</span><input type="date" class="form-control" [ngModel]="selectedDate()" (ngModelChange)="selectedDate.set($event)" /></label>
           <button type="button" class="btn btn-primary btn-icon" appTooltip="Load Daily Report" (click)="loadReport()">
             <lucide-icon [img]="RefreshCw" [size]="16" />
           </button>
         </div>
       } @else if (mode() === 'monthly') {
         <div class="controls">
-          <input type="number" class="form-control year-in" [ngModel]="selectedYear()" (ngModelChange)="selectedYear.set(+$event)" />
-          <select class="form-control" [ngModel]="selectedMonth()" (ngModelChange)="selectedMonth.set(+$event)">
+          <label class="inline-ctrl"><span>Year</span><input type="number" class="form-control year-in" [ngModel]="selectedYear()" (ngModelChange)="selectedYear.set(+$event)" /></label>
+          <label class="inline-ctrl"><span>Month</span><select class="form-control" [ngModel]="selectedMonth()" (ngModelChange)="selectedMonth.set(+$event)">
             @for (m of months; track m.value) {
               <option [value]="m.value">{{ m.label }}</option>
             }
-          </select>
+          </select></label>
           <button type="button" class="btn btn-primary btn-icon" appTooltip="Load Monthly Report" (click)="loadReport()">
             <lucide-icon [img]="RefreshCw" [size]="16" />
           </button>
         </div>
       } @else {
         <div class="controls">
-          <input type="date" class="form-control" aria-label="From date" [ngModel]="rangeFrom()" (ngModelChange)="rangeFrom.set($event)" />
-          <span class="range-sep">to</span>
-          <input type="date" class="form-control" aria-label="To date" [ngModel]="rangeTo()" (ngModelChange)="rangeTo.set($event)" />
+          <label class="inline-ctrl"><span>From</span><input type="date" class="form-control" [ngModel]="rangeFrom()" (ngModelChange)="rangeFrom.set($event)" /></label>
+          <label class="inline-ctrl"><span>To</span><input type="date" class="form-control" [ngModel]="rangeTo()" (ngModelChange)="rangeTo.set($event)" /></label>
           <button type="button" class="btn btn-primary btn-icon" appTooltip="Load Range Report" (click)="loadReport()">
             <lucide-icon [img]="RefreshCw" [size]="16" />
           </button>
@@ -332,7 +331,8 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
     .head-actions { display: flex; gap: 0.55rem; flex-wrap: wrap; }
     .mode-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; }
     .mode-tabs { display: flex; gap: 0.4rem; flex-wrap: wrap; button { padding: 0.45rem 0.9rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; cursor: pointer; &.active { background: #1e3a8a; border-color: #1e3a8a; color: #fff; } } }
-    .controls { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; max-width: 100%; }
+    .controls { display: flex; gap: 0.65rem; align-items: center; flex-wrap: wrap; max-width: 100%; }
+    .inline-ctrl { display: inline-flex; align-items: center; gap: 0.4rem; span { font-size: 0.78rem; font-weight: 600; color: #64748b; } }
     .range-sep { color: #64748b; font-size: 0.85rem; font-weight: 600; }
     .year-in { width: 96px; min-width: 80px; }
     .kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.25rem; @media (max-width: 1200px) { grid-template-columns: repeat(3, minmax(0, 1fr)); } @media (max-width: 768px) { grid-template-columns: repeat(2, minmax(0, 1fr)); } @media (max-width: 480px) { grid-template-columns: 1fr; } }

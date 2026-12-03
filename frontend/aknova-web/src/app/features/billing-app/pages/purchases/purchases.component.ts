@@ -293,19 +293,37 @@ interface PurchaseLineDraft {
         <div class="lines-box">
           @for (line of billLines(); track $index; let i = $index) {
             <div class="line-row">
-              <select class="form-control" [ngModel]="line.productId" (ngModelChange)="onProductPick(i, $event)">
-                <option value="">Select product...</option>
-                @for (p of products(); track p.id) {
-                  <option [value]="p.id">{{ p.name }} ({{ p.unit }})</option>
-                }
-              </select>
-              <input type="number" min="0.01" step="1" class="form-control num-sm" placeholder="Qty" [ngModel]="line.quantity" (ngModelChange)="updateLine(i, 'quantity', +$event || 0)" />
-              <input type="number" min="0" step="0.01" class="form-control num-sm" placeholder="Cost" [ngModel]="line.unitCost" (ngModelChange)="updateLine(i, 'unitCost', +$event || 0)" />
-              <input type="number" min="0" max="100" class="form-control num-xs" placeholder="GST%" [ngModel]="line.taxRate" (ngModelChange)="updateLine(i, 'taxRate', +$event || 0)" />
-              <input type="text" class="form-control num-sm" placeholder="Batch" [ngModel]="line.batchNumber" (ngModelChange)="updateLine(i, 'batchNumber', $event)" />
-              <input type="date" class="form-control date-sm" [ngModel]="line.expiryDate" (ngModelChange)="updateLine(i, 'expiryDate', $event)" />
+              <div class="field-col">
+                <label class="line-lbl">Product *</label>
+                <select class="form-control" [ngModel]="line.productId" (ngModelChange)="onProductPick(i, $event)">
+                  <option value="">Select product...</option>
+                  @for (p of products(); track p.id) {
+                    <option [value]="p.id">{{ p.name }} ({{ p.unit }})</option>
+                  }
+                </select>
+              </div>
+              <div class="field-col">
+                <label class="line-lbl">Qty *</label>
+                <input type="number" min="0.01" step="1" class="form-control" [ngModel]="line.quantity" (ngModelChange)="updateLine(i, 'quantity', +$event || 0)" />
+              </div>
+              <div class="field-col">
+                <label class="line-lbl">Cost (₹) *</label>
+                <input type="number" min="0" step="0.01" class="form-control" [ngModel]="line.unitCost" (ngModelChange)="updateLine(i, 'unitCost', +$event || 0)" />
+              </div>
+              <div class="field-col">
+                <label class="line-lbl">GST %</label>
+                <input type="number" min="0" max="100" class="form-control" [ngModel]="line.taxRate" (ngModelChange)="updateLine(i, 'taxRate', +$event || 0)" />
+              </div>
+              <div class="field-col">
+                <label class="line-lbl">Batch #</label>
+                <input type="text" class="form-control" placeholder="Optional" [ngModel]="line.batchNumber" (ngModelChange)="updateLine(i, 'batchNumber', $event)" />
+              </div>
+              <div class="field-col">
+                <label class="line-lbl">Expiry</label>
+                <input type="date" class="form-control" [ngModel]="line.expiryDate" (ngModelChange)="updateLine(i, 'expiryDate', $event)" />
+              </div>
               @if (billLines().length > 1) {
-                <button type="button" class="btn btn-outline btn-icon-sm" (click)="removeBillLine(i)"><lucide-icon [img]="X" [size]="14" /></button>
+                <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Remove Line" (click)="removeBillLine(i)"><lucide-icon [img]="X" [size]="14" /></button>
               }
             </div>
           }
@@ -359,18 +377,30 @@ interface PurchaseLineDraft {
         </div>
         <div class="lines-box">
           @for (line of poLines(); track $index; let i = $index) {
-            <div class="line-row">
-              <select class="form-control" [ngModel]="line.productId" (ngModelChange)="onPoProductPick(i, $event)">
-                <option value="">Select product...</option>
-                @for (p of products(); track p.id) {
-                  <option [value]="p.id">{{ p.name }} ({{ p.unit }})</option>
-                }
-              </select>
-              <input type="number" min="0.01" step="1" class="form-control num-sm" placeholder="Qty" [ngModel]="line.quantity" (ngModelChange)="updatePoLine(i, 'quantity', +$event || 0)" />
-              <input type="number" min="0" step="0.01" class="form-control num-sm" placeholder="Cost" [ngModel]="line.unitCost" (ngModelChange)="updatePoLine(i, 'unitCost', +$event || 0)" />
-              <input type="number" min="0" max="100" class="form-control num-xs" placeholder="GST%" [ngModel]="line.taxRate" (ngModelChange)="updatePoLine(i, 'taxRate', +$event || 0)" />
+            <div class="po-line-row">
+              <div class="field-col">
+                <label class="line-lbl">Product *</label>
+                <select class="form-control" [ngModel]="line.productId" (ngModelChange)="onPoProductPick(i, $event)">
+                  <option value="">Select product...</option>
+                  @for (p of products(); track p.id) {
+                    <option [value]="p.id">{{ p.name }} ({{ p.unit }})</option>
+                  }
+                </select>
+              </div>
+              <div class="field-col">
+                <label class="line-lbl">Qty *</label>
+                <input type="number" min="0.01" step="1" class="form-control" [ngModel]="line.quantity" (ngModelChange)="updatePoLine(i, 'quantity', +$event || 0)" />
+              </div>
+              <div class="field-col">
+                <label class="line-lbl">Cost (₹) *</label>
+                <input type="number" min="0" step="0.01" class="form-control" [ngModel]="line.unitCost" (ngModelChange)="updatePoLine(i, 'unitCost', +$event || 0)" />
+              </div>
+              <div class="field-col">
+                <label class="line-lbl">GST %</label>
+                <input type="number" min="0" max="100" class="form-control" [ngModel]="line.taxRate" (ngModelChange)="updatePoLine(i, 'taxRate', +$event || 0)" />
+              </div>
               @if (poLines().length > 1) {
-                <button type="button" class="btn btn-outline btn-icon-sm" (click)="removePoLine(i)"><lucide-icon [img]="X" [size]="14" /></button>
+                <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Remove Line" (click)="removePoLine(i)"><lucide-icon [img]="X" [size]="14" /></button>
               }
             </div>
           }
@@ -397,7 +427,10 @@ interface PurchaseLineDraft {
               @let rem = Math.max(0, it.quantity - (it.returnedQuantity ?? 0));
               <div class="ret-row">
                 <span><strong>{{ it.productName }}</strong> <small>(Returnable: {{ rem }} of {{ it.quantity }} &#64; {{ it.unitCost | inr:true }})</small></span>
-                <input type="number" min="0" [max]="rem" step="1" class="form-control num-sm" [ngModel]="returnQtys()[it.id] || 0" (ngModelChange)="setReturnQty(it.id, +$event || 0)" />
+                <div class="field-col">
+                  <label class="line-lbl">Return Qty</label>
+                  <input type="number" min="0" [max]="rem" step="1" class="form-control num-sm" [ngModel]="returnQtys()[it.id] || 0" (ngModelChange)="setReturnQty(it.id, +$event || 0)" />
+                </div>
               </div>
             }
           </div>
@@ -470,8 +503,11 @@ interface PurchaseLineDraft {
     .empty-row { text-align: center; padding: 2rem; color: #64748b; }
     .form-box { display: flex; flex-direction: column; gap: 0.85rem; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; @media (max-width: 640px) { grid-template-columns: 1fr; } }
-    .lines-box { display: flex; flex-direction: column; gap: 0.55rem; background: #f8fafc; padding: 0.75rem; border-radius: 10px; border: 1px solid #e2e8f0; }
-    .line-row { display: grid; grid-template-columns: 2fr 80px 90px 72px 95px 135px auto; gap: 0.45rem; align-items: center; @media (max-width: 768px) { grid-template-columns: 1fr 1fr; } }
+    .lines-box { display: flex; flex-direction: column; gap: 0.65rem; background: #f8fafc; padding: 0.8rem; border-radius: 10px; border: 1px solid #e2e8f0; }
+    .line-row { display: grid; grid-template-columns: 2fr 80px 92px 74px 96px 136px auto; gap: 0.5rem; align-items: end; @media (max-width: 768px) { grid-template-columns: 1fr 1fr; } }
+    .po-line-row { display: grid; grid-template-columns: 2fr 92px 105px 82px auto; gap: 0.5rem; align-items: end; @media (max-width: 768px) { grid-template-columns: 1fr 1fr; } }
+    .field-col { display: flex; flex-direction: column; gap: 0.22rem; min-width: 0; }
+    .line-lbl { font-size: 0.72rem; font-weight: 700; color: #475569; margin: 0; }
     .bill-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; padding-top: 0.5rem; }
   `]
 })

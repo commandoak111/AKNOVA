@@ -113,7 +113,10 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 <input type="checkbox" [ngModel]="stockInStockOnly()" (ngModelChange)="stockInStockOnly.set($event)" />
                 <span>In Stock Only</span>
               </label>
-              <input type="text" class="form-control stock-search" placeholder="Filter product..." [ngModel]="stockSearch()" (ngModelChange)="stockSearch.set($event)" />
+              <label class="inline-filter">
+                <span>Search</span>
+                <input type="text" class="form-control stock-search" placeholder="Product or SKU..." [ngModel]="stockSearch()" (ngModelChange)="stockSearch.set($event)" />
+              </label>
             </div>
           </div>
           <div class="table-wrapper">
@@ -231,6 +234,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     .branch-foot { display: flex; justify-content: space-between; align-items: center; }
     .stock-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.75rem; h2 { margin: 0 0 0.15rem; font-size: 1.05rem; } small { color: #64748b; } }
     .stock-tools { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
+    .inline-filter { display: inline-flex; align-items: center; gap: 0.4rem; span { font-size: 0.78rem; font-weight: 600; color: #64748b; } }
     .stock-search { width: 190px; }
     .qty-pos { color: #047857; }
     .qty-zero { color: #94a3b8; font-weight: 500; }

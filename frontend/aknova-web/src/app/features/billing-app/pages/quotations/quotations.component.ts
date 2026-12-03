@@ -121,14 +121,23 @@ interface QuoteDraftLine {
         <div class="lines-box">
           @for (line of draftLines(); track $index; let i = $index) {
             <div class="line-row">
-              <select class="form-control" [ngModel]="line.productId" (ngModelChange)="updateLine(i, 'productId', $event)">
-                <option value="">Select product...</option>
-                @for (p of products(); track p.id) {
-                  <option [value]="p.id">{{ p.name }} — ₹{{ p.sellingPrice }}</option>
-                }
-              </select>
-              <input type="number" min="0.01" step="1" class="form-control" placeholder="Qty" [ngModel]="line.quantity" (ngModelChange)="updateLine(i, 'quantity', +$event || 0)" />
-              <input type="number" min="0" class="form-control" placeholder="Disc ₹" [ngModel]="line.discountAmount" (ngModelChange)="updateLine(i, 'discountAmount', +$event || 0)" />
+              <div class="field-col">
+                <label class="line-lbl">Product *</label>
+                <select class="form-control" [ngModel]="line.productId" (ngModelChange)="updateLine(i, 'productId', $event)">
+                  <option value="">Select product...</option>
+                  @for (p of products(); track p.id) {
+                    <option [value]="p.id">{{ p.name }} — ₹{{ p.sellingPrice }}</option>
+                  }
+                </select>
+              </div>
+              <div class="field-col">
+                <label class="line-lbl">Qty *</label>
+                <input type="number" min="0.01" step="1" class="form-control" [ngModel]="line.quantity" (ngModelChange)="updateLine(i, 'quantity', +$event || 0)" />
+              </div>
+              <div class="field-col">
+                <label class="line-lbl">Discount (₹)</label>
+                <input type="number" min="0" class="form-control" [ngModel]="line.discountAmount" (ngModelChange)="updateLine(i, 'discountAmount', +$event || 0)" />
+              </div>
               @if (draftLines().length > 1) {
                 <button type="button" class="btn btn-outline btn-icon-sm" (click)="removeLine(i)"><lucide-icon [img]="X" [size]="14" /></button>
               }
@@ -152,8 +161,10 @@ interface QuoteDraftLine {
     .empty-row { text-align: center; padding: 2rem; color: #64748b; }
     .form-box { display: flex; flex-direction: column; gap: 0.85rem; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; @media (max-width: 640px) { grid-template-columns: 1fr; } }
-    .lines-box { display: flex; flex-direction: column; gap: 0.55rem; background: #f8fafc; padding: 0.75rem; border-radius: 10px; border: 1px solid #e2e8f0; }
-    .line-row { display: grid; grid-template-columns: 2fr 90px 90px auto; gap: 0.45rem; align-items: center; }
+    .lines-box { display: flex; flex-direction: column; gap: 0.65rem; background: #f8fafc; padding: 0.8rem; border-radius: 10px; border: 1px solid #e2e8f0; }
+    .line-row { display: grid; grid-template-columns: 2fr 92px 104px auto; gap: 0.5rem; align-items: end; @media (max-width: 600px) { grid-template-columns: 1fr 1fr; } }
+    .field-col { display: flex; flex-direction: column; gap: 0.22rem; min-width: 0; }
+    .line-lbl { font-size: 0.72rem; font-weight: 700; color: #475569; margin: 0; }
     .quote-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 0.4rem; }
   `]
 })

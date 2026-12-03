@@ -81,18 +81,24 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             [ngModel]="searchTerm()"
             (ngModelChange)="searchTerm.set($event)" />
         </div>
-        <select class="form-control filter-sel" [ngModel]="roleFilter()" (ngModelChange)="roleFilter.set($event)">
-          <option value="">All Roles</option>
-          <option value="BusinessOwner">BusinessOwner</option>
-          @for (rc of permissionMatrix()?.roles ?? []; track rc.roleName) {
-            <option [value]="rc.roleName">{{ rc.roleName }}</option>
-          }
-        </select>
-        <select class="form-control filter-sel" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
-          <option value="">All Statuses</option>
-          <option value="active">Active Only</option>
-          <option value="inactive">Inactive Only</option>
-        </select>
+        <label class="inline-filter">
+          <span>Role</span>
+          <select class="form-control filter-sel" [ngModel]="roleFilter()" (ngModelChange)="roleFilter.set($event)">
+            <option value="">All Roles</option>
+            <option value="BusinessOwner">BusinessOwner</option>
+            @for (rc of permissionMatrix()?.roles ?? []; track rc.roleName) {
+              <option [value]="rc.roleName">{{ rc.roleName }}</option>
+            }
+          </select>
+        </label>
+        <label class="inline-filter">
+          <span>Status</span>
+          <select class="form-control filter-sel" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
+            <option value="">All Statuses</option>
+            <option value="active">Active Only</option>
+            <option value="inactive">Inactive Only</option>
+          </select>
+        </label>
       </div>
 
       <div class="table-wrapper">
@@ -427,7 +433,8 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     }
     .filter-bar { display: flex; gap: 0.75rem; flex-wrap: wrap; padding: 0.85rem 1rem; margin-bottom: 1rem; align-items: center; }
     .search-wrap { position: relative; flex: 1; min-width: 210px; .search-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.2rem; } }
-    .filter-sel { width: 170px; @media (max-width: 600px) { width: 100%; } }
+    .inline-filter { display: inline-flex; align-items: center; gap: 0.4rem; span { font-size: 0.78rem; font-weight: 600; color: #64748b; } @media (max-width: 600px) { width: 100%; } }
+    .filter-sel { width: 165px; @media (max-width: 600px) { flex: 1; width: 100%; } }
     .pin-badge { margin-left: 0.4rem; padding: 0.12rem 0.45rem; border-radius: 999px; background: #ecfdf5; color: #047857; font-size: 0.68rem; font-weight: 700; }
     .row-actions { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
     .self-tag { font-size: 0.78rem; color: #64748b; padding-left: 0.2rem; }

@@ -110,18 +110,33 @@ interface ChatMsg {
                 <button type="button" class="back-link" (click)="view.set('chat')">&larr; Back</button>
               </div>
               <form (ngSubmit)="submitCallback()" class="cb-form">
-                <input type="text" class="form-control" placeholder="Your Name *" [ngModel]="cbName()" (ngModelChange)="cbName.set($event)" name="cbName" />
-                <input type="tel" class="form-control" placeholder="Phone / WhatsApp *" [ngModel]="cbPhone()" (ngModelChange)="cbPhone.set($event)" name="cbPhone" />
-                <input type="email" class="form-control" placeholder="Email Address *" [ngModel]="cbEmail()" (ngModelChange)="cbEmail.set($event)" name="cbEmail" />
-                <select class="form-control" [ngModel]="cbTopic()" (ngModelChange)="cbTopic.set($event)" name="cbTopic">
-                  @for (pkg of siteConfig.websitePackages(); track pkg.code) {
-                    <option [value]="'Website: ' + pkg.name + ' (₹' + pkg.price + ')'">
-                      {{ pkg.name }} ({{ pkg.pricePrefix ? pkg.pricePrefix + ' ' : '' }}₹{{ pkg.price }})
-                    </option>
-                  }
-                  <option value="Billing Software Demo">Billing Software Demo</option>
-                </select>
-                <textarea rows="2" class="form-control" placeholder="Short note *" [ngModel]="cbMessage()" (ngModelChange)="cbMessage.set($event)" name="cbMessage"></textarea>
+                <div class="cb-field">
+                  <label class="cb-lbl">Your Name *</label>
+                  <input type="text" class="form-control" placeholder="e.g. Ramesh Nair" [ngModel]="cbName()" (ngModelChange)="cbName.set($event)" name="cbName" />
+                </div>
+                <div class="cb-field">
+                  <label class="cb-lbl">Phone / WhatsApp *</label>
+                  <input type="tel" class="form-control" placeholder="+91 98765 43210" [ngModel]="cbPhone()" (ngModelChange)="cbPhone.set($event)" name="cbPhone" />
+                </div>
+                <div class="cb-field">
+                  <label class="cb-lbl">Email Address *</label>
+                  <input type="email" class="form-control" placeholder="you@shop.in" [ngModel]="cbEmail()" (ngModelChange)="cbEmail.set($event)" name="cbEmail" />
+                </div>
+                <div class="cb-field">
+                  <label class="cb-lbl">Topic / Package</label>
+                  <select class="form-control" [ngModel]="cbTopic()" (ngModelChange)="cbTopic.set($event)" name="cbTopic">
+                    @for (pkg of siteConfig.websitePackages(); track pkg.code) {
+                      <option [value]="'Website: ' + pkg.name + ' (₹' + pkg.price + ')'">
+                        {{ pkg.name }} ({{ pkg.pricePrefix ? pkg.pricePrefix + ' ' : '' }}₹{{ pkg.price }})
+                      </option>
+                    }
+                    <option value="Billing Software Demo">Billing Software Demo</option>
+                  </select>
+                </div>
+                <div class="cb-field">
+                  <label class="cb-lbl">Short Note *</label>
+                  <textarea rows="2" class="form-control" placeholder="Tell us your requirement..." [ngModel]="cbMessage()" (ngModelChange)="cbMessage.set($event)" name="cbMessage"></textarea>
+                </div>
                 @if (cbError()) {
                   <small class="cb-err">{{ cbError() }}</small>
                 }
@@ -366,9 +381,11 @@ interface ChatMsg {
     .cb-form {
       display: flex;
       flex-direction: column;
-      gap: 0.6rem;
+      gap: 0.55rem;
 
-      .form-control { padding: 0.5rem 0.7rem; font-size: 0.84rem; }
+      .cb-field { display: flex; flex-direction: column; gap: 0.18rem; }
+      .cb-lbl { font-size: 0.72rem; font-weight: 700; color: #334155; margin: 0; }
+      .form-control { padding: 0.48rem 0.68rem; font-size: 0.84rem; }
       .cb-err { color: #dc2626; font-size: 0.78rem; }
       .cb-submit { width: 100%; margin-top: 0.25rem; }
     }

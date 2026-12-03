@@ -343,11 +343,11 @@ interface HeldBill {
 
         @if (cashierDiscountExceeded()) {
           <div class="pin-override-box">
-            <small>Discount exceeds cashier cap ({{ settings()?.maxCashierDiscountPercent ?? 10 }}%). Enter Manager Override PIN:</small>
+            <label>Manager Override PIN (exceeds {{ settings()?.maxCashierDiscountPercent ?? 10 }}% cap)</label>
             <input
               type="password"
               class="form-control"
-              placeholder="Manager PIN"
+              placeholder="Enter Manager PIN"
               [ngModel]="managerPin()"
               (ngModelChange)="managerPin.set($event)" />
           </div>
@@ -399,26 +399,35 @@ interface HeldBill {
           @for (pay of payments(); track $index; let i = $index) {
             <div class="pay-row">
               @if (payments().length > 1) {
-                <select class="form-control pay-method" [ngModel]="pay.method" (ngModelChange)="updatePayment(i, 'method', $event)">
-                  <option value="Cash">Cash</option>
-                  <option value="UPI">UPI</option>
-                  <option value="Card">Card</option>
-                </select>
+                <div class="pay-field">
+                  <label class="pay-lbl">Mode</label>
+                  <select class="form-control pay-method" [ngModel]="pay.method" (ngModelChange)="updatePayment(i, 'method', $event)">
+                    <option value="Cash">Cash</option>
+                    <option value="UPI">UPI</option>
+                    <option value="Card">Card</option>
+                  </select>
+                </div>
               }
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                class="form-control pay-amt"
-                [ngModel]="pay.amount"
-                (focus)="selectInputText($event)"
-                (ngModelChange)="updatePayment(i, 'amount', +$event || 0)" />
-              <input
-                type="text"
-                class="form-control pay-ref"
-                [placeholder]="pay.method === 'Cash' ? 'Note (optional)' : 'UPI / Card Ref #'"
-                [ngModel]="pay.referenceNumber"
-                (ngModelChange)="updatePayment(i, 'referenceNumber', $event)" />
+              <div class="pay-field">
+                <label class="pay-lbl">Amount (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  class="form-control pay-amt"
+                  [ngModel]="pay.amount"
+                  (focus)="selectInputText($event)"
+                  (ngModelChange)="updatePayment(i, 'amount', +$event || 0)" />
+              </div>
+              <div class="pay-field pay-ref">
+                <label class="pay-lbl">{{ pay.method === 'Cash' ? 'Note' : 'Ref #' }}</label>
+                <input
+                  type="text"
+                  class="form-control"
+                  [placeholder]="pay.method === 'Cash' ? 'Optional note' : 'UPI / Card Ref #'"
+                  [ngModel]="pay.referenceNumber"
+                  (ngModelChange)="updatePayment(i, 'referenceNumber', $event)" />
+              </div>
               @if (payments().length > 1) {
                 <button type="button" class="remove-btn" appTooltip="Remove Payment Row" (click)="removePayment(i)">
                   <lucide-icon [img]="Trash2" [size]="14" />
@@ -1063,11 +1072,25 @@ interface HeldBill {
       display: grid;
       grid-template-columns: 88px minmax(0, 1fr) minmax(0, 1fr) auto;
       gap: 0.4rem;
-      align-items: center;
-      margin-bottom: 0.35rem;
+      align-items: end;
+      margin-bottom: 0.4rem;
 
       &:not(:has(.pay-method)) {
         grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+      }
+
+      .pay-field {
+        display: flex;
+        flex-direction: column;
+        gap: 0.16rem;
+        min-width: 0;
+      }
+
+      .pay-lbl {
+        font-size: 0.68rem;
+        font-weight: 700;
+        color: #64748b;
+        margin: 0;
       }
 
       .form-control {

@@ -6,6 +6,7 @@ import { AdminApiService } from '../../../core/services/admin-api.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { WebsitePackageConfig } from '../../../core/models/api.models';
+import { extractApiError } from '../../../core/utils/api-error';
 import { InrCurrencyPipe } from '../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
@@ -245,7 +246,7 @@ export class AdminConfigComponent implements OnInit {
       },
       error: (err) => {
         this.savingBrand.set(false);
-        this.toast.error('Failed', err?.error?.detail || 'Could not save settings.');
+        this.toast.error('Failed', extractApiError(err, 'Could not save settings.'));
       }
     });
   }
@@ -322,7 +323,7 @@ export class AdminConfigComponent implements OnInit {
       },
       error: (err) => {
         this.savingPkg.set(false);
-        this.toast.error('Failed', err?.error?.detail || 'Could not save website package.');
+        this.toast.error('Failed', extractApiError(err, 'Could not save website package.'));
       }
     });
   }
@@ -334,7 +335,7 @@ export class AdminConfigComponent implements OnInit {
         this.toast.success('Package deleted', pkg.name);
         this.loadAll();
       },
-      error: (err) => this.toast.error('Failed', err?.error?.detail || 'Could not delete package.')
+      error: (err) => this.toast.error('Failed', extractApiError(err, 'Could not delete package.'))
     });
   }
 }

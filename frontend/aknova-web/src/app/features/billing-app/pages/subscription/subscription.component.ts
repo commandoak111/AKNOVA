@@ -5,6 +5,7 @@ import { BillingApiService } from '../../../../core/services/billing-api.service
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { SubscriptionPlan, TenantSubscription } from '../../../../core/models/api.models';
+import { extractApiError } from '../../../../core/utils/api-error';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 
 @Component({
@@ -123,7 +124,7 @@ export class SubscriptionComponent implements OnInit {
       },
       error: (err) => {
         this.switching.set(false);
-        this.toast.error('Switch failed', err?.error?.detail || 'Could not change plan.');
+        this.toast.error('Switch failed', extractApiError(err, 'Could not change plan.'));
       }
     });
   }

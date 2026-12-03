@@ -6,6 +6,7 @@ import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { downloadBlob } from '../../../../core/utils/download-blob';
+import { extractApiError } from '../../../../core/utils/api-error';
 import { CurrentShiftSummary, ShiftClose } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
@@ -194,7 +195,7 @@ export class ShiftsComponent implements OnInit {
       },
       error: (err) => {
         this.closing.set(false);
-        this.toast.error('Close failed', err?.error?.detail || 'Could not close shift.');
+        this.toast.error('Close failed', extractApiError(err, 'Could not close shift.'));
       }
     });
   }

@@ -6,6 +6,7 @@ import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Expense, ExpenseCategory, PaymentMethod } from '../../../../core/models/api.models';
+import { extractApiError } from '../../../../core/utils/api-error';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
@@ -185,7 +186,7 @@ export class ExpensesComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
-        this.toast.error('Save failed', err?.error?.detail || 'Could not record expense.');
+        this.toast.error('Save failed', extractApiError(err, 'Could not record expense.'));
       }
     });
   }

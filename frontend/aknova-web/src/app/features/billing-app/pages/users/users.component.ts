@@ -22,6 +22,7 @@ import { BillingApiService } from '../../../../core/services/billing-api.service
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { RolePermissionConfig, RolePermissionMatrix, StaffActivitySummary, TenantUser, UserRole, UserSeatUsage } from '../../../../core/models/api.models';
+import { extractApiError } from '../../../../core/utils/api-error';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
@@ -640,7 +641,7 @@ export class UsersComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
-        this.toast.error('Save failed', err?.error?.detail || 'Could not save user.');
+        this.toast.error('Save failed', extractApiError(err, 'Could not save user.'));
       }
     });
   }
@@ -662,7 +663,7 @@ export class UsersComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
-        this.toast.error('Reset failed', err?.error?.detail || 'Could not reset password.');
+        this.toast.error('Reset failed', extractApiError(err, 'Could not reset password.'));
       }
     });
   }
@@ -692,7 +693,7 @@ export class UsersComponent implements OnInit {
           updated.isActive ? `${updated.fullName} can sign in again.` : `${updated.fullName}'s active sessions were revoked.`
         );
       },
-      error: (err) => this.toast.error('Update failed', err?.error?.detail || 'Could not update status.')
+      error: (err) => this.toast.error('Update failed', extractApiError(err, 'Could not update status.'))
     });
   }
 
@@ -731,7 +732,7 @@ export class UsersComponent implements OnInit {
         },
         error: (err) => {
           this.savingPermissions.set(false);
-          this.toast.error('Update failed', err?.error?.detail || 'Could not update role.');
+          this.toast.error('Update failed', extractApiError(err, 'Could not update role.'));
         }
       });
       return;
@@ -752,7 +753,7 @@ export class UsersComponent implements OnInit {
       },
       error: (err) => {
         this.savingPermissions.set(false);
-        this.toast.error('Create failed', err?.error?.detail || 'Could not create custom role.');
+        this.toast.error('Create failed', extractApiError(err, 'Could not create custom role.'));
       }
     });
   }
@@ -770,7 +771,7 @@ export class UsersComponent implements OnInit {
       },
       error: (err) => {
         this.savingPermissions.set(false);
-        this.toast.error('Delete failed', err?.error?.detail || 'Could not delete role.');
+        this.toast.error('Delete failed', extractApiError(err, 'Could not delete role.'));
       }
     });
   }
@@ -819,7 +820,7 @@ export class UsersComponent implements OnInit {
       },
       error: (err) => {
         this.savingPermissions.set(false);
-        this.toast.error('Save failed', err?.error?.detail || 'Could not update role permissions.');
+        this.toast.error('Save failed', extractApiError(err, 'Could not update role permissions.'));
       }
     });
   }
@@ -840,7 +841,7 @@ export class UsersComponent implements OnInit {
       },
       error: (err) => {
         this.savingPermissions.set(false);
-        this.toast.error('Reset failed', err?.error?.detail || 'Could not reset permissions.');
+        this.toast.error('Reset failed', extractApiError(err, 'Could not reset permissions.'));
       }
     });
   }

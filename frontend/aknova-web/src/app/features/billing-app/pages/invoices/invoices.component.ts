@@ -6,6 +6,7 @@ import { BillingApiService } from '../../../../core/services/billing-api.service
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
+import { extractApiError } from '../../../../core/utils/api-error';
 import { InvoiceDetail, InvoiceSummary, PaymentMethod } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
@@ -569,7 +570,7 @@ export class InvoicesComponent implements OnInit {
       },
       error: (err) => {
         this.returning.set(false);
-        this.toast.error('Return failed', err?.error?.detail || 'Could not process partial return.');
+        this.toast.error('Return failed', extractApiError(err, 'Could not process partial return.'));
       }
     });
   }
@@ -602,7 +603,7 @@ export class InvoicesComponent implements OnInit {
       },
       error: (err) => {
         this.collecting.set(false);
-        this.toast.error('Collection failed', err?.error?.detail || 'Could not record due payment.');
+        this.toast.error('Collection failed', extractApiError(err, 'Could not record due payment.'));
       }
     });
   }
@@ -625,7 +626,7 @@ export class InvoicesComponent implements OnInit {
       },
       error: (err) => {
         this.cancelling.set(false);
-        this.toast.error('Cancellation failed', err?.error?.detail || 'Could not cancel invoice.');
+        this.toast.error('Cancellation failed', extractApiError(err, 'Could not cancel invoice.'));
       }
     });
   }

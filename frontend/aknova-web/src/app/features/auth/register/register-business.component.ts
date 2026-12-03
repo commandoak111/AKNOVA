@@ -6,6 +6,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { BillingApiService } from '../../../core/services/billing-api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { StarterPack } from '../../../core/models/api.models';
+import { extractApiError } from '../../../core/utils/api-error';
 import { BILLING_PLANS } from '../../marketing/data/marketing.data';
 import { environment } from '../../../../environments/environment';
 
@@ -312,7 +313,7 @@ export class RegisterBusinessComponent implements OnInit {
         },
         error: (err) => {
           this.loading.set(false);
-          this.errorMsg.set(err?.error?.detail || 'Registration failed. Ensure the API and database are running.');
+          this.errorMsg.set(extractApiError(err, 'Registration failed. Ensure the API and database are running.'));
         }
       });
   }

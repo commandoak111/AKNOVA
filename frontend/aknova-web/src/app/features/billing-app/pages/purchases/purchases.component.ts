@@ -6,6 +6,7 @@ import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Product, PurchaseBill, Supplier } from '../../../../core/models/api.models';
+import { extractApiError } from '../../../../core/utils/api-error';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
@@ -315,7 +316,7 @@ export class PurchasesComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
-        this.toast.error('Save failed', err?.error?.detail || 'Could not save supplier.');
+        this.toast.error('Save failed', extractApiError(err, 'Could not save supplier.'));
       }
     });
   }
@@ -384,7 +385,7 @@ export class PurchasesComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
-        this.toast.error('Save failed', err?.error?.detail || 'Could not record purchase bill.');
+        this.toast.error('Save failed', extractApiError(err, 'Could not record purchase bill.'));
       }
     });
   }
@@ -408,7 +409,7 @@ export class PurchasesComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
-        this.toast.error('Payment failed', err?.error?.detail || 'Could not record supplier payment.');
+        this.toast.error('Payment failed', extractApiError(err, 'Could not record supplier payment.'));
       }
     });
   }

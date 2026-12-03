@@ -5,6 +5,7 @@ import { CounterRosterUser } from '../../../core/models/api.models';
 import { AuthService } from '../../../core/services/auth.service';
 import { BillingApiService } from '../../../core/services/billing-api.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { extractApiError } from '../../../core/utils/api-error';
 import { ModalComponent } from '../modal/modal.component';
 
 @Component({
@@ -172,7 +173,7 @@ export class AccountSwitchModalComponent {
       },
       error: (err) => {
         this.busy.set(false);
-        this.toast.error('Switch failed', err?.error?.detail || 'Invalid Counter PIN.');
+        this.toast.error('Switch failed', extractApiError(err, 'Invalid Counter PIN.'));
       }
     });
   }
@@ -189,7 +190,7 @@ export class AccountSwitchModalComponent {
       },
       error: (err) => {
         this.busy.set(false);
-        this.toast.error('Failed', err?.error?.detail || 'Could not save Counter PIN.');
+        this.toast.error('Failed', extractApiError(err, 'Could not save Counter PIN.'));
       }
     });
   }
@@ -207,7 +208,7 @@ export class AccountSwitchModalComponent {
       },
       error: (err) => {
         this.busy.set(false);
-        this.toast.error('Update failed', err?.error?.detail || 'Could not change password.');
+        this.toast.error('Update failed', extractApiError(err, 'Could not change password.'));
       }
     });
   }

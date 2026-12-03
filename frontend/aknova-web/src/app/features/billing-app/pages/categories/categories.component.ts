@@ -5,6 +5,7 @@ import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Category } from '../../../../core/models/api.models';
+import { extractApiError } from '../../../../core/utils/api-error';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 
@@ -179,7 +180,7 @@ export class CategoriesComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
-        this.toast.error('Save failed', err?.error?.detail || 'Could not save category.');
+        this.toast.error('Save failed', extractApiError(err, 'Could not save category.'));
       }
     });
   }

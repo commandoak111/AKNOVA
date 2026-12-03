@@ -6,6 +6,7 @@ import { LucideAngularModule, Plus, ArrowRightLeft, MessageCircle, ShoppingCart,
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
+import { extractApiError } from '../../../../core/utils/api-error';
 import { normalizeWhatsAppPhone } from '../../../../core/utils/whatsapp-share';
 import { downloadBlob } from '../../../../core/utils/download-blob';
 import { Customer, Product, Quotation } from '../../../../core/models/api.models';
@@ -246,7 +247,7 @@ export class QuotationsComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
-        this.toast.error('Create failed', err?.error?.detail || 'Could not create quotation.');
+        this.toast.error('Create failed', extractApiError(err, 'Could not create quotation.'));
       }
     });
   }
@@ -261,7 +262,7 @@ export class QuotationsComponent implements OnInit {
         this.toast.success('Converted to Invoice', `#${inv.invoiceNumber}`);
         this.load();
       },
-      error: (err) => this.toast.error('Conversion failed', err?.error?.detail || 'Could not convert quotation.')
+      error: (err) => this.toast.error('Conversion failed', extractApiError(err, 'Could not convert quotation.'))
     });
   }
 

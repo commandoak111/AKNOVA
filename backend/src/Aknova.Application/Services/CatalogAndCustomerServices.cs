@@ -68,7 +68,7 @@ public sealed class CategoryService(IAppDbContext db, ITenantContext tenantConte
 
 public interface IProductService
 {
-    Task<IReadOnlyList<ProductDto>> GetAllAsync(string? search, Guid? categoryId, bool lowStockOnly, CancellationToken ct = default);
+    Task<IReadOnlyList<ProductDto>> GetAllAsync(string? search, Guid? categoryId, bool lowStockOnly, CancellationToken ct = default, int? skip = null, int? take = null);
     Task<ProductDto> CreateAsync(SaveProductRequest request, CancellationToken ct = default);
     Task<ProductDto> UpdateAsync(Guid id, SaveProductRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<ProductBatchDto>> GetBatchesAsync(Guid productId, CancellationToken ct = default);
@@ -85,7 +85,9 @@ public sealed class ProductService(
         string? search,
         Guid? categoryId,
         bool lowStockOnly,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        int? skip = null,
+        int? take = null)
     {
         tenantContext.RequireBusinessId();
         var query = db.Products
@@ -113,7 +115,10 @@ public sealed class ProductService(
             query = query.Where(p => p.IsActive && p.CurrentStock <= p.ReorderLevel);
         }
 
-        var list = await query.OrderBy(p => p.Name).ToListAsync(ct);
+        var list = await query
+            .OrderBy(p => p.Name)
+            .ApplyPaging(skip, take)
+            .ToListAsync(ct);
         return list.Select(Map).ToList();
     }
 
@@ -334,7 +339,7 @@ public sealed class ProductService(
 
 public interface ICustomerService
 {
-    Task<IReadOnlyList<CustomerDto>> GetAllAsync(string? search, CancellationToken ct = default);
+    Task<IReadOnlyList<CustomerDto>> GetAllAsync(string? search, CancellationToken ct = default, int? skip = null, int? take = null);
     Task<CustomerDto> CreateAsync(SaveCustomerRequest request, CancellationToken ct = default);
     Task<CustomerDto> UpdateAsync(Guid id, SaveCustomerRequest request, CancellationToken ct = default);
     Task<CustomerDto> CollectDuePaymentAsync(Guid id, CollectDuePaymentRequest request, CancellationToken ct = default);
@@ -345,7 +350,7 @@ public sealed class CustomerService(
     ITenantContext tenantContext,
     IAuditService? auditService = null) : ICustomerService
 {
-    public async Task<IReadOnlyList<CustomerDto>> GetAllAsync(string? search, CancellationToken ct = default)
+    public async Task<IReadOnlyList<CustomerDto>> GetAllAsync(string? search, CancellationToken ct = default, int? skip = null, int? take = null)
     {
         tenantContext.RequireBusinessId();
         var query = db.Customers.AsNoTracking().AsQueryable();
@@ -358,6 +363,7 @@ public sealed class CustomerService(
 
         return await query
             .OrderBy(c => c.Name)
+            .ApplyPaging(skip, take)
             .Select(c => new CustomerDto(
                 c.Id,
                 c.Name,
@@ -506,6 +512,24 @@ public sealed class CustomerService(
             activeInvoices.Sum(i => i.GrandTotal - i.ReturnedAmount),
             activeInvoices.Sum(i => i.DueAmount),
             customer.LoyaltyPoints);
+    }
+}
+
+internal static class QueryPagingExtensions
+{
+    public static IQueryable<T> ApplyPaging<T>(this IQueryable<T> query, int? skip, int? take)
+    {
+        if (skip is > 0)
+        {
+            query = query.Skip(skip.Value);
+        }
+
+        if (take is > 0)
+        {
+            query = query.Take(Math.Min(take.Value, 1000));
+        }
+
+        return query;
     }
 }
 

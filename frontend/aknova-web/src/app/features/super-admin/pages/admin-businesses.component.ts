@@ -4,6 +4,7 @@ import { LucideAngularModule, ShieldCheck, ShieldOff } from 'lucide-angular';
 import { AdminApiService } from '../../../core/services/admin-api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { AdminBusiness } from '../../../core/models/api.models';
+import { extractApiError } from '../../../core/utils/api-error';
 import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 
 @Component({
@@ -100,7 +101,7 @@ export class AdminBusinessesComponent implements OnInit {
         this.businesses.update((list) => list.map((x) => (x.id === updated.id ? updated : x)));
         this.toast.success(`Business ${updated.isActive ? 'activated' : 'deactivated'}`, updated.name);
       },
-      error: (err) => this.toast.error('Failed', err?.error?.detail || 'Could not update business status.')
+      error: (err) => this.toast.error('Failed', extractApiError(err, 'Could not update business status.'))
     });
   }
 }

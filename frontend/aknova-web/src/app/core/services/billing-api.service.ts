@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, catchError, shareReplay, tap, throwError } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { AuthService } from './auth.service';
 import {
   AiChatResponse,
   AiInsights,
@@ -39,70 +40,170 @@ import {
   UserSeatUsage
 } from '../models/api.models';
 
+interface CacheEntry<T> {
+  expiresAt: number;
+  obs$: Observable<T>;
+}
+
 @Injectable({ providedIn: 'root' })
 export class BillingApiService {
   private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
   private readonly api = environment.apiUrl;
+  private readonly cache = new Map<string, CacheEntry<unknown>>();
+  private lastSessionKey = '';
+
+  clearCache(): void {
+    this.cache.clear();
+  }
+
+  private ensureSessionScope(): void {
+    const u = this.auth.user();
+    const key = `${u?.businessId ?? ''}:${u?.id ?? ''}`;
+    if (key !== this.lastSessionKey) {
+      this.cache.clear();
+      this.lastSessionKey = key;
+    }
+  }
+
+  private cachedGet<T>(key: string, fetcher: () => Observable<T>, ttlMs = 30_000): Observable<T> {
+    this.ensureSessionScope();
+    const now = Date.now();
+    const existing = this.cache.get(key) as CacheEntry<T> | undefined;
+    if (existing && existing.expiresAt > now) {
+      return existing.obs$;
+    }
+
+    const obs$ = fetcher().pipe(
+      shareReplay({ bufferSize: 1, refCount: false }),
+      catchError((err) => {
+        this.cache.delete(key);
+        return throwError(() => err);
+      })
+    );
+
+    this.cache.set(key, { expiresAt: now + ttlMs, obs$ });
+    return obs$;
+  }
+
+  private invalidateOnSuccess<T>(obs$: Observable<T>, ...prefixes: string[]): Observable<T> {
+    return obs$.pipe(
+      tap(() => {
+        for (const key of Array.from(this.cache.keys())) {
+          if (prefixes.some((p) => key.startsWith(p))) {
+            this.cache.delete(key);
+          }
+        }
+      })
+    );
+  }
 
   getDashboard(): Observable<DashboardSummary> {
-    return this.http.get<DashboardSummary>(`${this.api}/dashboard`);
+    return this.cachedGet('dashboard', () => this.http.get<DashboardSummary>(`${this.api}/dashboard`), 15_000);
   }
 
   getBusinessSettings(): Observable<BusinessSettings> {
-    return this.http.get<BusinessSettings>(`${this.api}/business/settings`);
+    return this.cachedGet('settings', () => this.http.get<BusinessSettings>(`${this.api}/business/settings`), 60_000);
   }
 
   updateBusinessSettings(payload: Omit<BusinessSettings, 'businessId' | 'nextInvoiceSequence' | 'currencyCode'>): Observable<BusinessSettings> {
-    return this.http.put<BusinessSettings>(`${this.api}/business/settings`, payload);
+    return this.invalidateOnSuccess(
+      this.http.put<BusinessSettings>(`${this.api}/business/settings`, payload),
+      'settings',
+      'dashboard'
+    );
   }
 
   // Categories
   getCategories(): Observable<Category[]> {
-    return this.http.get<Category[]>(`${this.api}/categories`);
+    return this.cachedGet('categories', () => this.http.get<Category[]>(`${this.api}/categories`), 60_000);
   }
 
   createCategory(payload: { name: string; description?: string; isActive: boolean }): Observable<Category> {
-    return this.http.post<Category>(`${this.api}/categories`, payload);
+    return this.invalidateOnSuccess(
+      this.http.post<Category>(`${this.api}/categories`, payload),
+      'categories',
+      'products'
+    );
   }
 
   updateCategory(id: string, payload: { name: string; description?: string; isActive: boolean }): Observable<Category> {
-    return this.http.put<Category>(`${this.api}/categories/${id}`, payload);
+    return this.invalidateOnSuccess(
+      this.http.put<Category>(`${this.api}/categories/${id}`, payload),
+      'categories',
+      'products'
+    );
   }
 
   // Products
-  getProducts(search = '', categoryId = '', lowStockOnly = false): Observable<Product[]> {
+  getProducts(search = '', categoryId = '', lowStockOnly = false, skip?: number, take?: number): Observable<Product[]> {
     let params = new HttpParams();
     if (search) params = params.set('search', search);
     if (categoryId) params = params.set('categoryId', categoryId);
     if (lowStockOnly) params = params.set('lowStockOnly', 'true');
+    if (skip !== undefined) params = params.set('skip', String(skip));
+    if (take !== undefined) params = params.set('take', String(take));
+
+    if (!search && !categoryId && !lowStockOnly && skip === undefined && take === undefined) {
+      return this.cachedGet('products:all', () => this.http.get<Product[]>(`${this.api}/products`, { params }), 30_000);
+    }
     return this.http.get<Product[]>(`${this.api}/products`, { params });
   }
 
   createProduct(payload: Record<string, unknown>): Observable<Product> {
-    return this.http.post<Product>(`${this.api}/products`, payload);
+    return this.invalidateOnSuccess(
+      this.http.post<Product>(`${this.api}/products`, payload),
+      'products',
+      'categories',
+      'dashboard'
+    );
   }
 
   updateProduct(id: string, payload: Record<string, unknown>): Observable<Product> {
-    return this.http.put<Product>(`${this.api}/products/${id}`, payload);
+    return this.invalidateOnSuccess(
+      this.http.put<Product>(`${this.api}/products/${id}`, payload),
+      'products',
+      'categories',
+      'dashboard'
+    );
   }
 
   bulkImportProducts(items: BulkProductImportItem[]): Observable<BulkProductImportResult> {
-    return this.http.post<BulkProductImportResult>(`${this.api}/products/bulk-import`, items);
+    return this.invalidateOnSuccess(
+      this.http.post<BulkProductImportResult>(`${this.api}/products/bulk-import`, items),
+      'products',
+      'categories',
+      'dashboard'
+    );
   }
 
   // Customers
-  getCustomers(search = ''): Observable<Customer[]> {
+  getCustomers(search = '', skip?: number, take?: number): Observable<Customer[]> {
     let params = new HttpParams();
     if (search) params = params.set('search', search);
+    if (skip !== undefined) params = params.set('skip', String(skip));
+    if (take !== undefined) params = params.set('take', String(take));
+
+    if (!search && skip === undefined && take === undefined) {
+      return this.cachedGet('customers:all', () => this.http.get<Customer[]>(`${this.api}/customers`, { params }), 30_000);
+    }
     return this.http.get<Customer[]>(`${this.api}/customers`, { params });
   }
 
   createCustomer(payload: Record<string, unknown>): Observable<Customer> {
-    return this.http.post<Customer>(`${this.api}/customers`, payload);
+    return this.invalidateOnSuccess(
+      this.http.post<Customer>(`${this.api}/customers`, payload),
+      'customers',
+      'dashboard'
+    );
   }
 
   updateCustomer(id: string, payload: Record<string, unknown>): Observable<Customer> {
-    return this.http.put<Customer>(`${this.api}/customers/${id}`, payload);
+    return this.invalidateOnSuccess(
+      this.http.put<Customer>(`${this.api}/customers/${id}`, payload),
+      'customers',
+      'dashboard'
+    );
   }
 
   // Inventory
@@ -117,7 +218,11 @@ export class BillingApiService {
   }
 
   adjustStock(payload: { productId: string; transactionType: string; quantity: number; notes?: string }): Observable<Product> {
-    return this.http.post<Product>(`${this.api}/inventory/adjust`, payload);
+    return this.invalidateOnSuccess(
+      this.http.post<Product>(`${this.api}/inventory/adjust`, payload),
+      'products',
+      'dashboard'
+    );
   }
 
   // Invoices
@@ -143,7 +248,12 @@ export class BillingApiService {
     redeemLoyaltyPoints?: number;
     managerPin?: string;
   }): Observable<InvoiceDetail> {
-    return this.http.post<InvoiceDetail>(`${this.api}/invoices`, payload);
+    return this.invalidateOnSuccess(
+      this.http.post<InvoiceDetail>(`${this.api}/invoices`, payload),
+      'products',
+      'customers',
+      'dashboard'
+    );
   }
 
   getPublicReceipt(token: string): Observable<InvoiceDetail> {
@@ -155,14 +265,24 @@ export class BillingApiService {
   }
 
   cancelInvoice(id: string, reason: string): Observable<InvoiceDetail> {
-    return this.http.post<InvoiceDetail>(`${this.api}/invoices/${id}/cancel`, { reason });
+    return this.invalidateOnSuccess(
+      this.http.post<InvoiceDetail>(`${this.api}/invoices/${id}/cancel`, { reason }),
+      'products',
+      'customers',
+      'dashboard'
+    );
   }
 
   returnInvoiceItems(
     id: string,
     payload: { items: { invoiceItemId: string; quantity: number }[]; reason: string }
   ): Observable<InvoiceDetail> {
-    return this.http.post<InvoiceDetail>(`${this.api}/invoices/${id}/return`, payload);
+    return this.invalidateOnSuccess(
+      this.http.post<InvoiceDetail>(`${this.api}/invoices/${id}/return`, payload),
+      'products',
+      'customers',
+      'dashboard'
+    );
   }
 
   downloadInvoicePdf(id: string): Observable<Blob> {
@@ -230,11 +350,11 @@ export class BillingApiService {
   }
 
   createUser(payload: { fullName: string; email: string; phone: string; role: string; password: string; counterPin?: string }): Observable<TenantUser> {
-    return this.http.post<TenantUser>(`${this.api}/users`, payload);
+    return this.invalidateOnSuccess(this.http.post<TenantUser>(`${this.api}/users`, payload), 'roles');
   }
 
   updateUser(id: string, payload: { fullName: string; phone: string; role: string; counterPin?: string }): Observable<TenantUser> {
-    return this.http.put<TenantUser>(`${this.api}/users/${id}`, payload);
+    return this.invalidateOnSuccess(this.http.put<TenantUser>(`${this.api}/users/${id}`, payload), 'roles');
   }
 
   resetUserPassword(id: string, newPassword: string): Observable<TenantUser> {
@@ -242,31 +362,43 @@ export class BillingApiService {
   }
 
   updateUserStatus(id: string, isActive: boolean): Observable<TenantUser> {
-    return this.http.patch<TenantUser>(`${this.api}/users/${id}/status`, { isActive });
+    return this.invalidateOnSuccess(this.http.patch<TenantUser>(`${this.api}/users/${id}/status`, { isActive }), 'roles');
   }
 
   getRolePermissions(): Observable<RolePermissionMatrix> {
-    return this.http.get<RolePermissionMatrix>(`${this.api}/users/roles/permissions`);
+    return this.cachedGet('roles', () => this.http.get<RolePermissionMatrix>(`${this.api}/users/roles/permissions`), 60_000);
   }
 
   createCustomRole(payload: { name: string; description?: string; permissions?: string[] }): Observable<RolePermissionConfig> {
-    return this.http.post<RolePermissionConfig>(`${this.api}/users/roles`, payload);
+    return this.invalidateOnSuccess(this.http.post<RolePermissionConfig>(`${this.api}/users/roles`, payload), 'roles');
   }
 
   updateCustomRole(roleName: string, payload: { name: string; description?: string; permissions?: string[] }): Observable<RolePermissionConfig> {
-    return this.http.put<RolePermissionConfig>(`${this.api}/users/roles/${encodeURIComponent(roleName)}`, payload);
+    return this.invalidateOnSuccess(
+      this.http.put<RolePermissionConfig>(`${this.api}/users/roles/${encodeURIComponent(roleName)}`, payload),
+      'roles'
+    );
   }
 
   deleteCustomRole(roleName: string): Observable<void> {
-    return this.http.delete<void>(`${this.api}/users/roles/${encodeURIComponent(roleName)}`);
+    return this.invalidateOnSuccess(
+      this.http.delete<void>(`${this.api}/users/roles/${encodeURIComponent(roleName)}`),
+      'roles'
+    );
   }
 
   updateRolePermissions(roleName: string, permissions: string[]): Observable<RolePermissionConfig> {
-    return this.http.put<RolePermissionConfig>(`${this.api}/users/roles/${encodeURIComponent(roleName)}/permissions`, { permissions });
+    return this.invalidateOnSuccess(
+      this.http.put<RolePermissionConfig>(`${this.api}/users/roles/${encodeURIComponent(roleName)}/permissions`, { permissions }),
+      'roles'
+    );
   }
 
   resetRolePermissions(roleName: string): Observable<RolePermissionConfig> {
-    return this.http.delete<RolePermissionConfig>(`${this.api}/users/roles/${encodeURIComponent(roleName)}/permissions`);
+    return this.invalidateOnSuccess(
+      this.http.delete<RolePermissionConfig>(`${this.api}/users/roles/${encodeURIComponent(roleName)}/permissions`),
+      'roles'
+    );
   }
 
   // Subscriptions
@@ -275,11 +407,14 @@ export class BillingApiService {
   }
 
   getAvailablePlans(): Observable<SubscriptionPlan[]> {
-    return this.http.get<SubscriptionPlan[]>(`${this.api}/subscriptions/plans`);
+    return this.cachedGet('plans', () => this.http.get<SubscriptionPlan[]>(`${this.api}/subscriptions/plans`), 120_000);
   }
 
   changePlan(planCode: string): Observable<TenantSubscription> {
-    return this.http.post<TenantSubscription>(`${this.api}/subscriptions/change-plan`, { planCode });
+    return this.invalidateOnSuccess(
+      this.http.post<TenantSubscription>(`${this.api}/subscriptions/change-plan`, { planCode }),
+      'dashboard'
+    );
   }
 
   // AI Copilot & Intelligence
@@ -300,18 +435,27 @@ export class BillingApiService {
   }
 
   getStarterPacks(): Observable<StarterPack[]> {
-    return this.http.get<StarterPack[]>(`${this.api}/products/starter-packs`);
+    return this.cachedGet('starter-packs', () => this.http.get<StarterPack[]>(`${this.api}/products/starter-packs`), 300_000);
   }
 
   applyStarterPack(packCode: string): Observable<BulkProductImportResult> {
-    return this.http.post<BulkProductImportResult>(`${this.api}/products/starter-pack`, { packCode });
+    return this.invalidateOnSuccess(
+      this.http.post<BulkProductImportResult>(`${this.api}/products/starter-pack`, { packCode }),
+      'products',
+      'categories',
+      'dashboard'
+    );
   }
 
   collectCustomerDue(
     customerId: string,
     payload: { amount: number; paymentMethod: PaymentMethod; referenceNumber?: string; invoiceId?: string }
   ): Observable<Customer> {
-    return this.http.post<Customer>(`${this.api}/customers/${customerId}/collect-payment`, payload);
+    return this.invalidateOnSuccess(
+      this.http.post<Customer>(`${this.api}/customers/${customerId}/collect-payment`, payload),
+      'customers',
+      'dashboard'
+    );
   }
 
   // Suppliers & Purchase Inward
@@ -340,7 +484,11 @@ export class BillingApiService {
     notes?: string;
     items: { productId: string; quantity: number; unitCost: number; taxRate: number; batchNumber?: string; expiryDate?: string | null }[];
   }): Observable<PurchaseBill> {
-    return this.http.post<PurchaseBill>(`${this.api}/purchases/bills`, payload);
+    return this.invalidateOnSuccess(
+      this.http.post<PurchaseBill>(`${this.api}/purchases/bills`, payload),
+      'products',
+      'dashboard'
+    );
   }
 
   payPurchaseBill(id: string, amount: number): Observable<PurchaseBill> {
@@ -363,11 +511,11 @@ export class BillingApiService {
     expenseDate?: string;
     notes?: string;
   }): Observable<Expense> {
-    return this.http.post<Expense>(`${this.api}/expenses`, payload);
+    return this.invalidateOnSuccess(this.http.post<Expense>(`${this.api}/expenses`, payload), 'dashboard');
   }
 
   deleteExpense(id: string): Observable<void> {
-    return this.http.delete<void>(`${this.api}/expenses/${id}`);
+    return this.invalidateOnSuccess(this.http.delete<void>(`${this.api}/expenses/${id}`), 'dashboard');
   }
 
   // Quotations / Estimates
@@ -393,7 +541,12 @@ export class BillingApiService {
     id: string,
     payments?: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[]
   ): Observable<InvoiceDetail> {
-    return this.http.post<InvoiceDetail>(`${this.api}/quotations/${id}/convert`, { payments: payments ?? [] });
+    return this.invalidateOnSuccess(
+      this.http.post<InvoiceDetail>(`${this.api}/quotations/${id}/convert`, { payments: payments ?? [] }),
+      'products',
+      'customers',
+      'dashboard'
+    );
   }
 
   cancelQuotation(id: string): Observable<Quotation> {
@@ -410,7 +563,7 @@ export class BillingApiService {
   }
 
   closeShift(payload: { openingFloat: number; countedCash: number; notes?: string }): Observable<ShiftClose> {
-    return this.http.post<ShiftClose>(`${this.api}/shifts/close`, payload);
+    return this.invalidateOnSuccess(this.http.post<ShiftClose>(`${this.api}/shifts/close`, payload), 'dashboard');
   }
 
   getShiftHistory(): Observable<ShiftClose[]> {

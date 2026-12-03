@@ -6,6 +6,7 @@ import { LucideAngularModule, UserPlus, Pencil, Search, ShoppingCart, X, Receipt
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
+import { extractApiError } from '../../../../core/utils/api-error';
 import { Customer, InvoiceDetail, InvoiceSummary, PaymentMethod } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
@@ -428,7 +429,7 @@ export class CustomersComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
-        this.toast.error('Save failed', err?.error?.detail || 'Could not save customer.');
+        this.toast.error('Save failed', extractApiError(err, 'Could not save customer.'));
       }
     });
   }
@@ -465,7 +466,7 @@ export class CustomersComponent implements OnInit {
       },
       error: (err) => {
         this.collecting.set(false);
-        this.toast.error('Collection failed', err?.error?.detail || 'Could not record credit payment.');
+        this.toast.error('Collection failed', extractApiError(err, 'Could not record credit payment.'));
       }
     });
   }

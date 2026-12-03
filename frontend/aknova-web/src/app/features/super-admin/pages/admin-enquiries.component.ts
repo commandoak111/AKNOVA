@@ -5,6 +5,7 @@ import { LucideAngularModule, Pencil } from 'lucide-angular';
 import { AdminApiService } from '../../../core/services/admin-api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { AdminEnquiry } from '../../../core/models/api.models';
+import { extractApiError } from '../../../core/utils/api-error';
 import { ModalComponent } from '../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 
@@ -129,7 +130,7 @@ export class AdminEnquiriesComponent implements OnInit {
         this.modalOpen.set(false);
         this.toast.success('Enquiry updated');
       },
-      error: (err) => this.toast.error('Failed', err?.error?.detail || 'Could not update enquiry.')
+      error: (err) => this.toast.error('Failed', extractApiError(err, 'Could not update enquiry.'))
     });
   }
 }

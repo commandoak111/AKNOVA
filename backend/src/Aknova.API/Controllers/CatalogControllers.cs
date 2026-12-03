@@ -42,8 +42,10 @@ public sealed class ProductsController(IProductService productService) : Control
         [FromQuery] string? search,
         [FromQuery] Guid? categoryId,
         [FromQuery] bool lowStockOnly = false,
+        [FromQuery] int? skip = null,
+        [FromQuery] int? take = null,
         CancellationToken ct = default)
-        => Ok(await productService.GetAllAsync(search, categoryId, lowStockOnly, ct));
+        => Ok(await productService.GetAllAsync(search, categoryId, lowStockOnly, ct, skip, take));
 
     [HttpPost]
     [RequirePermission(RolePermissionCatalog.ProductsEdit)]
@@ -90,8 +92,12 @@ public sealed class CustomersController(ICustomerService customerService) : Cont
 {
     [HttpGet]
     [Authorize(Roles = RoleNames.AllStoreStaff)]
-    public async Task<ActionResult<IReadOnlyList<CustomerDto>>> GetAll([FromQuery] string? search, CancellationToken ct)
-        => Ok(await customerService.GetAllAsync(search, ct));
+    public async Task<ActionResult<IReadOnlyList<CustomerDto>>> GetAll(
+        [FromQuery] string? search,
+        [FromQuery] int? skip = null,
+        [FromQuery] int? take = null,
+        CancellationToken ct = default)
+        => Ok(await customerService.GetAllAsync(search, ct, skip, take));
 
     [HttpPost]
     [RequirePermission(RolePermissionCatalog.CustomersEdit)]

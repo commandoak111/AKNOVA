@@ -173,6 +173,91 @@ public sealed class UserAndRoleSuiteTests : IDisposable
         Assert.DoesNotContain(finalMatrix.Roles, r => r.RoleName == "Shift Supervisor");
     }
 
+    [Fact]
+    public async Task BusinessSettingsLoyaltyValidation_AndCatalogPaging_WorkProperly()
+    {
+        var audit = new AuditService(_db, _tenantContext);
+        var passwordService = new PasswordService();
+        var authService = new AuthService(_db, passwordService, new DummyJwtService(), _tenantContext, audit);
+
+        var reg = await authService.RegisterBusinessAsync(new RegisterBusinessRequest(
+            "Settings Test Store",
+            "Owner Name",
+            "settings-owner@test.in",
+            "9876543211",
+            "Chennai",
+            "Tamil Nadu",
+            "Password@123",
+            false,
+            null,
+            "BASIC",
+            null));
+
+        _tenantContext.SetTenant(reg.User.BusinessId!.Value, reg.User.Id, reg.User.Roles);
+
+        var settingsService = new BusinessSettingsService(_db, _tenantContext, audit);
+        var savedDisabled = await settingsService.UpdateSettingsAsync(new UpdateBusinessSettingsRequest(
+            "Settings Test Store",
+            "12 T Nagar",
+            "9876543211",
+            "settings-owner@test.in",
+            null,
+            false,
+            true,
+            null,
+            "GST",
+            5m,
+            "STS",
+            "Thanks",
+            "Asia/Kolkata",
+            "Chennai",
+            "Tamil Nadu",
+            EnableLoyaltyPoints: false,
+            LoyaltyEarnPer100: 0m,
+            LoyaltyPointValue: 0m,
+            MaxCashierDiscountPercent: 5m));
+        Assert.False(savedDisabled.EnableLoyaltyPoints);
+        Assert.Equal(0m, savedDisabled.LoyaltyPointValue);
+
+        await Assert.ThrowsAsync<DomainException>(() => settingsService.UpdateSettingsAsync(new UpdateBusinessSettingsRequest(
+            "Settings Test Store",
+            "12 T Nagar",
+            "9876543211",
+            "settings-owner@test.in",
+            null,
+            false,
+            true,
+            null,
+            "GST",
+            5m,
+            "STS",
+            "Thanks",
+            "Asia/Kolkata",
+            "Chennai",
+            "Tamil Nadu",
+            EnableLoyaltyPoints: true,
+            LoyaltyEarnPer100: 1m,
+            LoyaltyPointValue: 0m)));
+
+        var catService = new CategoryService(_db, _tenantContext);
+        var cat = await catService.CreateAsync(new SaveCategoryRequest("Snacks", null, true));
+        var prodService = new ProductService(_db, _tenantContext, audit);
+        await prodService.CreateAsync(new SaveProductRequest(cat.Id, "Almonds", "SKU-A", null, null, "PCS", 10m, 15m, 0m, 5m, 1m, true));
+        await prodService.CreateAsync(new SaveProductRequest(cat.Id, "Biscuits", "SKU-B", null, null, "PCS", 10m, 15m, 0m, 5m, 1m, true));
+        await prodService.CreateAsync(new SaveProductRequest(cat.Id, "Cashews", "SKU-C", null, null, "PCS", 10m, 15m, 0m, 5m, 1m, true));
+
+        var page2 = await prodService.GetAllAsync(null, null, false, CancellationToken.None, skip: 1, take: 1);
+        Assert.Single(page2);
+        Assert.Equal("Biscuits", page2[0].Name);
+
+        var custService = new CustomerService(_db, _tenantContext, audit);
+        await custService.CreateAsync(new SaveCustomerRequest("Amit", "9000000001", null, null, null, true));
+        await custService.CreateAsync(new SaveCustomerRequest("Bala", "9000000002", null, null, null, true));
+        var custPage = await custService.GetAllAsync(null, CancellationToken.None, skip: 1, take: 1);
+        Assert.Single(custPage);
+        Assert.Equal("Bala", custPage[0].Name);
+    }
+
     public void Dispose()
     {
         _db.Dispose();

@@ -6,6 +6,7 @@ import { AdminApiService } from '../../../core/services/admin-api.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { AdminSubscription, SubscriptionPlan } from '../../../core/models/api.models';
+import { extractApiError } from '../../../core/utils/api-error';
 import { InrCurrencyPipe } from '../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
@@ -197,7 +198,7 @@ export class AdminPlansComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
-        this.toast.error('Failed', err?.error?.detail || 'Could not save plan.');
+        this.toast.error('Failed', extractApiError(err, 'Could not save plan.'));
       }
     });
   }

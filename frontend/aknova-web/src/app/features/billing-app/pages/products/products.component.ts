@@ -5,6 +5,7 @@ import { BillingApiService } from '../../../../core/services/billing-api.service
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { BulkProductImportItem, BulkProductImportResult, Category, Product, ProductBatch, StarterPack } from '../../../../core/models/api.models';
+import { extractApiError } from '../../../../core/utils/api-error';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { SAMPLE_PRODUCT_CSV, parseProductCsv } from '../../../../core/utils/csv-import';
@@ -649,7 +650,7 @@ export class ProductsComponent implements OnInit {
       },
       error: (err) => {
         this.applyingPack.set(null);
-        this.toast.error('Failed to load pack', err?.error?.detail || 'Could not apply starter pack.');
+        this.toast.error('Failed to load pack', extractApiError(err, 'Could not apply starter pack.'));
       }
     });
   }
@@ -692,7 +693,7 @@ export class ProductsComponent implements OnInit {
       },
       error: (err) => {
         this.importing.set(false);
-        this.toast.error('Import failed', err?.error?.detail || 'Could not import CSV rows.');
+        this.toast.error('Import failed', extractApiError(err, 'Could not import CSV rows.'));
       }
     });
   }
@@ -778,7 +779,7 @@ export class ProductsComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
-        this.toast.error('Save failed', err?.error?.detail || 'Could not save product.');
+        this.toast.error('Save failed', extractApiError(err, 'Could not save product.'));
       }
     });
   }

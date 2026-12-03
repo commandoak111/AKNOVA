@@ -37,6 +37,7 @@ import { ToastService } from '../../../../core/services/toast.service';
 import { OfflinePosService } from '../../../../core/services/offline-pos.service';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
 import { downloadBlob } from '../../../../core/utils/download-blob';
+import { extractApiError } from '../../../../core/utils/api-error';
 import {
   AiParsedOrderResult,
   AiPosRecommendation,
@@ -1960,7 +1961,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.savingCust.set(false);
-        this.toast.error('Failed', err?.error?.detail || 'Could not add customer.');
+        this.toast.error('Failed', extractApiError(err, 'Could not add customer.'));
       }
     });
   }
@@ -2114,7 +2115,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
           return;
         }
         this.submitting.set(false);
-        this.toast.error('Billing failed', err?.error?.detail || 'Could not create invoice.');
+        this.toast.error('Billing failed', extractApiError(err, 'Could not create invoice.'));
       }
     });
   }
@@ -2287,7 +2288,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.parsingOrder.set(false);
-        this.toast.error('AI parse failed', err?.error?.detail || 'Could not parse order text.');
+        this.toast.error('AI parse failed', extractApiError(err, 'Could not parse order text.'));
       }
     });
   }
@@ -2468,7 +2469,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.posDueSaving.set(false);
-        this.toast.error('Collection failed', err?.error?.detail || 'Could not record due payment.');
+        this.toast.error('Collection failed', extractApiError(err, 'Could not record due payment.'));
       }
     });
   }

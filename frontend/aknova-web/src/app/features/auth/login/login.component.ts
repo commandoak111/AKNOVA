@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { LucideAngularModule, Layers, LogIn, AlertTriangle, ArrowLeft, Sparkles } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { extractApiError } from '../../../core/utils/api-error';
 import { environment } from '../../../../environments/environment';
 
 @Component({
@@ -218,7 +219,7 @@ export class LoginComponent {
       },
       error: (err) => {
         this.demoLoading.set(false);
-        this.errorMsg.set(err?.error?.detail || 'Could not start demo session.');
+        this.errorMsg.set(extractApiError(err, 'Could not start demo session.'));
       }
     });
   }
@@ -246,7 +247,7 @@ export class LoginComponent {
       },
       error: (err) => {
         this.loading.set(false);
-        this.errorMsg.set(err?.error?.detail || 'Invalid credentials or API unavailable.');
+        this.errorMsg.set(extractApiError(err, 'Invalid credentials or API unavailable.'));
       }
     });
   }

@@ -249,13 +249,15 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
             (ngModelChange)="cancelReason.set($event)"
             placeholder="e.g. Customer returned items / duplicate entry"></textarea>
         </div>
-        <div class="cancel-actions">
+      }
+      <ng-container modal-footer>
+        @if (cancelTarget()) {
           <button type="button" class="btn btn-outline" (click)="cancelModalOpen.set(false)">Close</button>
           <button type="button" class="btn btn-danger" [disabled]="cancelling()" (click)="confirmCancel()">
             {{ cancelling() ? 'Cancelling...' : 'Confirm Cancellation' }}
           </button>
-        </div>
-      }
+        }
+      </ng-container>
     </app-modal>
 
     <app-modal
@@ -290,14 +292,16 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
               [note]="'Invoice ' + collectTarget()!.invoiceNumber"
               [compact]="true" />
           }
-          <div class="cancel-actions">
-            <button type="button" class="btn btn-outline" (click)="collectModalOpen.set(false)">Cancel</button>
-            <button type="button" class="btn btn-primary" [disabled]="collecting() || collectAmount() <= 0" (click)="submitCollectDue()">
-              {{ collecting() ? 'Recording...' : 'Record Payment' }}
-            </button>
-          </div>
         </div>
       }
+      <ng-container modal-footer>
+        @if (collectTarget()) {
+          <button type="button" class="btn btn-outline" (click)="collectModalOpen.set(false)">Cancel</button>
+          <button type="button" class="btn btn-primary" [disabled]="collecting() || collectAmount() <= 0" (click)="submitCollectDue()">
+            {{ collecting() ? 'Recording...' : 'Record Payment' }}
+          </button>
+        }
+      </ng-container>
     </app-modal>
 
     <app-modal
@@ -363,19 +367,20 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
               (ngModelChange)="returnReason.set($event)"
               placeholder="e.g. Damaged pack / size exchange / unused" />
           </div>
-
-          <div class="cancel-actions">
-            <button type="button" class="btn btn-outline" (click)="returnModalOpen.set(false)">Close</button>
-            <button
-              type="button"
-              class="btn btn-primary"
-              [disabled]="returning() || totalEstimatedRefund() <= 0"
-              (click)="confirmReturn()">
-              {{ returning() ? 'Processing...' : 'Confirm Item Return' }}
-            </button>
-          </div>
         </div>
       }
+      <ng-container modal-footer>
+        @if (returnTarget()) {
+          <button type="button" class="btn btn-outline" (click)="returnModalOpen.set(false)">Close</button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            [disabled]="returning() || totalEstimatedRefund() <= 0"
+            (click)="confirmReturn()">
+            {{ returning() ? 'Processing...' : 'Confirm Item Return' }}
+          </button>
+        }
+      </ng-container>
     </app-modal>
   `,
   styles: [`

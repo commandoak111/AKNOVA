@@ -1,3 +1,4 @@
+using Aknova.API.Security;
 using Aknova.Application.DTOs;
 using Aknova.Application.Services;
 using Aknova.Domain.Enums;
@@ -9,6 +10,7 @@ namespace Aknova.API.Controllers;
 [ApiController]
 [Route("api/ai")]
 [Authorize(Roles = RoleNames.AllStoreStaff)]
+[RequireFeature("ai")]
 public sealed class AiController(IAiAssistantService aiService) : ControllerBase
 {
     [HttpGet("insights")]

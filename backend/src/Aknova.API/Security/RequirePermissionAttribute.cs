@@ -36,3 +36,35 @@ public sealed class RequirePermissionAttribute(string permissionKey) : Attribute
         }
     }
 }
+
+/// <summary>
+/// Enforces that a SuperAdmin-controlled tenant feature flag has not been disabled for the workspace.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
+public sealed class RequireFeatureAttribute(string moduleKey) : Attribute, IAsyncAuthorizationFilter
+{
+    public string ModuleKey { get; } = moduleKey;
+
+    public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
+    {
+        if (context.HttpContext.User.Identity?.IsAuthenticated != true)
+        {
+            context.Result = new UnauthorizedResult();
+            return;
+        }
+
+        var tenantContext = context.HttpContext.RequestServices.GetRequiredService<ITenantContext>();
+        if (tenantContext.IsSuperAdmin || !tenantContext.BusinessId.HasValue) return;
+
+        var db = context.HttpContext.RequestServices.GetRequiredService<IAppDbContext>();
+        var disabled = await RolePermissionService.GetDisabledModulesAsync(
+            db,
+            tenantContext.BusinessId,
+            context.HttpContext.RequestAborted);
+
+        if (disabled.Contains(ModuleKey, StringComparer.OrdinalIgnoreCase))
+        {
+            context.Result = new ForbidResult();
+        }
+    }
+}

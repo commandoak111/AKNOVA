@@ -49,6 +49,7 @@ interface NavItem {
   route: string;
   icon: typeof LayoutDashboard;
   permission: string;
+  feature?: string;
 }
 
 interface NavGroup {
@@ -141,7 +142,7 @@ interface NavGroup {
           <div class="topbar-biz">
             <strong>{{ auth.user()?.businessName || 'Workspace' }}</strong>
             <span class="badge badge-purple">{{ auth.primaryRole() }}</span>
-            @if (branchCtx.branches().length > 0) {
+            @if (branchCtx.branches().length > 0 && auth.hasFeature('branches')) {
               <label class="store-switcher" title="Switch active store / branch for POS, Products, Purchases & Inventory">
                 <lucide-icon [img]="Building2" [size]="14" />
                 <span class="store-lbl">Store:</span>
@@ -186,9 +187,11 @@ interface NavGroup {
             <button type="button" class="btn btn-outline btn-icon" appTooltip="Switch Counter (PIN) / Security" tooltipPosition="bottom" (click)="accountModalOpen.set(true)">
               <lucide-icon [img]="ArrowLeftRight" [size]="16" />
             </button>
-            <button type="button" class="btn btn-accent btn-icon" appTooltip="AI Store Copilot" tooltipPosition="bottom" (click)="copilotOpen.set(true)">
-              <lucide-icon [img]="Sparkles" [size]="17" />
-            </button>
+            @if (auth.hasFeature('ai')) {
+              <button type="button" class="btn btn-accent btn-icon" appTooltip="AI Store Copilot" tooltipPosition="bottom" (click)="copilotOpen.set(true)">
+                <lucide-icon [img]="Sparkles" [size]="17" />
+              </button>
+            }
             @if (canAccessPos) {
               <a routerLink="/app/pos" class="btn btn-primary btn-icon" appTooltip="New POS Bill (F2)" tooltipPosition="bottom">
                 <lucide-icon [img]="ShoppingCart" [size]="17" />
@@ -609,7 +612,7 @@ export class BillingShellComponent {
         { label: 'Products', route: '/app/products', icon: Package, permission: 'products.view' },
         { label: 'Categories', route: '/app/categories', icon: Tags, permission: 'products.view' },
         { label: 'Inventory', route: '/app/inventory', icon: Boxes, permission: 'inventory.view' },
-        { label: 'Branches & Stock', route: '/app/branches', icon: Building2, permission: 'inventory.view' },
+        { label: 'Branches & Stock', route: '/app/branches', icon: Building2, permission: 'inventory.view', feature: 'branches' },
         { label: 'Purchases', route: '/app/purchases', icon: Truck, permission: 'purchases.view' }
       ]
     },
@@ -638,7 +641,10 @@ export class BillingShellComponent {
 
   readonly visibleGroups = computed(() =>
     this.navGroups
-      .map((g) => ({ ...g, items: g.items.filter((i) => this.auth.hasPermission(i.permission)) }))
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((i) => this.auth.hasPermission(i.permission) && (!i.feature || this.auth.hasFeature(i.feature)))
+      }))
       .filter((g) => g.items.length > 0)
   );
 

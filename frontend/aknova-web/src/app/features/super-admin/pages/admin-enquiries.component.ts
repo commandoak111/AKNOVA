@@ -83,8 +83,13 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
           <label>Internal Admin Notes</label>
           <textarea rows="3" class="form-control" [ngModel]="notesInput()" (ngModelChange)="notesInput.set($event)"></textarea>
         </div>
-        <button type="button" class="btn btn-primary" (click)="save()">Save Update</button>
       }
+      <ng-container modal-footer>
+        @if (editing()) {
+          <button type="button" class="btn btn-outline" (click)="modalOpen.set(false)">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="save()">Save Update</button>
+        }
+      </ng-container>
     </app-modal>
   `,
   styles: [`

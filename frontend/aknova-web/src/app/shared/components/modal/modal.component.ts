@@ -23,6 +23,7 @@ import { LucideAngularModule, X } from 'lucide-angular';
           <div class="modal-body">
             <ng-content />
           </div>
+          <div class="modal-footer no-print"><ng-content select="[modal-footer]" /></div>
         </div>
       </div>
     }
@@ -124,10 +125,31 @@ import { LucideAngularModule, X } from 'lucide-angular';
     .modal-body {
       padding: 1.4rem;
       overflow-y: auto;
+      flex: 1 1 auto;
       overscroll-behavior: contain;
 
       @media (max-width: 600px) {
         padding: 1rem;
+      }
+    }
+
+    .modal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      padding: 0.9rem 1.4rem;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      flex-shrink: 0;
+
+      @media (max-width: 600px) {
+        padding: 0.75rem 1rem;
+      }
+
+      &:empty {
+        display: none;
       }
     }
   `]

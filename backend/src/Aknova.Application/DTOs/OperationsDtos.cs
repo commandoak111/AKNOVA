@@ -300,7 +300,9 @@ public sealed record StockTransferDto(
     int ItemCount,
     decimal TotalQuantity,
     string Status = "Received",
-    DateTime? ReceivedAt = null
+    DateTime? ReceivedAt = null,
+    Guid? FromBranchId = null,
+    Guid? ToBranchId = null
 );
 
 public sealed record DueReminderBatchResultDto(

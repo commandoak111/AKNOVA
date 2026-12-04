@@ -316,7 +316,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       [title]="editingUser() ? 'Edit Staff Member' : 'Add Staff Member'"
       [subtitle]="editingUser() ? 'Changing a role immediately revokes old login sessions.' : 'Assign a store or custom role and optional counter PIN.'"
       (closed)="modalOpen.set(false)">
-      <form [formGroup]="form" (ngSubmit)="saveUser()">
+      <form id="staffUserForm" [formGroup]="form" (ngSubmit)="saveUser()">
         <div class="form-group"><label>Full Name *</label><input type="text" class="form-control" formControlName="fullName" /></div>
         @if (!editingUser()) {
           <div class="form-group"><label>Email *</label><input type="email" class="form-control" formControlName="email" /></div>
@@ -346,10 +346,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           <label>{{ editingUser() ? 'Update Counter Quick-Switch PIN (4-6 digits, optional)' : 'Counter Quick-Switch PIN (4-6 digits, optional)' }}</label>
           <input type="password" maxlength="6" class="form-control" formControlName="counterPin" placeholder="Leave blank to keep unchanged" />
         </div>
-        <button type="submit" class="btn btn-primary" [disabled]="saving()">
+      </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="modalOpen.set(false)">Cancel</button>
+        <button type="submit" form="staffUserForm" class="btn btn-primary" [disabled]="saving()">
           {{ saving() ? 'Saving...' : editingUser() ? 'Save Changes' : 'Create Staff Account' }}
         </button>
-      </form>
+      </ng-container>
     </app-modal>
 
     <!-- Create / Rename Custom Role Modal -->
@@ -359,7 +362,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       subtitle="Give the role a name, choose a starter template, then toggle View/Edit access."
       maxWidth="460px"
       (closed)="roleModalOpen.set(false)">
-      <form (ngSubmit)="saveCustomRoleModal()">
+      <form id="customRoleForm" (ngSubmit)="saveCustomRoleModal()">
         <div class="form-group">
           <label>Role Name *</label>
           <input type="text" class="form-control" [(ngModel)]="roleFormName" name="roleFormName" maxlength="50" placeholder="e.g. Shift Supervisor" required />
@@ -379,10 +382,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             </select>
           </div>
         }
-        <button type="submit" class="btn btn-primary" [disabled]="savingPermissions() || roleFormName.trim().length < 2">
+      </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="roleModalOpen.set(false)">Cancel</button>
+        <button type="submit" form="customRoleForm" class="btn btn-primary" [disabled]="savingPermissions() || roleFormName.trim().length < 2">
           {{ savingPermissions() ? 'Saving...' : editingRoleName() ? 'Update Role' : 'Create Role' }}
         </button>
-      </form>
+      </ng-container>
     </app-modal>
 
     <!-- Reset Password Modal -->
@@ -392,15 +398,18 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       subtitle="Immediately signs out existing sessions for this user."
       maxWidth="420px"
       (closed)="resetTarget.set(null)">
-      <form (ngSubmit)="submitResetPassword()">
+      <form id="resetUserPwForm" (ngSubmit)="submitResetPassword()">
         <div class="form-group">
           <label>New Temporary Password (min 8 chars) *</label>
           <input type="password" class="form-control" [(ngModel)]="resetPasswordValue" name="resetPasswordValue" minlength="8" required />
         </div>
-        <button type="submit" class="btn btn-primary" [disabled]="saving() || resetPasswordValue.length < 8">
+      </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="resetTarget.set(null)">Cancel</button>
+        <button type="submit" form="resetUserPwForm" class="btn btn-primary" [disabled]="saving() || resetPasswordValue.length < 8">
           {{ saving() ? 'Updating...' : 'Reset Password & Revoke Sessions' }}
         </button>
-      </form>
+      </ng-container>
     </app-modal>
 
     <!-- Staff Activity Modal -->

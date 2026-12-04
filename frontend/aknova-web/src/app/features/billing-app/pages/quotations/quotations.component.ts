@@ -145,14 +145,14 @@ interface QuoteDraftLine {
           }
           <button type="button" class="btn btn-outline btn-sm" (click)="addLine()">+ Add Item</button>
         </div>
-
-        <div class="quote-foot">
-          <strong>Subtotal Estimate: {{ draftEstimate() | inr:true }}</strong>
-          <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveQuote()">
-            {{ saving() ? 'Creating...' : 'Create Quotation' }}
-          </button>
-        </div>
       </div>
+      <ng-container modal-footer>
+        <strong style="margin-right:auto">Subtotal Estimate: {{ draftEstimate() | inr:true }}</strong>
+        <button type="button" class="btn btn-outline" (click)="modalOpen.set(false)">Cancel</button>
+        <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveQuote()">
+          {{ saving() ? 'Creating...' : 'Create Quotation' }}
+        </button>
+      </ng-container>
     </app-modal>
   `,
   styles: [`

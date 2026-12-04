@@ -160,7 +160,7 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
       [subtitle]="collectCustomer() ? 'Pending Balance: ₹' + collectCustomer()!.pendingDue.toFixed(2) + ' • Settled oldest bill first (FIFO)' : ''"
       maxWidth="460px"
       (closed)="collectOpen.set(false)">
-      <form [formGroup]="collectForm" (ngSubmit)="submitDueCollection()">
+      <form id="collectDueForm" [formGroup]="collectForm" (ngSubmit)="submitDueCollection()">
         <div class="form-group">
           <label>Collection Amount (₹) *</label>
           <input type="number" step="0.01" min="0.01" class="form-control" formControlName="amount" />
@@ -187,24 +187,27 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
               [compact]="true" />
           </div>
         }
-        <div class="cancel-actions">
-          <button type="button" class="btn btn-outline" (click)="collectOpen.set(false)">Cancel</button>
-          <button type="submit" class="btn btn-primary" [disabled]="collecting()">
-            {{ collecting() ? 'Recording...' : 'Record Payment' }}
-          </button>
-        </div>
       </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="collectOpen.set(false)">Cancel</button>
+        <button type="submit" form="collectDueForm" class="btn btn-primary" [disabled]="collecting()">
+          {{ collecting() ? 'Recording...' : 'Record Payment' }}
+        </button>
+      </ng-container>
     </app-modal>
 
     <app-modal [open]="modalOpen()" [title]="editingId() ? 'Edit Customer' : 'Add Customer'" (closed)="modalOpen.set(false)">
-      <form [formGroup]="form" (ngSubmit)="save()">
+      <form id="customerForm" [formGroup]="form" (ngSubmit)="save()">
         <div class="form-group"><label>Customer Name *</label><input type="text" class="form-control" formControlName="name" /></div>
         <div class="form-group"><label>Phone *</label><input type="tel" class="form-control" formControlName="phone" /></div>
         <div class="form-group"><label>Email</label><input type="email" class="form-control" formControlName="email" /></div>
         <div class="form-group"><label>Address</label><input type="text" class="form-control" formControlName="address" /></div>
         <div class="form-group"><label>Customer GSTIN (Optional)</label><input type="text" class="form-control" formControlName="gstin" /></div>
-        <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'Saving...' : 'Save Customer' }}</button>
       </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="modalOpen.set(false)">Cancel</button>
+        <button type="submit" form="customerForm" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'Saving...' : 'Save Customer' }}</button>
+      </ng-container>
     </app-modal>
 
     <app-modal

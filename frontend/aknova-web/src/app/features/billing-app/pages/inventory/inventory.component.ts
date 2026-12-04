@@ -209,7 +209,7 @@ type InventoryTab = 'ledger' | 'low-stock' | 'ai-advisor';
     }
 
     <app-modal [open]="adjustOpen()" title="Manual Stock Adjustment" (closed)="adjustOpen.set(false)">
-      <form [formGroup]="form" (ngSubmit)="submitAdjustment()">
+      <form id="stockAdjustForm" [formGroup]="form" (ngSubmit)="submitAdjustment()">
         <div class="form-group">
           <label>Product *</label>
           <select class="form-control" formControlName="productId">
@@ -235,10 +235,13 @@ type InventoryTab = 'ledger' | 'low-stock' | 'ai-advisor';
           <label>Notes</label>
           <input type="text" class="form-control" formControlName="notes" placeholder="e.g. Supplier invoice #409" />
         </div>
-        <button type="submit" class="btn btn-primary" [disabled]="saving()">
+      </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="adjustOpen.set(false)">Cancel</button>
+        <button type="submit" form="stockAdjustForm" class="btn btn-primary" [disabled]="saving()">
           {{ saving() ? 'Updating...' : 'Apply Stock Update' }}
         </button>
-      </form>
+      </ng-container>
     </app-modal>
   `,
   styles: [`

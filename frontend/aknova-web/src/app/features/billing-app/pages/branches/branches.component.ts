@@ -182,8 +182,14 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                     <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Download Delivery Challan PDF" (click)="downloadChallan(t)">
                       <lucide-icon [img]="FileDown" [size]="14" />
                     </button>
-                    @if (canTransfer && t.status === 'InTransit') {
+                    @if (canReceiveTransfer(t)) {
                       <button type="button" class="btn btn-primary btn-sm" (click)="receiveTransfer(t)">Receive</button>
+                    } @else if (canTransfer && t.status === 'InTransit') {
+                      <span class="badge badge-neutral" style="font-size:0.7rem" title="Switch active store to destination branch to receive">
+                        Receive at {{ t.toBranchName }}
+                      </span>
+                    }
+                    @if (canCancelTransfer(t)) {
                       <button type="button" class="btn btn-danger btn-icon-sm" appTooltip="Cancel Transfer" (click)="cancelTransfer(t)">
                         <lucide-icon [img]="XCircle" [size]="14" />
                       </button>
@@ -206,10 +212,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         <div class="form-group"><label>Address</label><input type="text" class="form-control" [ngModel]="branchAddress()" (ngModelChange)="branchAddress.set($event)" /></div>
         <div class="form-group"><label>Phone</label><input type="tel" class="form-control" [ngModel]="branchPhone()" (ngModelChange)="branchPhone.set($event)" /></div>
         <label class="check-row"><input type="checkbox" [ngModel]="branchActive()" (ngModelChange)="branchActive.set($event)" /> <span>Branch is active</span></label>
+      </div>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="branchModalOpen.set(false)">Cancel</button>
         <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveBranch()">
           {{ saving() ? 'Saving...' : 'Save Branch' }}
         </button>
-      </div>
+      </ng-container>
     </app-modal>
 
     <app-modal [open]="transferModalOpen()" title="Transfer Stock Between Branches" maxWidth="540px" (closed)="transferModalOpen.set(false)">
@@ -245,10 +254,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           <input type="checkbox" [ngModel]="twoStepTransfer()" (ngModelChange)="twoStepTransfer.set($event)" />
           <span>Two-Step In-Transit Dispatch (Destination clicks Receive before stock is added)</span>
         </label>
+      </div>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="transferModalOpen.set(false)">Cancel</button>
         <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="submitTransfer()">
           {{ saving() ? 'Dispatching...' : (twoStepTransfer() ? 'Dispatch In-Transit Transfer' : 'Confirm Instant Transfer') }}
         </button>
-      </div>
+      </ng-container>
     </app-modal>
   `,
   styles: [`
@@ -434,13 +446,30 @@ export class BranchesComponent implements OnInit {
 
   openTransferModal(): void {
     const list = this.branches().filter((b) => b.isActive);
-    this.fromBranchId.set(list[0]?.id ?? '');
-    this.toBranchId.set(list[1]?.id ?? list[0]?.id ?? '');
+    const activeId = this.branchCtx.selectedBranchId();
+    const defaultFrom = list.find((b) => b.id === activeId) ?? list[0];
+    const defaultTo = list.find((b) => b.id !== defaultFrom?.id) ?? defaultFrom;
+    this.fromBranchId.set(defaultFrom?.id ?? '');
+    this.toBranchId.set(defaultTo?.id ?? '');
     this.transferProductId.set(this.products()[0]?.id ?? '');
     this.transferQty.set(1);
     this.transferNotes.set('');
     this.twoStepTransfer.set(true);
     this.transferModalOpen.set(true);
+  }
+
+  canReceiveTransfer(t: StockTransfer): boolean {
+    if (!this.canTransfer || t.status !== 'InTransit') return false;
+    const activeId = this.branchCtx.selectedBranchId();
+    if (!activeId || !t.toBranchId) return true;
+    return t.toBranchId === activeId;
+  }
+
+  canCancelTransfer(t: StockTransfer): boolean {
+    if (!this.canTransfer || t.status !== 'InTransit') return false;
+    const activeId = this.branchCtx.selectedBranchId();
+    if (!activeId || !t.fromBranchId) return true;
+    return t.fromBranchId === activeId;
   }
 
   submitTransfer(): void {

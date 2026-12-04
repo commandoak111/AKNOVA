@@ -262,6 +262,7 @@ public sealed class AuthService(
         var token = jwtService.GenerateToken(user, roles);
         var refreshToken = issuedRefreshToken ?? await IssueRefreshTokenAsync(user.Id, ct);
         var permissions = await RolePermissionService.ResolveEffectivePermissionsAsync(db, user.BusinessId, roles, ct);
+        var disabledModules = await RolePermissionService.GetDisabledModulesAsync(db, user.BusinessId, ct);
         string? assignedBranchName = user.AssignedBranch?.Name;
         if (user.AssignedBranchId.HasValue && assignedBranchName is null)
         {
@@ -284,7 +285,8 @@ public sealed class AuthService(
                 permissions,
                 user.EmailVerified,
                 user.AssignedBranchId,
-                assignedBranchName),
+                assignedBranchName,
+                disabledModules),
             refreshToken
         );
     }
@@ -316,6 +318,7 @@ public sealed class AuthService(
 
         var roles = user.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
         var permissions = await RolePermissionService.ResolveEffectivePermissionsAsync(db, user.BusinessId, roles, ct);
+        var disabledModules = await RolePermissionService.GetDisabledModulesAsync(db, user.BusinessId, ct);
         return new UserProfileDto(
             user.Id,
             user.BusinessId,
@@ -327,7 +330,8 @@ public sealed class AuthService(
             permissions,
             user.EmailVerified,
             user.AssignedBranchId,
-            user.AssignedBranch?.Name);
+            user.AssignedBranch?.Name,
+            disabledModules);
     }
 
     public async Task<AuthResponse> ChangeOwnPasswordAsync(ChangeOwnPasswordRequest request, CancellationToken ct = default)

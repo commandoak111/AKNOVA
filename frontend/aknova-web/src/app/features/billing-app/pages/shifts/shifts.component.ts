@@ -179,10 +179,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           <label>Notes (Optional)</label>
           <input type="text" class="form-control" placeholder="e.g. Morning counter float" [ngModel]="modalNotes()" (ngModelChange)="modalNotes.set($event)" />
         </div>
+      </div>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="registerModalOpen.set(false)">Cancel</button>
         <button type="button" class="btn btn-primary" [disabled]="savingDrawer()" (click)="submitOpenShift()">
           {{ savingDrawer() ? 'Opening...' : 'Open Shift Register' }}
         </button>
-      </div>
+      </ng-container>
     </app-modal>
 
     <app-modal [open]="movementModalOpen()" [title]="movementType() === 'CashIn' ? 'Record Cash-In' : 'Record Safe Cash Drop'" maxWidth="420px" (closed)="movementModalOpen.set(false)">
@@ -195,10 +198,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           <label>Reason / Notes</label>
           <input type="text" class="form-control" [placeholder]="movementType() === 'CashIn' ? 'e.g. Change coins added' : 'e.g. Excess cash moved to safe'" [ngModel]="modalNotes()" (ngModelChange)="modalNotes.set($event)" />
         </div>
+      </div>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="movementModalOpen.set(false)">Cancel</button>
         <button type="button" class="btn btn-primary" [disabled]="savingDrawer() || modalFloat() <= 0" (click)="submitMovement()">
           {{ savingDrawer() ? 'Saving...' : 'Record Drawer Entry' }}
         </button>
-      </div>
+      </ng-container>
     </app-modal>
   `,
   styles: [`

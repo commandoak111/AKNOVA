@@ -331,12 +331,61 @@ public sealed class SuperAdminController(
     public async Task<ActionResult<IReadOnlyList<AdminBusinessDto>>> GetBusinesses(CancellationToken ct)
         => Ok(await adminService.GetBusinessesAsync(ct));
 
+    [HttpGet("businesses/{id:guid}")]
+    public async Task<ActionResult<AdminBusinessDetailDto>> GetBusinessDetail(Guid id, CancellationToken ct)
+        => Ok(await adminService.GetBusinessDetailAsync(id, ct));
+
     [HttpPatch("businesses/{id:guid}/status")]
     public async Task<ActionResult<AdminBusinessDto>> UpdateBusinessStatus(
         Guid id,
         [FromBody] UpdateBusinessStatusRequest request,
         CancellationToken ct)
         => Ok(await adminService.UpdateBusinessStatusAsync(id, request, ct));
+
+    [HttpPut("businesses/{id:guid}/controls")]
+    public async Task<ActionResult<AdminBusinessDetailDto>> UpdateBusinessControls(
+        Guid id,
+        [FromBody] UpdateAdminBusinessControlsRequest request,
+        CancellationToken ct)
+        => Ok(await adminService.UpdateBusinessControlsAsync(id, request, ct));
+
+    [HttpPut("businesses/{id:guid}/subscription")]
+    public async Task<ActionResult<AdminBusinessDetailDto>> UpdateBusinessSubscription(
+        Guid id,
+        [FromBody] UpdateAdminBusinessSubscriptionRequest request,
+        CancellationToken ct)
+        => Ok(await adminService.UpdateBusinessSubscriptionAsync(id, request, ct));
+
+    [HttpPut("businesses/{id:guid}/settings")]
+    public async Task<ActionResult<AdminBusinessDetailDto>> UpdateBusinessSettings(
+        Guid id,
+        [FromBody] UpdateBusinessSettingsRequest request,
+        CancellationToken ct)
+        => Ok(await adminService.UpdateBusinessSettingsAsync(id, request, ct));
+
+    [HttpPatch("businesses/{id:guid}/users/{userId:guid}/status")]
+    public async Task<ActionResult<AdminClientUserDto>> UpdateClientUserStatus(
+        Guid id,
+        Guid userId,
+        [FromBody] UpdateUserStatusRequest request,
+        CancellationToken ct)
+        => Ok(await adminService.UpdateClientUserStatusAsync(id, userId, request, ct));
+
+    [HttpPost("businesses/{id:guid}/users/{userId:guid}/reset-password")]
+    public async Task<ActionResult<AdminClientUserDto>> ResetClientUserPassword(
+        Guid id,
+        Guid userId,
+        [FromBody] ResetUserPasswordRequest request,
+        CancellationToken ct)
+        => Ok(await adminService.ResetClientUserPasswordAsync(id, userId, request, ct));
+
+    [HttpPatch("businesses/{id:guid}/users/{userId:guid}/access")]
+    public async Task<ActionResult<AdminClientUserDto>> UpdateClientUserAccess(
+        Guid id,
+        Guid userId,
+        [FromBody] UpdateAdminClientUserAccessRequest request,
+        CancellationToken ct)
+        => Ok(await adminService.UpdateClientUserAccessAsync(id, userId, request, ct));
 
     [HttpGet("subscriptions")]
     public async Task<ActionResult<IReadOnlyList<AdminSubscriptionDto>>> GetSubscriptions(CancellationToken ct)
@@ -345,6 +394,10 @@ public sealed class SuperAdminController(
     [HttpGet("plans")]
     public async Task<ActionResult<IReadOnlyList<SubscriptionPlanDto>>> GetPlans(CancellationToken ct)
         => Ok(await adminService.GetPlansAsync(ct));
+
+    [HttpGet("feature-modules")]
+    public async Task<ActionResult<IReadOnlyList<AdminFeatureModuleDto>>> GetFeatureModules(CancellationToken ct)
+        => Ok(await adminService.GetFeatureModulesAsync(ct));
 
     [HttpPost("plans")]
     public async Task<ActionResult<SubscriptionPlanDto>> CreatePlan(

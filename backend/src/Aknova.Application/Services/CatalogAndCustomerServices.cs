@@ -175,13 +175,19 @@ public sealed class ProductService(
             .OrderByDescending(s => s.CreatedAt)
             .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
 
-        if (activeSub is not null)
+        var maxProductsOverride = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == businessId)
+            .Select(b => b.MaxProductsOverride)
+            .FirstOrDefaultAsync(ct);
+        var effectiveMaxProducts = maxProductsOverride ?? activeSub?.Plan.MaxProducts;
+
+        if (effectiveMaxProducts.HasValue)
         {
             var currentCount = await db.Products.CountAsync(ct);
-            if (currentCount >= activeSub.Plan.MaxProducts)
+            if (currentCount >= effectiveMaxProducts.Value)
             {
                 throw new DomainException(
-                    $"Product limit ({activeSub.Plan.MaxProducts}) reached for your {activeSub.Plan.Name} plan. Please upgrade your subscription.");
+                    $"Product limit ({effectiveMaxProducts.Value}) reached for your {activeSub?.Plan.Name ?? "workspace"} plan. Please upgrade your subscription.");
             }
         }
 
@@ -342,8 +348,13 @@ public sealed class ProductService(
             .OrderByDescending(s => s.CreatedAt)
             .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
 
+        var maxOverride = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == businessId)
+            .Select(b => b.MaxProductsOverride)
+            .FirstOrDefaultAsync(ct);
+
         return await StarterPackCatalog.ImportItemsForTenantAsync(
-            db, businessId, userId, activeSub?.Plan.MaxProducts, items, auditService, ct);
+            db, businessId, userId, maxOverride ?? activeSub?.Plan.MaxProducts, items, auditService, ct);
     }
 
     public async Task<BulkProductImportResult> ApplyStarterPackAsync(string packCode, CancellationToken ct = default)
@@ -359,8 +370,13 @@ public sealed class ProductService(
             .OrderByDescending(s => s.CreatedAt)
             .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
 
+        var maxOverride = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == businessId)
+            .Select(b => b.MaxProductsOverride)
+            .FirstOrDefaultAsync(ct);
+
         return await StarterPackCatalog.ImportItemsForTenantAsync(
-            db, businessId, userId, activeSub?.Plan.MaxProducts, items, auditService, ct);
+            db, businessId, userId, maxOverride ?? activeSub?.Plan.MaxProducts, items, auditService, ct);
     }
 
     public async Task<IReadOnlyList<ProductBatchDto>> GetBatchesAsync(Guid productId, CancellationToken ct = default)

@@ -609,35 +609,38 @@ interface HeldBill {
             <strong>{{ totals().grandTotal | inr:true }}</strong>
           </div>
         </div>
-
-        <div class="confirm-actions">
-          <button type="button" class="btn btn-outline" [disabled]="submitting()" (click)="confirmSaleModalOpen.set(false)">Cancel</button>
-          <button type="button" class="btn btn-primary" [disabled]="submitting()" (click)="submitInvoice()">
-            @if (submitting()) {
-              <lucide-icon [img]="Loader2" [size]="16" class="spin-icon" />
-            } @else {
-              <lucide-icon [img]="CheckCircle2" [size]="16" />
-            }
-            <span>{{ submitting() ? 'Generating Bill...' : 'Confirm & Generate Bill' }}</span>
-          </button>
-        </div>
       </div>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" [disabled]="submitting()" (click)="confirmSaleModalOpen.set(false)">Cancel</button>
+        <button type="button" class="btn btn-primary" [disabled]="submitting()" (click)="submitInvoice()">
+          @if (submitting()) {
+            <lucide-icon [img]="Loader2" [size]="16" class="spin-icon" />
+          } @else {
+            <lucide-icon [img]="CheckCircle2" [size]="16" />
+          }
+          <span>{{ submitting() ? 'Generating Bill...' : 'Confirm & Generate Bill' }}</span>
+        </button>
+      </ng-container>
     </app-modal>
 
     <!-- Quick Add Customer Modal -->
     <app-modal [open]="quickCustOpen()" title="Quick Add Customer" (closed)="quickCustOpen.set(false)">
-      <form [formGroup]="custForm" (ngSubmit)="saveQuickCustomer()">
+      <form id="posQuickCustForm" [formGroup]="custForm" (ngSubmit)="saveQuickCustomer()">
         <div class="form-group"><label>Name *</label><input type="text" class="form-control" formControlName="name" /></div>
         <div class="form-group"><label>Phone *</label><input type="tel" class="form-control" formControlName="phone" /></div>
         <div class="form-group"><label>GSTIN (Optional)</label><input type="text" class="form-control" formControlName="gstin" /></div>
-        <button type="submit" class="btn btn-primary btn-icon-lg" appTooltip="Save & Select Customer" [disabled]="savingCust()">
-          @if (savingCust()) {
-            <lucide-icon [img]="Loader2" [size]="18" class="spin-icon" />
-          } @else {
-            <lucide-icon [img]="UserPlus" [size]="18" />
-          }
-        </button>
       </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="quickCustOpen.set(false)">Cancel</button>
+        <button type="submit" form="posQuickCustForm" class="btn btn-primary" [disabled]="savingCust()">
+          @if (savingCust()) {
+            <lucide-icon [img]="Loader2" [size]="16" class="spin-icon" />
+          } @else {
+            <lucide-icon [img]="UserPlus" [size]="16" />
+          }
+          <span>{{ savingCust() ? 'Saving...' : 'Save Customer' }}</span>
+        </button>
+      </ng-container>
     </app-modal>
 
     <!-- POS Quick Collect Customer Due Modal -->
@@ -672,13 +675,13 @@ interface HeldBill {
             [note]="'Credit settlement - ' + (selectedCustomer()?.name || '')"
             [compact]="true" />
         }
-        <div class="paste-apply-row">
-          <button type="button" class="btn btn-outline" (click)="posDueModalOpen.set(false)">Cancel</button>
-          <button type="button" class="btn btn-primary" [disabled]="posDueSaving() || posDueAmount() <= 0" (click)="submitPosCollectDue()">
-            {{ posDueSaving() ? 'Recording...' : 'Record Payment' }}
-          </button>
-        </div>
       </div>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="posDueModalOpen.set(false)">Cancel</button>
+        <button type="button" class="btn btn-primary" [disabled]="posDueSaving() || posDueAmount() <= 0" (click)="submitPosCollectDue()">
+          {{ posDueSaving() ? 'Recording...' : 'Record Payment' }}
+        </button>
+      </ng-container>
     </app-modal>
 
     <!-- Held Bills Modal -->
@@ -752,18 +755,18 @@ interface HeldBill {
                 <small>Unmatched lines: {{ parsedOrderResult()!.unmatchedLines.join(', ') }}</small>
               </div>
             }
-
-            @if (parsedOrderResult()!.matchedItems.length > 0) {
-              <div class="paste-apply-row">
-                <button type="button" class="btn btn-accent" (click)="applyParsedOrderToCart()">
-                  <lucide-icon [img]="CheckCircle2" [size]="16" />
-                  <span>Add Matched Items to Cart</span>
-                </button>
-              </div>
-            }
           </div>
         }
       </div>
+      <ng-container modal-footer>
+        @if (parsedOrderResult()?.matchedItems?.length) {
+          <button type="button" class="btn btn-outline" (click)="pasteOrderModalOpen.set(false)">Cancel</button>
+          <button type="button" class="btn btn-accent" (click)="applyParsedOrderToCart()">
+            <lucide-icon [img]="CheckCircle2" [size]="16" />
+            <span>Add Matched Items to Cart</span>
+          </button>
+        }
+      </ng-container>
     </app-modal>
 
     <!-- Camera Barcode Scanner Modal -->

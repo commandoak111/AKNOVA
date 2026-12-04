@@ -148,11 +148,17 @@ export class AuthService {
   hasPermission(permissionKey: string): boolean {
     const user = this._user();
     if (!user) return false;
-    if (user.roles.includes('BusinessOwner') || user.roles.includes('SuperAdmin')) return true;
+    if (user.roles.includes('SuperAdmin')) return true;
     if (user.permissions) {
       return user.permissions.includes(permissionKey);
     }
+    if (user.roles.includes('BusinessOwner')) return true;
     return DEFAULT_ROLE_PERMISSIONS[user.roles[0] ?? 'Cashier']?.includes(permissionKey) ?? false;
+  }
+
+  hasFeature(moduleKey: string): boolean {
+    const disabled = this._user()?.disabledModules;
+    return !disabled || !disabled.includes(moduleKey);
   }
 
   logout(redirectToLogin = true): void {

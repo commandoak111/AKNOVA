@@ -157,12 +157,16 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
           } @else {
             <p class="sandbox-note">Razorpay live keys are not configured; confirming activates the plan immediately in sandbox billing mode and creates a payment receipt.</p>
           }
-
+        </div>
+      }
+      <ng-container modal-footer>
+        @if (checkoutOrder()) {
+          <button type="button" class="btn btn-outline" (click)="checkoutOrder.set(null)">Cancel</button>
           <button type="button" class="btn btn-primary" [disabled]="switching()" (click)="confirmPayment()">
             {{ switching() ? 'Activating...' : 'Confirm & Activate Plan' }}
           </button>
-        </div>
-      }
+        }
+      </ng-container>
     </app-modal>
   `,
   styles: [`

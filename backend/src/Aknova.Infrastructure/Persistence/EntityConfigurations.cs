@@ -15,6 +15,8 @@ internal static class EntityConfigurations
             b.Property(x => x.Phone).HasMaxLength(25).IsRequired();
             b.Property(x => x.City).HasMaxLength(80).IsRequired();
             b.Property(x => x.State).HasMaxLength(80).IsRequired();
+            b.Property(x => x.DisabledModulesJson).HasMaxLength(1000).IsRequired();
+            b.Property(x => x.AdminNotes).HasMaxLength(1000);
             b.HasIndex(x => x.Email).IsUnique();
             b.HasIndex(x => x.IsActive);
         });
@@ -92,6 +94,7 @@ internal static class EntityConfigurations
             b.Property(x => x.Code).HasMaxLength(30).IsRequired();
             b.Property(x => x.Name).HasMaxLength(80).IsRequired();
             b.Property(x => x.MonthlyPrice).HasPrecision(18, 2);
+            b.Property(x => x.DisabledModulesJson).HasMaxLength(1000).IsRequired();
             b.HasIndex(x => x.Code).IsUnique();
         });
 

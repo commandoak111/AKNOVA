@@ -60,9 +60,6 @@ import { ModalComponent } from '../modal/modal.component';
                 (ngModelChange)="switchPin.set($event)"
                 (keydown.enter)="submitSwitch()" />
             </div>
-            <button type="button" class="btn btn-primary" [disabled]="busy() || switchPin().length < 4" (click)="submitSwitch()">
-              {{ busy() ? 'Switching...' : 'Switch Active Counter' }}
-            </button>
           }
         </div>
       } @else if (tab() === 'pin') {
@@ -77,9 +74,6 @@ import { ModalComponent } from '../modal/modal.component';
               [ngModel]="ownPin()"
               (ngModelChange)="ownPin.set($event)" />
           </div>
-          <button type="button" class="btn btn-primary" [disabled]="busy() || !isValidPin(ownPin())" (click)="saveOwnPin()">
-            {{ busy() ? 'Saving...' : 'Save Counter PIN' }}
-          </button>
         </div>
       } @else {
         <div class="box">
@@ -91,11 +85,26 @@ import { ModalComponent } from '../modal/modal.component';
             <label>New Password (min 8 characters)</label>
             <input type="password" class="form-control" [ngModel]="newPwd()" (ngModelChange)="newPwd.set($event)" />
           </div>
+        </div>
+      }
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="closed.emit()">Cancel</button>
+        @if (tab() === 'switch') {
+          @if (!loadingRoster() && roster().length > 0) {
+            <button type="button" class="btn btn-primary" [disabled]="busy() || switchPin().length < 4" (click)="submitSwitch()">
+              {{ busy() ? 'Switching...' : 'Switch Active Counter' }}
+            </button>
+          }
+        } @else if (tab() === 'pin') {
+          <button type="button" class="btn btn-primary" [disabled]="busy() || !isValidPin(ownPin())" (click)="saveOwnPin()">
+            {{ busy() ? 'Saving...' : 'Save Counter PIN' }}
+          </button>
+        } @else {
           <button type="button" class="btn btn-primary" [disabled]="busy() || !currentPwd() || newPwd().length < 8" (click)="savePassword()">
             {{ busy() ? 'Updating...' : 'Update Password' }}
           </button>
-        </div>
-      }
+        }
+      </ng-container>
     </app-modal>
   `,
   styles: [`

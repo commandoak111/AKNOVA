@@ -51,6 +51,13 @@ public static class RolePermissionCatalog
         new("settings", "Business Settings & Plan", "View store configuration & subscription (View) and edit settings or plan (Edit)", SettingsView, SettingsEdit)
     ];
 
+    public static readonly IReadOnlyList<PermissionModuleDefinition> ClientFeatureOptions =
+    [
+        .. Modules,
+        new("ai", "AI Copilot & Forecasts", "AI assistant chat, smart POS suggestions & demand forecasting", "ai.use", "ai.use"),
+        new("branches", "Multi-Branch & Transfers", "Add extra store locations, transfer stock & dispatch challans", "branches.use", "branches.use")
+    ];
+
     public static readonly IReadOnlySet<string> AllPermissionKeys = Modules
         .SelectMany(m => new[] { m.ViewPermission, m.EditPermission })
         .ToHashSet(StringComparer.Ordinal);

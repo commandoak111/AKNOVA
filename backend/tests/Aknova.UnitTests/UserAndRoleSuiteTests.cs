@@ -660,6 +660,8 @@ public sealed class UserAndRoleSuiteTests : IDisposable
         var inTransit = await branchSvc.TransferStockAsync(new CreateStockTransferRequest(
             mainBranch.Id, secondBranch.Id, "Second dispatch",
             [new StockTransferLineRequest(prod.Id, 5m)], TwoStep: true));
+        Assert.Equal(mainBranch.Id, inTransit.FromBranchId);
+        Assert.Equal(secondBranch.Id, inTransit.ToBranchId);
 
         var billingSvc = new BillingService(_db, _tenantContext, audit, pdfSvc);
         var mainInv = await billingSvc.CreateInvoiceAsync(new CreateInvoiceRequest(
@@ -720,6 +722,96 @@ public sealed class UserAndRoleSuiteTests : IDisposable
         await Assert.ThrowsAsync<ForbiddenAppException>(() => branchSvc.CancelTransferAsync(inTransit.Id));
         await Assert.ThrowsAsync<ForbiddenAppException>(() => branchSvc.GetTransfersAsync(mainBranch.Id));
         Assert.Equal(2, (await branchSvc.GetTransfersAsync(branchId: null)).Count);
+    }
+
+    [Fact]
+    public async Task SuperAdmin_Controls_ClientModules_Quotas_Subscription_Settings_And_Users()
+    {
+        var audit = new AuditService(_db, _tenantContext);
+        var passwordService = new PasswordService();
+        var authService = new AuthService(_db, passwordService, new DummyJwtService(), _tenantContext, audit, null, null);
+
+        var reg = await authService.RegisterBusinessAsync(new RegisterBusinessRequest(
+            "Client Control Mart",
+            "Karthik Owner",
+            "ctrl-owner@test.in",
+            "9876599900",
+            "Madurai",
+            "Tamil Nadu",
+            "Owner@1234",
+            false,
+            null,
+            "BASIC",
+            null));
+
+        var bizId = reg.User.BusinessId!.Value;
+        var ownerId = reg.User.Id;
+        _tenantContext.SetTenant(bizId, ownerId, reg.User.Roles);
+
+        var userSvc = new TenantUserService(_db, _tenantContext, passwordService, audit);
+        var staff = await userSvc.CreateAsync(new CreateTenantUserRequest(
+            "Sales Clerk", "clerk@test.in", "9876599901", RoleNames.Cashier, "Pass@1234", "4321", null));
+
+        var cat = await new CategoryService(_db, _tenantContext).CreateAsync(new SaveCategoryRequest("General", null, true));
+
+        // Switch to SuperAdmin
+        _tenantContext.SetTenant(Guid.Empty, Guid.NewGuid(), [RoleNames.SuperAdmin]);
+        var adminSvc = new SuperAdminService(_db, _tenantContext, audit, passwordService);
+
+        var detail = await adminSvc.GetBusinessDetailAsync(bizId);
+        Assert.Equal("Client Control Mart", detail.Name);
+        Assert.Equal(2, detail.Users.Count);
+
+        // Disable purchases & ai, and cap MaxProductsOverride = 1
+        var updatedControls = await adminSvc.UpdateBusinessControlsAsync(bizId, new UpdateAdminBusinessControlsRequest(
+            "Client Control Mart Updated", "Karthik Owner", "ctrl-owner@test.in", "9876599900",
+            "Madurai", "Tamil Nadu", IsActive: true, MaxUsersOverride: 5, MaxProductsOverride: 1,
+            DisabledModules: ["purchases", "ai"], AdminNotes: "Custom 5-seat quota"));
+        Assert.Contains("purchases", updatedControls.DisabledModules);
+        Assert.Equal(5, updatedControls.Usage.EffectiveMaxUsers);
+        Assert.Equal(1, updatedControls.Usage.EffectiveMaxProducts);
+
+        // Create a plan with 'expenses' disabled at plan level & extend / switch subscription
+        var createdPlan = await adminSvc.CreatePlanAsync(new SaveSubscriptionPlanRequest(
+            "PRO", "Pro Growth", 1499m, 10, 5000, ["All Features"], true, DisabledModules: ["expenses"]));
+        Assert.Contains("expenses", createdPlan.DisabledModules!);
+        var updatedSub = await adminSvc.UpdateBusinessSubscriptionAsync(bizId, new UpdateAdminBusinessSubscriptionRequest(
+            "PRO", SubscriptionStatus.Active, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(90), AutoRenew: false));
+        Assert.Equal("PRO", updatedSub.Subscription!.PlanCode);
+        Assert.Equal("Active", updatedSub.Subscription.Status);
+
+        // Update client BusinessSettings directly from SuperAdmin
+        var updatedSettings = await adminSvc.UpdateBusinessSettingsAsync(bizId, new UpdateBusinessSettingsRequest(
+            "Client Control Mart Updated", "12 Anna Nagar", "9876599900", "ctrl-owner@test.in", null,
+            true, false, "33ABCDE1234F1Z9", "GST", 12m, "CCM", "Thanks!", "Asia/Kolkata",
+            "Madurai", "Tamil Nadu", "ccm@okaxis", true, 2m, 1m, 15m, "9999", true));
+        Assert.True(updatedSettings.Settings!.IsGstRegistered);
+        Assert.Equal("33ABCDE1234F1Z9", updatedSettings.Settings.Gstin);
+
+        // Manage client user role, branch lock, verified flag & password reset
+        var branchId = updatedSettings.Branches.Single().Id;
+        var promoted = await adminSvc.UpdateClientUserAccessAsync(bizId, staff.Id, new UpdateAdminClientUserAccessRequest(
+            RoleNames.Manager, branchId, EmailVerified: true, CounterPin: "8888"));
+        Assert.Equal(RoleNames.Manager, promoted.Role);
+        Assert.Equal(branchId, promoted.AssignedBranchId);
+        Assert.True(promoted.EmailVerified);
+
+        await adminSvc.ResetClientUserPasswordAsync(bizId, staff.Id, new ResetUserPasswordRequest("NewPass@999"));
+        var deactivated = await adminSvc.UpdateClientUserStatusAsync(bizId, staff.Id, new UpdateUserStatusRequest(false));
+        Assert.False(deactivated.IsActive);
+
+        // Switch back to BusinessOwner and verify disabled module stripped + MaxProductsOverride enforced + login with reset password blocked when deactivated
+        _tenantContext.SetTenant(bizId, ownerId, [RoleNames.BusinessOwner]);
+        var me = await authService.GetCurrentUserAsync();
+        Assert.DoesNotContain(RolePermissionCatalog.PurchasesView, me.Permissions!);
+        Assert.DoesNotContain(RolePermissionCatalog.ExpensesView, me.Permissions!);
+        Assert.Contains("ai", me.DisabledModules!);
+        Assert.Contains("expenses", me.DisabledModules!);
+
+        var prodSvc = new ProductService(_db, _tenantContext, audit);
+        await prodSvc.CreateAsync(new SaveProductRequest(cat.Id, "Item One", "IT-1", null, null, "PCS", 10m, 20m, 5m, 5m, 1m));
+        await Assert.ThrowsAsync<DomainException>(() =>
+            prodSvc.CreateAsync(new SaveProductRequest(cat.Id, "Item Two", "IT-2", null, null, "PCS", 10m, 20m, 5m, 5m, 1m)));
     }
 
     public void Dispose()

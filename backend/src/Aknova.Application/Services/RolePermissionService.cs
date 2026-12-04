@@ -310,6 +310,50 @@ public sealed class RolePermissionService(
         return granted.Contains(permissionKey, StringComparer.Ordinal);
     }
 
+    public static async Task<IReadOnlyList<string>> GetDisabledModulesAsync(
+        IAppDbContext db,
+        Guid? businessId,
+        CancellationToken ct = default)
+    {
+        if (!businessId.HasValue) return [];
+
+        var bizJson = await db.Businesses
+            .AsNoTracking()
+            .Where(b => b.Id == businessId.Value)
+            .Select(b => b.DisabledModulesJson)
+            .FirstOrDefaultAsync(ct);
+
+        var planJson = await db.Subscriptions
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.BusinessId == businessId.Value)
+            .OrderByDescending(s => s.CreatedAt)
+            .Select(s => s.Plan.DisabledModulesJson)
+            .FirstOrDefaultAsync(ct);
+
+        return ParseModuleKeys(bizJson)
+            .Concat(ParseModuleKeys(planJson))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    internal static IReadOnlyList<string> ParseModuleKeys(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try
+        {
+            return (JsonSerializer.Deserialize<List<string>>(json) ?? [])
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim().ToLowerInvariant())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
     internal static async Task<IReadOnlyList<string>> ResolveEffectivePermissionsAsync(
         IAppDbContext db,
         Guid? businessId,
@@ -317,9 +361,17 @@ public sealed class RolePermissionService(
         CancellationToken ct = default)
     {
         var roleList = roles.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.Ordinal).ToList();
-        if (roleList.Contains(RoleNames.BusinessOwner) || roleList.Contains(RoleNames.SuperAdmin))
+        var disabledModules = (await GetDisabledModulesAsync(db, businessId, ct))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (roleList.Contains(RoleNames.SuperAdmin))
         {
-            return RolePermissionCatalog.GetDefaultPermissions(RoleNames.BusinessOwner);
+            return RolePermissionCatalog.GetDefaultPermissions(RoleNames.SuperAdmin);
+        }
+
+        if (roleList.Contains(RoleNames.BusinessOwner))
+        {
+            return FilterByDisabledModules(RolePermissionCatalog.GetDefaultPermissions(RoleNames.BusinessOwner), disabledModules);
         }
 
         if (!businessId.HasValue || roleList.Count == 0)
@@ -346,7 +398,22 @@ public sealed class RolePermissionService(
             }
         }
 
-        return RolePermissionCatalog.NormalizeWithImpliedViews(combined);
+        return FilterByDisabledModules(RolePermissionCatalog.NormalizeWithImpliedViews(combined), disabledModules);
+    }
+
+    private static IReadOnlyList<string> FilterByDisabledModules(
+        IReadOnlyList<string> permissions,
+        HashSet<string> disabledModules)
+    {
+        if (disabledModules.Count == 0) return permissions;
+        var blockedPerms = RolePermissionCatalog.Modules
+            .Where(m => disabledModules.Contains(m.Key))
+            .SelectMany(m => new[] { m.ViewPermission, m.EditPermission })
+            .ToHashSet(StringComparer.Ordinal);
+
+        return blockedPerms.Count == 0
+            ? permissions
+            : permissions.Where(p => !blockedPerms.Contains(p)).ToList();
     }
 
     private async Task<(string Name, string Description, bool IsCustom)> ResolveEditableRoleAsync(

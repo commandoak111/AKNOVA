@@ -19,6 +19,7 @@ export interface UserProfile {
   emailVerified?: boolean;
   assignedBranchId?: string | null;
   assignedBranchName?: string | null;
+  disabledModules?: string[] | null;
 }
 
 export interface AuthResponse {
@@ -326,6 +327,7 @@ export interface SubscriptionPlan {
   maxProducts: number;
   features: string[];
   isActive: boolean;
+  disabledModules?: string[];
 }
 
 export interface TenantSubscription {
@@ -450,6 +452,93 @@ export interface AdminBusiness {
   userCount: number;
   invoiceCount: number;
   createdAt: string;
+  planCode?: string | null;
+  subscriptionEndDate?: string | null;
+  productCount?: number;
+  branchCount?: number;
+  billedVolume?: number;
+  maxUsersOverride?: number | null;
+  maxProductsOverride?: number | null;
+  disabledModules?: string[];
+  adminNotes?: string | null;
+}
+
+export interface AdminFeatureModule {
+  key: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+  lockedByPlan?: boolean;
+}
+
+export interface AdminClientUser {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  role: string;
+  isActive: boolean;
+  emailVerified: boolean;
+  lastLoginAt?: string | null;
+  createdAt: string;
+  assignedBranchId?: string | null;
+  assignedBranchName?: string | null;
+}
+
+export interface AdminClientBranch {
+  id: string;
+  name: string;
+  code: string;
+  address?: string | null;
+  phone?: string | null;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export interface AdminClientUsage {
+  activeUsers: number;
+  totalUsers: number;
+  effectiveMaxUsers: number;
+  activeProducts: number;
+  effectiveMaxProducts: number;
+  activeBranches: number;
+  totalInvoices: number;
+  billedVolume: number;
+}
+
+export interface AdminClientSubscriptionDetail {
+  subscriptionId?: string | null;
+  planCode: string;
+  planName: string;
+  monthlyPrice: number;
+  status: string;
+  startDate: string;
+  endDate: string;
+  autoRenew: boolean;
+  planMaxUsers: number;
+  planMaxProducts: number;
+}
+
+export interface AdminBusinessDetail {
+  id: string;
+  name: string;
+  ownerName: string;
+  email: string;
+  phone: string;
+  city: string;
+  state: string;
+  isActive: boolean;
+  createdAt: string;
+  maxUsersOverride?: number | null;
+  maxProductsOverride?: number | null;
+  adminNotes?: string | null;
+  disabledModules: string[];
+  modules: AdminFeatureModule[];
+  usage: AdminClientUsage;
+  subscription?: AdminClientSubscriptionDetail | null;
+  settings?: BusinessSettings | null;
+  users: AdminClientUser[];
+  branches: AdminClientBranch[];
 }
 
 export interface AdminSubscription {
@@ -462,6 +551,7 @@ export interface AdminSubscription {
   status: string;
   startDate: string;
   endDate: string;
+  autoRenew?: boolean;
 }
 
 export interface AdminEnquiry {
@@ -763,6 +853,8 @@ export interface StockTransfer {
   totalQuantity: number;
   status?: string;
   receivedAt?: string | null;
+  fromBranchId?: string | null;
+  toBranchId?: string | null;
 }
 
 export interface PurchaseOrderItem {

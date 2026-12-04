@@ -263,10 +263,13 @@ interface PurchaseLineDraft {
         <div class="form-group"><label>Phone *</label><input type="tel" class="form-control" [ngModel]="supPhone()" (ngModelChange)="supPhone.set($event)" /></div>
         <div class="form-group"><label>GSTIN (Optional)</label><input type="text" class="form-control" [ngModel]="supGstin()" (ngModelChange)="supGstin.set($event)" /></div>
         <div class="form-group"><label>Address (Optional)</label><input type="text" class="form-control" [ngModel]="supAddress()" (ngModelChange)="supAddress.set($event)" /></div>
+      </div>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="supplierModalOpen.set(false)">Cancel</button>
         <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveSupplier()">
           {{ saving() ? 'Saving...' : 'Save Supplier' }}
         </button>
-      </div>
+      </ng-container>
     </app-modal>
 
     <app-modal [open]="billModalOpen()" title="Record Purchase Inward Bill" subtitle="Updates stock quantities, latest cost price, batch/expiry, and GST ITC." maxWidth="780px" (closed)="billModalOpen.set(false)">
@@ -337,14 +340,14 @@ interface PurchaseLineDraft {
           }
           <button type="button" class="btn btn-outline btn-sm" (click)="addBillLine()">+ Add Line Item</button>
         </div>
-
-        <div class="bill-foot">
-          <strong>Estimated Bill Total: {{ estimatedBillTotal() | inr:true }}</strong>
-          <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="savePurchaseBill()">
-            {{ saving() ? 'Recording...' : 'Save Purchase & Stock In' }}
-          </button>
-        </div>
       </div>
+      <ng-container modal-footer>
+        <strong style="margin-right:auto">Estimated Bill Total: {{ estimatedBillTotal() | inr:true }}</strong>
+        <button type="button" class="btn btn-outline" (click)="billModalOpen.set(false)">Cancel</button>
+        <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="savePurchaseBill()">
+          {{ saving() ? 'Recording...' : 'Save Purchase & Stock In' }}
+        </button>
+      </ng-container>
     </app-modal>
 
     <app-modal [open]="payModalOpen()" [title]="'Pay Supplier Due — ' + (payTarget()?.billNumber || '')" maxWidth="420px" (closed)="payModalOpen.set(false)">
@@ -355,11 +358,16 @@ interface PurchaseLineDraft {
             <label>Payment Amount (₹)</label>
             <input type="number" min="0.01" step="0.01" class="form-control" [ngModel]="payAmount()" (ngModelChange)="payAmount.set(+$event || 0)" />
           </div>
+        </div>
+      }
+      <ng-container modal-footer>
+        @if (payTarget()) {
+          <button type="button" class="btn btn-outline" (click)="payModalOpen.set(false)">Cancel</button>
           <button type="button" class="btn btn-primary" [disabled]="saving() || payAmount() <= 0" (click)="submitBillPay()">
             {{ saving() ? 'Recording...' : 'Confirm Supplier Payment' }}
           </button>
-        </div>
-      }
+        }
+      </ng-container>
     </app-modal>
 
     <app-modal [open]="poModalOpen()" title="Create Purchase Order" subtitle="Draft an order to your supplier and receive it directly into stock upon delivery." maxWidth="720px" (closed)="poModalOpen.set(false)">
@@ -414,13 +422,14 @@ interface PurchaseLineDraft {
           }
           <button type="button" class="btn btn-outline btn-sm" (click)="addPoLine()">+ Add Order Line</button>
         </div>
-        <div class="bill-foot">
-          <strong>PO Total: {{ estimatedPoTotal() | inr:true }}</strong>
-          <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="savePurchaseOrder()">
-            {{ saving() ? 'Creating...' : 'Create Purchase Order' }}
-          </button>
-        </div>
       </div>
+      <ng-container modal-footer>
+        <strong style="margin-right:auto">PO Total: {{ estimatedPoTotal() | inr:true }}</strong>
+        <button type="button" class="btn btn-outline" (click)="poModalOpen.set(false)">Cancel</button>
+        <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="savePurchaseOrder()">
+          {{ saving() ? 'Creating...' : 'Create Purchase Order' }}
+        </button>
+      </ng-container>
     </app-modal>
 
     <app-modal [open]="returnModalOpen()" [title]="'Purchase Return / Debit Note — ' + (returnTarget()?.billNumber || '')" maxWidth="640px" (closed)="returnModalOpen.set(false)">
@@ -442,11 +451,16 @@ interface PurchaseLineDraft {
               </div>
             }
           </div>
+        </div>
+      }
+      <ng-container modal-footer>
+        @if (returnTarget()) {
+          <button type="button" class="btn btn-outline" (click)="returnModalOpen.set(false)">Cancel</button>
           <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="submitPurchaseReturn()">
             {{ saving() ? 'Processing...' : 'Create Debit Note & Deduct Stock' }}
           </button>
-        </div>
-      }
+        }
+      </ng-container>
     </app-modal>
 
     <app-modal [open]="!!detailBill()" [title]="'Purchase Bill — ' + (detailBill()?.billNumber || '')" maxWidth="680px" (closed)="detailBill.set(null)">

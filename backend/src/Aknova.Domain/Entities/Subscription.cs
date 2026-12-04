@@ -11,6 +11,7 @@ public class SubscriptionPlan : BaseEntity
     public int MaxUsers { get; set; }
     public int MaxProducts { get; set; }
     public string FeaturesJson { get; set; } = "[]";
+    public string DisabledModulesJson { get; set; } = "[]";
     public bool IsActive { get; set; } = true;
 
     public ICollection<Subscription> Subscriptions { get; set; } = new List<Subscription>();

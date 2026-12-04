@@ -200,7 +200,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     }
 
     <app-modal [open]="modalOpen()" [title]="editingId() ? 'Edit Product' : 'Add Product'" maxWidth="640px" (closed)="modalOpen.set(false)">
-      <form [formGroup]="form" (ngSubmit)="save()">
+      <form id="productForm" [formGroup]="form" (ngSubmit)="save()">
         <div class="grid-2">
           <div class="form-group">
             <label>Category *</label>
@@ -258,9 +258,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         <div class="form-group">
           <label class="check-row"><input type="checkbox" formControlName="isActive" /> Active Product</label>
         </div>
-
-        <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'Saving...' : 'Save Product' }}</button>
       </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="modalOpen.set(false)">Cancel</button>
+        <button type="submit" form="productForm" class="btn btn-primary" [disabled]="saving()">{{ saving() ? 'Saving...' : 'Save Product' }}</button>
+      </ng-container>
     </app-modal>
 
     <app-modal
@@ -319,17 +321,17 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           </div>
         }
 
-        <div class="import-actions">
-          <button type="button" class="btn btn-outline" (click)="importModalOpen.set(false)">Close</button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            [disabled]="importRows().length === 0 || importing()"
-            (click)="runBulkImport()">
-            {{ importing() ? 'Importing...' : 'Import ' + importRows().length + ' Product(s)' }}
-          </button>
-        </div>
       </div>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="importModalOpen.set(false)">Close</button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          [disabled]="importRows().length === 0 || importing()"
+          (click)="runBulkImport()">
+          {{ importing() ? 'Importing...' : 'Import ' + importRows().length + ' Product(s)' }}
+        </button>
+      </ng-container>
     </app-modal>
 
     <app-modal
@@ -394,13 +396,6 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             </tbody>
           </table>
         </div>
-        <div class="import-actions">
-          <button type="button" class="btn btn-outline" (click)="stickerModalOpen.set(false)">Close</button>
-          <button type="button" class="btn btn-primary" [disabled]="stickerLabels().length === 0" (click)="printStickers()">
-            <lucide-icon [img]="Printer" [size]="16" />
-            <span>Print {{ stickerLabels().length }} Sticker(s)</span>
-          </button>
-        </div>
       </div>
 
       @if (stickerLabels().length > 0) {
@@ -424,6 +419,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           }
         </div>
       }
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="stickerModalOpen.set(false)">Close</button>
+        <button type="button" class="btn btn-primary" [disabled]="stickerLabels().length === 0" (click)="printStickers()">
+          <lucide-icon [img]="Printer" [size]="16" />
+          <span>Print {{ stickerLabels().length }} Sticker(s)</span>
+        </button>
+      </ng-container>
     </app-modal>
 
     <app-modal

@@ -52,9 +52,14 @@ public sealed class TenantUserService(
             .OrderByDescending(s => s.CreatedAt)
             .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
 
+        var maxUsersOverride = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == businessId)
+            .Select(b => b.MaxUsersOverride)
+            .FirstOrDefaultAsync(ct);
+
         return new UserSeatUsageDto(
             activeCount,
-            activeSub?.Plan.MaxUsers ?? int.MaxValue,
+            maxUsersOverride ?? activeSub?.Plan.MaxUsers ?? int.MaxValue,
             activeSub?.Plan.Name ?? "Default");
     }
 
@@ -296,13 +301,19 @@ public sealed class TenantUserService(
             .OrderByDescending(s => s.CreatedAt)
             .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
 
-        if (activeSub is null) return;
+        var maxUsersOverride = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == businessId)
+            .Select(b => b.MaxUsersOverride)
+            .FirstOrDefaultAsync(ct);
+
+        var effectiveMaxUsers = maxUsersOverride ?? activeSub?.Plan.MaxUsers;
+        if (!effectiveMaxUsers.HasValue) return;
 
         var currentUserCount = await db.Users.CountAsync(u => u.BusinessId == businessId && u.IsActive, ct);
-        if (currentUserCount >= activeSub.Plan.MaxUsers)
+        if (currentUserCount >= effectiveMaxUsers.Value)
         {
             throw new DomainException(
-                $"Active user limit ({activeSub.Plan.MaxUsers}) reached for your {activeSub.Plan.Name} plan.");
+                $"Active user limit ({effectiveMaxUsers.Value}) reached for your {activeSub?.Plan.Name ?? "workspace"} plan.");
         }
     }
 
@@ -360,6 +371,10 @@ public sealed class TenantSubscriptionService(
 
         var userCount = await db.Users.CountAsync(u => u.BusinessId == businessId && u.IsActive, ct);
         var productCount = await db.Products.CountAsync(p => p.IsActive, ct);
+        var bizLimits = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == businessId)
+            .Select(b => new { b.MaxUsersOverride, b.MaxProductsOverride })
+            .FirstOrDefaultAsync(ct);
 
         var expired = sub.EndDate < DateTime.UtcNow || sub.Status == SubscriptionStatus.Expired;
         return new TenantSubscriptionDto(
@@ -367,8 +382,8 @@ public sealed class TenantSubscriptionService(
             sub.Plan.Code,
             sub.Plan.Name,
             sub.Plan.MonthlyPrice,
-            sub.Plan.MaxUsers,
-            sub.Plan.MaxProducts,
+            bizLimits?.MaxUsersOverride ?? sub.Plan.MaxUsers,
+            bizLimits?.MaxProductsOverride ?? sub.Plan.MaxProducts,
             expired && sub.Status == SubscriptionStatus.Active ? "Expired" : sub.Status.ToString(),
             sub.StartDate,
             sub.EndDate,
@@ -529,7 +544,8 @@ public sealed class TenantSubscriptionService(
     internal static SubscriptionPlanDto MapPlan(SubscriptionPlan p)
     {
         var features = JsonSerializer.Deserialize<List<string>>(p.FeaturesJson) ?? [];
-        return new SubscriptionPlanDto(p.Id, p.Code, p.Name, p.MonthlyPrice, p.MaxUsers, p.MaxProducts, features, p.IsActive);
+        var disabledModules = RolePermissionService.ParseModuleKeys(p.DisabledModulesJson);
+        return new SubscriptionPlanDto(p.Id, p.Code, p.Name, p.MonthlyPrice, p.MaxUsers, p.MaxProducts, features, p.IsActive, disabledModules);
     }
 }
 

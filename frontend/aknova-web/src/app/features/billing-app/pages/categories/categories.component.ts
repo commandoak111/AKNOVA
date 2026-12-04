@@ -85,7 +85,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     </div>
 
     <app-modal [open]="modalOpen()" [title]="editingId() ? 'Edit Category' : 'Add Category'" (closed)="modalOpen.set(false)">
-      <form [formGroup]="form" (ngSubmit)="save()">
+      <form id="categoryForm" [formGroup]="form" (ngSubmit)="save()">
         <div class="form-group">
           <label>Name *</label>
           <input type="text" class="form-control" formControlName="name" placeholder="e.g. Beverages" />
@@ -97,10 +97,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         <div class="form-group">
           <label class="check-row"><input type="checkbox" formControlName="isActive" /> Active</label>
         </div>
-        <button type="submit" class="btn btn-primary" [disabled]="saving()">
+      </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="modalOpen.set(false)">Cancel</button>
+        <button type="submit" form="categoryForm" class="btn btn-primary" [disabled]="saving()">
           {{ saving() ? 'Saving...' : 'Save Category' }}
         </button>
-      </form>
+      </ng-container>
     </app-modal>
   `,
   styles: [`

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Aknova.Domain.Enums;
 
 namespace Aknova.Application.DTOs;
 
@@ -115,7 +116,8 @@ public sealed record SubscriptionPlanDto(
     int MaxUsers,
     int MaxProducts,
     IReadOnlyList<string> Features,
-    bool IsActive
+    bool IsActive,
+    IReadOnlyList<string>? DisabledModules = null
 );
 
 public sealed record SaveSubscriptionPlanRequest(
@@ -125,7 +127,8 @@ public sealed record SaveSubscriptionPlanRequest(
     [Range(1, 10000)] int MaxUsers,
     [Range(1, 10000000)] int MaxProducts,
     [Required] IReadOnlyList<string> Features,
-    bool IsActive = true
+    bool IsActive = true,
+    IReadOnlyList<string>? DisabledModules = null
 );
 
 public sealed record TenantSubscriptionDto(
@@ -281,7 +284,123 @@ public sealed record AdminBusinessDto(
     string? SubscriptionStatus,
     int UserCount,
     int InvoiceCount,
-    DateTime CreatedAt
+    DateTime CreatedAt,
+    string? PlanCode = null,
+    DateTime? SubscriptionEndDate = null,
+    int ProductCount = 0,
+    int BranchCount = 0,
+    decimal BilledVolume = 0m,
+    int? MaxUsersOverride = null,
+    int? MaxProductsOverride = null,
+    IReadOnlyList<string>? DisabledModules = null,
+    string? AdminNotes = null
+);
+
+public sealed record AdminFeatureModuleDto(
+    string Key,
+    string Label,
+    string Description,
+    bool Enabled,
+    bool LockedByPlan = false
+);
+
+public sealed record AdminClientUserDto(
+    Guid Id,
+    string FullName,
+    string Email,
+    string Phone,
+    string Role,
+    bool IsActive,
+    bool EmailVerified,
+    DateTime? LastLoginAt,
+    DateTime CreatedAt,
+    Guid? AssignedBranchId,
+    string? AssignedBranchName
+);
+
+public sealed record AdminClientBranchDto(
+    Guid Id,
+    string Name,
+    string Code,
+    string? Address,
+    string? Phone,
+    bool IsDefault,
+    bool IsActive
+);
+
+public sealed record AdminClientUsageDto(
+    int ActiveUsers,
+    int TotalUsers,
+    int EffectiveMaxUsers,
+    int ActiveProducts,
+    int EffectiveMaxProducts,
+    int ActiveBranches,
+    int TotalInvoices,
+    decimal BilledVolume
+);
+
+public sealed record AdminClientSubscriptionDetailDto(
+    Guid? SubscriptionId,
+    string PlanCode,
+    string PlanName,
+    decimal MonthlyPrice,
+    string Status,
+    DateTime StartDate,
+    DateTime EndDate,
+    bool AutoRenew,
+    int PlanMaxUsers,
+    int PlanMaxProducts
+);
+
+public sealed record AdminBusinessDetailDto(
+    Guid Id,
+    string Name,
+    string OwnerName,
+    string Email,
+    string Phone,
+    string City,
+    string State,
+    bool IsActive,
+    DateTime CreatedAt,
+    int? MaxUsersOverride,
+    int? MaxProductsOverride,
+    string? AdminNotes,
+    IReadOnlyList<string> DisabledModules,
+    IReadOnlyList<AdminFeatureModuleDto> Modules,
+    AdminClientUsageDto Usage,
+    AdminClientSubscriptionDetailDto? Subscription,
+    BusinessSettingsDto? Settings,
+    IReadOnlyList<AdminClientUserDto> Users,
+    IReadOnlyList<AdminClientBranchDto> Branches
+);
+
+public sealed record UpdateAdminBusinessControlsRequest(
+    [Required, MaxLength(150)] string Name,
+    [Required, MaxLength(120)] string OwnerName,
+    [Required, EmailAddress, MaxLength(180)] string Email,
+    [Required, MaxLength(25)] string Phone,
+    [Required, MaxLength(80)] string City,
+    [Required, MaxLength(80)] string State,
+    bool IsActive,
+    [Range(1, 100000)] int? MaxUsersOverride = null,
+    [Range(1, 10000000)] int? MaxProductsOverride = null,
+    IReadOnlyList<string>? DisabledModules = null,
+    [MaxLength(1000)] string? AdminNotes = null
+);
+
+public sealed record UpdateAdminBusinessSubscriptionRequest(
+    [Required] string PlanCode,
+    [Required] SubscriptionStatus Status,
+    DateTime StartDate,
+    DateTime EndDate,
+    bool AutoRenew = true
+);
+
+public sealed record UpdateAdminClientUserAccessRequest(
+    [Required] string Role,
+    Guid? AssignedBranchId = null,
+    bool? EmailVerified = null,
+    [RegularExpression(@"^\d{4,6}$", ErrorMessage = "Counter PIN must be 4 to 6 digits.")] string? CounterPin = null
 );
 
 public sealed record AdminSubscriptionDto(
@@ -293,7 +412,8 @@ public sealed record AdminSubscriptionDto(
     decimal MonthlyPrice,
     string Status,
     DateTime StartDate,
-    DateTime EndDate
+    DateTime EndDate,
+    bool AutoRenew = true
 );
 
 public sealed record UpdateBusinessStatusRequest(bool IsActive);

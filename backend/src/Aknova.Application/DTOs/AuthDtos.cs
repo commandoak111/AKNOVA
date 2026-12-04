@@ -38,7 +38,8 @@ public sealed record UserProfileDto(
     IReadOnlyList<string>? Permissions = null,
     bool EmailVerified = true,
     Guid? AssignedBranchId = null,
-    string? AssignedBranchName = null
+    string? AssignedBranchName = null,
+    IReadOnlyList<string>? DisabledModules = null
 );
 
 public sealed record ChangeOwnPasswordRequest(

@@ -127,7 +127,7 @@ type AdminConfigTab = 'brand' | 'packages';
     }
 
     <app-modal [open]="pkgModalOpen()" [title]="editingPkgId() ? 'Edit Website Package' : 'Add Website Package'" maxWidth="620px" (closed)="pkgModalOpen.set(false)">
-      <form [formGroup]="pkgForm" (ngSubmit)="savePkg()">
+      <form id="adminPkgForm" [formGroup]="pkgForm" (ngSubmit)="savePkg()">
         <div class="grid-3">
           <div class="form-group"><label>Code *</label><input type="text" class="form-control" formControlName="code" placeholder="BASIC" /></div>
           <div class="form-group"><label>Name *</label><input type="text" class="form-control" formControlName="name" /></div>
@@ -151,11 +151,13 @@ type AdminConfigTab = 'brand' | 'packages';
           <label><input type="checkbox" formControlName="isPopular" /> Mark as Most Popular</label>
           <label><input type="checkbox" formControlName="isActive" /> Active on Website</label>
         </div>
-
-        <button type="submit" class="btn btn-primary" [disabled]="savingPkg()">
+      </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="pkgModalOpen.set(false)">Cancel</button>
+        <button type="submit" form="adminPkgForm" class="btn btn-primary" [disabled]="savingPkg()">
           {{ savingPkg() ? 'Saving...' : 'Save Package' }}
         </button>
-      </form>
+      </ng-container>
     </app-modal>
   `,
   styles: [`

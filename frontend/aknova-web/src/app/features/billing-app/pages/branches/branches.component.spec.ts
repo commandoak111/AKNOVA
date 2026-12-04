@@ -112,5 +112,27 @@ describe('BranchesComponent', () => {
     comp.switchStore(sampleBranches[1]);
     expect(comp.branchCtx.selectedBranchId()).toBe('br-2');
     expect(comp.selectedBranch()?.id).toBe('br-2');
+
+    // Receive only enabled when active branch is destination; Cancel only when active branch is source
+    const inTransit = {
+      id: 'tr-99',
+      transferNumber: 'TRF-20261204-099',
+      fromBranchName: 'Main Store',
+      toBranchName: 'Airport Hub',
+      fromBranchId: 'br-1',
+      toBranchId: 'br-2',
+      createdByName: 'Owner',
+      transferDate: new Date().toISOString(),
+      itemCount: 1,
+      totalQuantity: 4,
+      status: 'InTransit'
+    };
+    comp.switchStore(sampleBranches[0]);
+    expect(comp.canReceiveTransfer(inTransit)).toBeFalse();
+    expect(comp.canCancelTransfer(inTransit)).toBeTrue();
+
+    comp.switchStore(sampleBranches[1]);
+    expect(comp.canReceiveTransfer(inTransit)).toBeTrue();
+    expect(comp.canCancelTransfer(inTransit)).toBeFalse();
   });
 });

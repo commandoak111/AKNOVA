@@ -115,10 +115,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             <option value="Card">Card</option>
           </select>
         </div>
+      </div>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="modalOpen.set(false)">Cancel</button>
         <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveExpense()">
           {{ saving() ? 'Saving...' : 'Save Expense' }}
         </button>
-      </div>
+      </ng-container>
     </app-modal>
   `,
   styles: [`

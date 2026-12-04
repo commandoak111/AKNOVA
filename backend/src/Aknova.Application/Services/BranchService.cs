@@ -367,9 +367,30 @@ public sealed class BranchService(
                 t.Items.Count,
                 t.Items.Sum(i => i.Quantity),
                 t.Status,
-                t.ReceivedAt))
+                t.ReceivedAt,
+                t.FromBranchId,
+                t.ToBranchId))
             .ToListAsync(ct);
     }
+
+    private static StockTransferDto MapTransfer(
+        StockTransfer t,
+        string? fromName = null,
+        string? toName = null,
+        string? createdByName = null) => new(
+        t.Id,
+        t.TransferNumber,
+        fromName ?? t.FromBranch.Name,
+        toName ?? t.ToBranch.Name,
+        createdByName ?? t.CreatedByUser.FullName,
+        t.TransferDate,
+        t.Notes,
+        t.Items.Count,
+        t.Items.Sum(i => i.Quantity),
+        t.Status,
+        t.ReceivedAt,
+        t.FromBranchId,
+        t.ToBranchId);
 
     public async Task<StockTransferDto> TransferStockAsync(CreateStockTransferRequest request, CancellationToken ct = default)
     {
@@ -378,6 +399,10 @@ public sealed class BranchService(
 
         if (request.FromBranchId == request.ToBranchId)
             throw new DomainException("Source and destination branches must be different.");
+
+        var assignedBranchId = await BranchStockSync.GetAssignedBranchIdAsync(db, tenantContext, businessId, ct);
+        if (assignedBranchId.HasValue && assignedBranchId.Value != request.FromBranchId)
+            throw new ForbiddenAppException("Your staff account can only dispatch stock from its assigned store branch.");
 
         var fromBranch = await db.Branches.FirstOrDefaultAsync(b => b.Id == request.FromBranchId && b.IsActive, ct)
             ?? throw new NotFoundException("Source branch not found or inactive.");
@@ -498,18 +523,7 @@ public sealed class BranchService(
         eventBus?.Publish(businessId, "stock.transfer", new { transfer.Id, transfer.TransferNumber, transfer.Status, FromBranchId = fromBranch.Id, ToBranchId = toBranch.Id });
 
         var userName = await db.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstOrDefaultAsync(ct) ?? "Staff";
-        return new StockTransferDto(
-            transfer.Id,
-            transfer.TransferNumber,
-            fromBranch.Name,
-            toBranch.Name,
-            userName,
-            transfer.TransferDate,
-            transfer.Notes,
-            transfer.Items.Count,
-            transfer.Items.Sum(i => i.Quantity),
-            transfer.Status,
-            transfer.ReceivedAt);
+        return MapTransfer(transfer, fromBranch.Name, toBranch.Name, userName);
     }
 
     public async Task<StockTransferDto> ReceiveTransferAsync(Guid id, CancellationToken ct = default)
@@ -583,18 +597,7 @@ public sealed class BranchService(
 
         eventBus?.Publish(businessId, "stock.transfer", new { transfer.Id, transfer.TransferNumber, transfer.Status, transfer.ToBranchId });
 
-        return new StockTransferDto(
-            transfer.Id,
-            transfer.TransferNumber,
-            transfer.FromBranch.Name,
-            transfer.ToBranch.Name,
-            transfer.CreatedByUser.FullName,
-            transfer.TransferDate,
-            transfer.Notes,
-            transfer.Items.Count,
-            transfer.Items.Sum(i => i.Quantity),
-            transfer.Status,
-            transfer.ReceivedAt);
+        return MapTransfer(transfer);
     }
 
     public async Task<StockTransferDto> CancelTransferAsync(Guid id, CancellationToken ct = default)
@@ -666,18 +669,7 @@ public sealed class BranchService(
 
         eventBus?.Publish(businessId, "stock.transfer", new { transfer.Id, transfer.TransferNumber, transfer.Status, transfer.FromBranchId });
 
-        return new StockTransferDto(
-            transfer.Id,
-            transfer.TransferNumber,
-            transfer.FromBranch.Name,
-            transfer.ToBranch.Name,
-            transfer.CreatedByUser.FullName,
-            transfer.TransferDate,
-            transfer.Notes,
-            transfer.Items.Count,
-            transfer.Items.Sum(i => i.Quantity),
-            transfer.Status,
-            transfer.ReceivedAt);
+        return MapTransfer(transfer);
     }
 
     public async Task<(byte[] Content, string FileName)> GetTransferChallanPdfAsync(Guid id, CancellationToken ct = default)

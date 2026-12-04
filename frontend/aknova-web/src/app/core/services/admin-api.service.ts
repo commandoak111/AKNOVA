@@ -4,7 +4,10 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   AdminBusiness,
+  AdminBusinessDetail,
+  AdminClientUser,
   AdminEnquiry,
+  AdminFeatureModule,
   AdminSubscription,
   PlatformSettings,
   PlatformStats,
@@ -25,8 +28,36 @@ export class AdminApiService {
     return this.http.get<AdminBusiness[]>(`${this.api}/admin/businesses`);
   }
 
+  getBusinessDetail(id: string): Observable<AdminBusinessDetail> {
+    return this.http.get<AdminBusinessDetail>(`${this.api}/admin/businesses/${id}`);
+  }
+
   updateBusinessStatus(id: string, isActive: boolean): Observable<AdminBusiness> {
     return this.http.patch<AdminBusiness>(`${this.api}/admin/businesses/${id}/status`, { isActive });
+  }
+
+  updateBusinessControls(id: string, payload: Record<string, unknown>): Observable<AdminBusinessDetail> {
+    return this.http.put<AdminBusinessDetail>(`${this.api}/admin/businesses/${id}/controls`, payload);
+  }
+
+  updateBusinessSubscription(id: string, payload: Record<string, unknown>): Observable<AdminBusinessDetail> {
+    return this.http.put<AdminBusinessDetail>(`${this.api}/admin/businesses/${id}/subscription`, payload);
+  }
+
+  updateBusinessSettings(id: string, payload: Record<string, unknown>): Observable<AdminBusinessDetail> {
+    return this.http.put<AdminBusinessDetail>(`${this.api}/admin/businesses/${id}/settings`, payload);
+  }
+
+  updateClientUserStatus(businessId: string, userId: string, isActive: boolean): Observable<AdminClientUser> {
+    return this.http.patch<AdminClientUser>(`${this.api}/admin/businesses/${businessId}/users/${userId}/status`, { isActive });
+  }
+
+  resetClientUserPassword(businessId: string, userId: string, newPassword: string): Observable<AdminClientUser> {
+    return this.http.post<AdminClientUser>(`${this.api}/admin/businesses/${businessId}/users/${userId}/reset-password`, { newPassword });
+  }
+
+  updateClientUserAccess(businessId: string, userId: string, payload: Record<string, unknown>): Observable<AdminClientUser> {
+    return this.http.patch<AdminClientUser>(`${this.api}/admin/businesses/${businessId}/users/${userId}/access`, payload);
   }
 
   getSubscriptions(): Observable<AdminSubscription[]> {
@@ -35,6 +66,10 @@ export class AdminApiService {
 
   getPlans(): Observable<SubscriptionPlan[]> {
     return this.http.get<SubscriptionPlan[]>(`${this.api}/admin/plans`);
+  }
+
+  getFeatureModules(): Observable<AdminFeatureModule[]> {
+    return this.http.get<AdminFeatureModule[]>(`${this.api}/admin/feature-modules`);
   }
 
   createPlan(payload: Record<string, unknown>): Observable<SubscriptionPlan> {

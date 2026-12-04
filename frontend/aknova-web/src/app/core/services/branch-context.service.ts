@@ -71,6 +71,8 @@ export class BranchContextService {
 
   reset(): void {
     this._branches.set([]);
+    this._selectedBranchId.set(null);
     this._loadedForBizId.set(null);
+    localStorage.removeItem(ACTIVE_BRANCH_KEY);
   }
 }

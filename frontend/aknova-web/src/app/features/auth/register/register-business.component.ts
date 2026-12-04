@@ -4,10 +4,10 @@ import { Router, RouterLink } from '@angular/router';
 import { LucideAngularModule, Layers, Building2, AlertTriangle, ArrowLeft, PackagePlus } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
 import { BillingApiService } from '../../../core/services/billing-api.service';
+import { SiteConfigService } from '../../../core/services/site-config.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { StarterPack } from '../../../core/models/api.models';
 import { extractApiError } from '../../../core/utils/api-error';
-import { BILLING_PLANS } from '../../marketing/data/marketing.data';
 import { environment } from '../../../../environments/environment';
 
 @Component({
@@ -69,7 +69,7 @@ import { environment } from '../../../../environments/environment';
               <div class="form-group">
                 <label>Starting Plan</label>
                 <select class="form-control" formControlName="planCode">
-                  @for (plan of plans; track plan.code) {
+                  @for (plan of plans(); track plan.code) {
                     <option [value]="plan.code">{{ plan.name }} (₹{{ plan.monthlyPrice }}/mo)</option>
                   }
                 </select>
@@ -239,11 +239,12 @@ export class RegisterBusinessComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(AuthService);
   private readonly billingApi = inject(BillingApiService);
+  private readonly siteConfig = inject(SiteConfigService);
   private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
 
   readonly brand = environment.brand;
-  readonly plans = BILLING_PLANS;
+  readonly plans = this.siteConfig.billingPlans;
   readonly Layers = Layers;
   readonly Building2 = Building2;
   readonly AlertTriangle = AlertTriangle;

@@ -9,7 +9,7 @@ namespace Aknova.API.Controllers;
 
 [ApiController]
 [Route("api/ai")]
-[Authorize(Roles = RoleNames.AllStoreStaff)]
+[Authorize]
 [RequireFeature("ai")]
 public sealed class AiController(IAiAssistantService aiService) : ControllerBase
 {

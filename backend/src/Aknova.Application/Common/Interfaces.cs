@@ -199,6 +199,7 @@ public interface IPaymentGatewaySettings
     string? RazorpayKeyId { get; }
     string? RazorpayKeySecret { get; }
     string? RazorpayWebhookSecret => null;
+    bool AllowSandboxCheckout => true;
 }
 
 public sealed record RealtimeStoreEvent(string EventType, object? Payload, DateTime OccurredAtUtc);

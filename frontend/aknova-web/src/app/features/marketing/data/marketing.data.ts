@@ -91,7 +91,7 @@ export const WEBSITE_PACKAGES: WebsitePackage[] = [
     name: 'E-commerce Website',
     price: 19999,
     pricePrefix: 'Starting',
-    tagline: 'Complete online storefront with catalogue, cart, payments, and admin tools.',
+    tagline: 'Complete e-commerce web portal with catalogue, cart, payments, and admin tools.',
     deliveryEstimate: '2–3 weeks',
     features: [
       'Structured product catalogue & categories',
@@ -231,7 +231,7 @@ export const WHY_CHOOSE_ITEMS = [
   },
   {
     title: 'Single Partner for Web + Ops',
-    description: 'Launch your public storefront and run your back-office billing & inventory with one reliable engineering team.'
+    description: 'Launch your business web presence and run your back-office billing & inventory with one reliable engineering team.'
   }
 ];
 
@@ -295,7 +295,7 @@ export const SAMPLE_PORTFOLIO: SamplePortfolioItem[] = [
   },
   {
     id: 'sample-2',
-    title: 'Vastra Heritage Apparel Storefront',
+    title: 'Vastra Heritage Apparel Portal',
     category: 'E-commerce',
     industry: 'Fashion & Apparel',
     summary: 'Custom e-commerce web application with filterable catalogue, shopping cart, Razorpay/UPI checkout, and order admin panel.',

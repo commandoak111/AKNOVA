@@ -9,6 +9,7 @@ import { ToastService } from '../../../../core/services/toast.service';
 import { SalesReport } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
+import { toLocalDateInputValue } from '../../../../core/utils/date-input';
 import { downloadBlob } from '../../../../core/utils/download-blob';
 
 @Component({
@@ -56,7 +57,7 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
       </div>
 
       <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap">
-        @if (branchCtx.branches().length > 0) {
+        @if (auth.hasFeature('branches') && branchCtx.branches().length > 0) {
           <label class="inline-ctrl">
             <span>Branch</span>
             <select
@@ -418,15 +419,15 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
 })
 export class ReportsComponent implements OnInit {
   private readonly api = inject(BillingApiService);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   readonly branchCtx = inject(BranchContextService);
   private readonly toast = inject(ToastService);
 
   readonly branchFilter = signal('');
   readonly mode = signal<'daily' | 'monthly' | 'range'>('daily');
-  readonly selectedDate = signal(new Date().toISOString().slice(0, 10));
-  readonly rangeFrom = signal(new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10));
-  readonly rangeTo = signal(new Date().toISOString().slice(0, 10));
+  readonly selectedDate = signal(toLocalDateInputValue(new Date()));
+  readonly rangeFrom = signal(toLocalDateInputValue(new Date(Date.now() - 6 * 86_400_000)));
+  readonly rangeTo = signal(toLocalDateInputValue(new Date()));
   readonly selectedYear = signal(new Date().getFullYear());
   readonly selectedMonth = signal(new Date().getMonth() + 1);
   readonly report = signal<SalesReport | null>(null);

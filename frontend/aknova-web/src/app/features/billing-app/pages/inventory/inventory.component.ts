@@ -52,16 +52,18 @@ type InventoryTab = 'ledger' | 'low-stock' | 'ai-advisor';
         <span>Low-Stock Alerts</span>
         <span class="tab-pill">{{ lowStock().length }}</span>
       </button>
-      <button
-        type="button"
-        role="tab"
-        [attr.aria-selected]="activeTab() === 'ai-advisor'"
-        [class.active]="activeTab() === 'ai-advisor'"
-        (click)="activeTab.set('ai-advisor')">
-        <lucide-icon [img]="Sparkles" [size]="15" />
-        <span>AI Reorder Advisor</span>
-        <span class="tab-pill">{{ aiInsights()?.reorderPredictions?.length || 0 }}</span>
-      </button>
+      @if (auth.hasFeature('ai')) {
+        <button
+          type="button"
+          role="tab"
+          [attr.aria-selected]="activeTab() === 'ai-advisor'"
+          [class.active]="activeTab() === 'ai-advisor'"
+          (click)="activeTab.set('ai-advisor')">
+          <lucide-icon [img]="Sparkles" [size]="15" />
+          <span>AI Reorder Advisor</span>
+          <span class="tab-pill">{{ aiInsights()?.reorderPredictions?.length || 0 }}</span>
+        </button>
+      }
     </div>
 
     @switch (activeTab()) {
@@ -103,9 +105,11 @@ type InventoryTab = 'ledger' | 'low-stock' | 'ai-advisor';
                       </small>
                       <small class="suggest-line">Suggest +{{ pred.suggestedOrderQty }} {{ pred.unit }} (Est. {{ pred.estimatedRestockCost | inr:true }})</small>
                     </div>
-                    <button type="button" class="btn btn-primary btn-icon-sm" appTooltip="Restock AI Suggested Qty" (click)="openAiRestock(pred)">
-                      <lucide-icon [img]="PackagePlus" [size]="15" />
-                    </button>
+                    @if (canEdit) {
+                      <button type="button" class="btn btn-primary btn-icon-sm" appTooltip="Restock AI Suggested Qty" (click)="openAiRestock(pred)">
+                        <lucide-icon [img]="PackagePlus" [size]="15" />
+                      </button>
+                    }
                   </div>
                 }
               </div>
@@ -129,9 +133,11 @@ type InventoryTab = 'ledger' | 'low-stock' | 'ai-advisor';
                     <strong>{{ p.name }}</strong>
                     <small>Current: {{ p.currentStock }} / Reorder: {{ p.reorderLevel }} {{ p.unit }}</small>
                   </div>
-                  <button type="button" class="btn btn-primary btn-icon-sm" appTooltip="Restock This Product" (click)="openRestock(p)">
-                    <lucide-icon [img]="PackagePlus" [size]="15" />
-                  </button>
+                  @if (canEdit) {
+                    <button type="button" class="btn btn-primary btn-icon-sm" appTooltip="Restock This Product" (click)="openRestock(p)">
+                      <lucide-icon [img]="PackagePlus" [size]="15" />
+                    </button>
+                  }
                 </div>
               }
             </div>
@@ -319,7 +325,7 @@ type InventoryTab = 'ledger' | 'low-stock' | 'ai-advisor';
 })
 export class InventoryComponent implements OnInit {
   private readonly api = inject(BillingApiService);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   private readonly branchCtx = inject(BranchContextService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
@@ -392,10 +398,17 @@ export class InventoryComponent implements OnInit {
     const branchId = this.branchCtx.selectedBranchId() ?? '';
     this.api.getLowStock(branchId).subscribe((res) => this.lowStock.set(res));
     this.api.getProducts('', '', false, undefined, undefined, branchId).subscribe((res) => this.products.set(res));
-    this.api.getAiInsights().subscribe({
-      next: (ai) => this.aiInsights.set(ai),
-      error: () => this.aiInsights.set(null)
-    });
+    if (this.auth.hasFeature('ai')) {
+      this.api.getAiInsights().subscribe({
+        next: (ai) => this.aiInsights.set(ai),
+        error: () => this.aiInsights.set(null)
+      });
+    } else {
+      this.aiInsights.set(null);
+      if (this.activeTab() === 'ai-advisor') {
+        this.activeTab.set('low-stock');
+      }
+    }
     this.api.getStockTransactions('', branchId).subscribe({
       next: (res) => {
         this.transactions.set(res);

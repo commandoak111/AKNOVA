@@ -814,6 +814,78 @@ public sealed class UserAndRoleSuiteTests : IDisposable
             prodSvc.CreateAsync(new SaveProductRequest(cat.Id, "Item Two", "IT-2", null, null, "PCS", 10m, 20m, 5m, 5m, 1m)));
     }
 
+    [Fact]
+    public async Task SecurityAndInventoryHardening_EnforcesPaidCheckoutOwnerProtectionRefreshRevokeAndBatchRestore()
+    {
+        var audit = new AuditService(_db, _tenantContext);
+        var passwords = new PasswordService();
+        var auth = new AuthService(_db, passwords, new DummyJwtService(), _tenantContext, audit);
+
+        var reg = await auth.RegisterBusinessAsync(new RegisterBusinessRequest(
+            "Secure Mart", "Owner Sec", "sec-owner@test.in", "9876540011",
+            "Bengaluru", "Karnataka", "Owner@1234", false, null, "BASIC", null));
+        var bizId = reg.User.BusinessId!.Value;
+        var ownerId = reg.User.Id;
+        _tenantContext.SetTenant(bizId, ownerId, [RoleNames.BusinessOwner]);
+
+        await auth.SetOwnCounterPinAsync(new SetCounterPinRequest("7788"));
+        var userSvc = new TenantUserService(_db, _tenantContext, passwords, audit);
+        var branchSvc = new BranchService(_db, _tenantContext, audit);
+        var subSvc = new TenantSubscriptionService(_db, _tenantContext, audit);
+
+        // 1. Direct ChangePlan must block paid plans without payment verification
+        await Assert.ThrowsAsync<DomainException>(() => subSvc.ChangePlanAsync(new ChangePlanRequest("BASIC")));
+
+        // 2. Staff cannot reset/deactivate BusinessOwner or counter-switch into BusinessOwner
+        var mgr = await userSvc.CreateAsync(new CreateTenantUserRequest(
+            "Manager M", "sec-mgr@test.in", "9876540012", RoleNames.Manager, "Mgr@12345", "1122"));
+        _tenantContext.SetTenant(bizId, mgr.Id, [RoleNames.Manager]);
+        await Assert.ThrowsAsync<ForbiddenAppException>(() =>
+            userSvc.ResetPasswordAsync(ownerId, new ResetUserPasswordRequest("Hack@12345")));
+        await Assert.ThrowsAsync<ForbiddenAppException>(() =>
+            userSvc.UpdateStatusAsync(ownerId, new UpdateUserStatusRequest(false)));
+        await Assert.ThrowsAsync<ForbiddenAppException>(() =>
+            auth.QuickSwitchCounterAsync(new QuickSwitchCounterRequest(ownerId, "7788")));
+
+        // 3. Password change revokes prior RefreshTokens
+        var mgrLogin = await auth.LoginAsync(new LoginRequest("sec-mgr@test.in", "Mgr@12345"));
+        await auth.ChangeOwnPasswordAsync(new ChangeOwnPasswordRequest("Mgr@12345", "MgrNew@12345"));
+        await Assert.ThrowsAsync<UnauthorizedAppException>(() => auth.RefreshSessionAsync(mgrLogin.RefreshToken!));
+
+        // 4. Branch-assigned staff omitting BranchId still enforces branch stock, and invoice cancel restores batches
+        _tenantContext.SetTenant(bizId, ownerId, [RoleNames.BusinessOwner]);
+        await userSvc.UpdateStatusAsync(mgr.Id, new UpdateUserStatusRequest(false));
+        var branchB = await branchSvc.CreateBranchAsync(new SaveBranchRequest("Branch B", "BR-B", null, null, true));
+        var clerkB = await userSvc.CreateAsync(new CreateTenantUserRequest(
+            "Clerk B", "clerk-b@test.in", "9876540013", RoleNames.Cashier, "Clerk@12345", null, branchB.Id));
+        var cat = await new CategoryService(_db, _tenantContext).CreateAsync(new SaveCategoryRequest("Snacks", null));
+        var prod = await new ProductService(_db, _tenantContext, audit).CreateAsync(new SaveProductRequest(
+            cat.Id, "Biscuit Lot", "BIS-1", null, null, "PKT", 10m, 20m, 0m, 10m, 2m, true, BatchNumber: "LOT-01"));
+
+        var billing = new BillingService(_db, _tenantContext, audit, new NoOpPdfService());
+
+        // Clerk in empty Branch B omitting BranchId must fail insufficient branch stock
+        _tenantContext.SetTenant(bizId, clerkB.Id, [RoleNames.Cashier]);
+        await Assert.ThrowsAsync<DomainException>(() => billing.CreateInvoiceAsync(new CreateInvoiceRequest(
+            null, 0m, null,
+            [new CreateInvoiceItemRequest(prod.Id, 2m, 0m)],
+            [new CreateInvoicePaymentRequest(PaymentMethod.Cash, 40m, null)],
+            BranchId: null)));
+
+        // Sell 3 units from Main Store -> batch drops 10 -> 7, then Cancel -> batch restores 7 -> 10
+        _tenantContext.SetTenant(bizId, ownerId, [RoleNames.BusinessOwner]);
+        var inv = await billing.CreateInvoiceAsync(new CreateInvoiceRequest(
+            null, 0m, null,
+            [new CreateInvoiceItemRequest(prod.Id, 3m, 0m)],
+            [new CreateInvoicePaymentRequest(PaymentMethod.Cash, 60m, null)]));
+        var batchMid = await _db.ProductBatches.SingleAsync(b => b.ProductId == prod.Id);
+        Assert.Equal(7m, batchMid.RemainingQuantity);
+
+        await billing.CancelInvoiceAsync(inv.Id, new CancelInvoiceRequest("Customer cancelled"));
+        var batchRestored = await _db.ProductBatches.SingleAsync(b => b.ProductId == prod.Id);
+        Assert.Equal(10m, batchRestored.RemainingQuantity);
+    }
+
     public void Dispose()
     {
         _db.Dispose();

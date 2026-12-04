@@ -75,7 +75,9 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
         !req.url.includes('/auth/login') &&
         !req.url.includes('/auth/refresh') &&
         !req.url.includes('/auth/demo-login') &&
-        !req.url.includes('/auth/reset-password')
+        !req.url.includes('/auth/reset-password') &&
+        !req.url.includes('/auth/quick-switch') &&
+        !req.url.includes('/auth/change-password')
       ) {
         return auth.refreshSession().pipe(
           switchMap((res) => {

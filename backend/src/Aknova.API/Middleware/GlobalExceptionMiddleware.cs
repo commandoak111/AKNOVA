@@ -1,5 +1,6 @@
 using Aknova.Domain.Exceptions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Aknova.API.Middleware;
 
@@ -17,6 +18,16 @@ public sealed class GlobalExceptionMiddleware(
         {
             logger.LogWarning(ex, "Domain exception on {Method} {Path}", context.Request.Method, context.Request.Path);
             await WriteProblemAsync(context, ex.StatusCode, ex.Message);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            logger.LogWarning(ex, "Concurrency conflict on {Method} {Path}", context.Request.Method, context.Request.Path);
+            await WriteProblemAsync(context, StatusCodes.Status409Conflict, "This record was modified by another request. Please refresh and retry.");
+        }
+        catch (DbUpdateException ex)
+        {
+            logger.LogWarning(ex, "Database update error on {Method} {Path}", context.Request.Method, context.Request.Path);
+            await WriteProblemAsync(context, StatusCodes.Status409Conflict, "Operation conflicted with an existing record or constraint. Please review and try again.");
         }
         catch (Exception ex)
         {

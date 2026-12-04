@@ -111,6 +111,12 @@ public static class StarterPackCatalog
             .ToListAsync(ct))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        var defaultBranch = await db.Branches
+            .IgnoreQueryFilters()
+            .OrderByDescending(b => b.IsDefault)
+            .ThenBy(b => b.CreatedAt)
+            .FirstOrDefaultAsync(b => b.BusinessId == businessId && b.IsActive, ct);
+
         var errors = new List<BulkImportRowError>();
         var importedCount = 0;
         var categoriesCreated = 0;
@@ -192,9 +198,21 @@ public static class StarterPackCatalog
 
             if (product.CurrentStock > 0)
             {
+                if (defaultBranch is not null)
+                {
+                    db.BranchProductStocks.Add(new BranchProductStock
+                    {
+                        BusinessId = businessId,
+                        BranchId = defaultBranch.Id,
+                        ProductId = product.Id,
+                        Quantity = product.CurrentStock
+                    });
+                }
+
                 db.StockTransactions.Add(new StockTransaction
                 {
                     BusinessId = businessId,
+                    BranchId = defaultBranch?.Id,
                     ProductId = product.Id,
                     CreatedByUserId = userId,
                     TransactionType = StockTransactionType.Opening,

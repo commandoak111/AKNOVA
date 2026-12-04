@@ -417,7 +417,7 @@ public sealed class BranchService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        var transferNo = $"TRF-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
+        var transferNo = $"TRF-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
         var now = DateTime.UtcNow;
         var transfer = new StockTransfer
         {
@@ -531,6 +531,8 @@ public sealed class BranchService(
         var businessId = tenantContext.RequireBusinessId();
         var userId = tenantContext.RequireUserId();
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
         var transfer = await db.StockTransfers
             .Include(t => t.FromBranch)
             .Include(t => t.ToBranch)
@@ -547,8 +549,6 @@ public sealed class BranchService(
             throw new ForbiddenAppException("Only destination branch staff or an unrestricted manager can receive this transfer.");
 
         await BranchStockSync.EnsureBranchStocksInitializedAsync(db, businessId, transfer.ToBranchId, transfer.ToBranch.IsDefault, ct);
-
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         var prodIds = transfer.Items.Select(i => i.ProductId).Distinct().ToList();
         var toStocks = await db.BranchProductStocks
@@ -605,6 +605,8 @@ public sealed class BranchService(
         var businessId = tenantContext.RequireBusinessId();
         var userId = tenantContext.RequireUserId();
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
         var transfer = await db.StockTransfers
             .Include(t => t.FromBranch)
             .Include(t => t.ToBranch)
@@ -621,8 +623,6 @@ public sealed class BranchService(
             throw new ForbiddenAppException("Only source branch staff or an unrestricted manager can cancel an in-transit dispatch.");
 
         await BranchStockSync.EnsureBranchStocksInitializedAsync(db, businessId, transfer.FromBranchId, transfer.FromBranch.IsDefault, ct);
-
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         var prodIds = transfer.Items.Select(i => i.ProductId).Distinct().ToList();
         var fromStocks = await db.BranchProductStocks

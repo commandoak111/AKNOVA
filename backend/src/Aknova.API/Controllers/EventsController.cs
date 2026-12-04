@@ -49,6 +49,14 @@ public sealed class EventsController(
                 else
                 {
                     await delayCts.CancelAsync();
+                    try
+                    {
+                        await readTask;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // Expected cancellation when keepalive triggers first
+                    }
                     await Response.WriteAsync(": keepalive\n\n", ct);
                     await Response.Body.FlushAsync(ct);
                 }

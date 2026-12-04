@@ -1,6 +1,6 @@
 import { Routes } from '@angular/router';
 import { BillingShellComponent } from './layout/billing-shell.component';
-import { permissionGuard, tenantGuard, unsavedChangesGuard } from '../../core/guards/auth.guards';
+import { featureGuard, permissionGuard, tenantGuard, unsavedChangesGuard } from '../../core/guards/auth.guards';
 
 export const BILLING_APP_ROUTES: Routes = [
   {
@@ -46,7 +46,7 @@ export const BILLING_APP_ROUTES: Routes = [
       },
       {
         path: 'branches',
-        canActivate: [permissionGuard('inventory.view')],
+        canActivate: [permissionGuard('inventory.view'), featureGuard('branches')],
         loadComponent: () => import('./pages/branches/branches.component').then((m) => m.BranchesComponent),
         title: 'Branches & Transfers — AKNOVA'
       },

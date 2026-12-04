@@ -116,9 +116,9 @@ public sealed class BillingService(
             settings.IsTaxInclusive);
 
         // Enforce cashier discount limit unless Manager/Owner role or valid Manager PIN is supplied
-        var isCashierOnly = tenantContext.Roles.Contains(RoleNames.Cashier)
-            && !tenantContext.Roles.Contains(RoleNames.BusinessOwner)
-            && !tenantContext.Roles.Contains(RoleNames.Manager);
+        var isCashierOnly = !tenantContext.Roles.Contains(RoleNames.BusinessOwner)
+            && !tenantContext.Roles.Contains(RoleNames.Manager)
+            && !tenantContext.Roles.Contains(RoleNames.SuperAdmin);
         var manualDiscount = Math.Max(0m, calc.DiscountAmount - loyaltyDiscount);
         var discountPercent = calc.Subtotal > 0m ? (manualDiscount / calc.Subtotal) * 100m : 0m;
         if (isCashierOnly && discountPercent > settings.MaxCashierDiscountPercent)
@@ -182,6 +182,7 @@ public sealed class BillingService(
         var invoiceNumber = $"{settings.InvoicePrefix}-{localNow:yyyyMM}-{settings.NextInvoiceSequence:D4}";
         settings.NextInvoiceSequence += 1;
 
+        var assignedBranchId = await BranchStockSync.GetAssignedBranchIdAsync(db, tenantContext, businessId, ct);
         var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
 
         var invoice = new Invoice
@@ -238,7 +239,7 @@ public sealed class BillingService(
 
             await BranchStockSync.AdjustBranchStockAsync(
                 db, businessId, branch, product.Id, product.Name, -line.Quantity, priorStock,
-                enforceBranchStockCheck: request.BranchId.HasValue, ct);
+                enforceBranchStockCheck: request.BranchId.HasValue || assignedBranchId.HasValue, ct);
 
             var toDeduct = line.Quantity;
             var prodBatches = activeBatches.Where(b => b.ProductId == product.Id && b.RemainingQuantity > 0m).ToList();
@@ -493,6 +494,7 @@ public sealed class BillingService(
             .ToDictionaryAsync(p => p.Id, ct);
 
         var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, invoice.BranchId, ct);
+        var restoredQuantities = new Dictionary<Guid, decimal>();
 
         foreach (var item in invoice.Items)
         {
@@ -502,6 +504,7 @@ public sealed class BillingService(
                 var priorStock = product.CurrentStock;
                 product.CurrentStock += remainingQty;
                 item.ReturnedQuantity = item.Quantity;
+                restoredQuantities[product.Id] = restoredQuantities.GetValueOrDefault(product.Id, 0m) + remainingQty;
 
                 await BranchStockSync.AdjustBranchStockAsync(
                     db, businessId, branch, product.Id, product.Name, remainingQty, priorStock, enforceBranchStockCheck: false, ct);
@@ -519,6 +522,18 @@ public sealed class BillingService(
                     ReferenceId = invoice.Id,
                     Notes = $"Restored from cancelled {invoice.InvoiceNumber}: {request.Reason.Trim()}"
                 });
+            }
+        }
+
+        await RestoreProductBatchesAsync(restoredQuantities, ct);
+
+        if (invoice.CustomerId.HasValue && (invoice.LoyaltyPointsEarned > 0m || invoice.LoyaltyPointsRedeemed > 0m))
+        {
+            var customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == invoice.CustomerId.Value, ct);
+            if (customer is not null)
+            {
+                customer.LoyaltyPoints = Math.Max(0m, Math.Round(
+                    customer.LoyaltyPoints + invoice.LoyaltyPointsRedeemed - invoice.LoyaltyPointsEarned, 2));
             }
         }
 
@@ -584,6 +599,7 @@ public sealed class BillingService(
         decimal totalRefundValue = 0m;
         var reason = request.Reason.Trim();
         var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, invoice.BranchId, ct);
+        var restoredQuantities = new Dictionary<Guid, decimal>();
 
         foreach (var reqItem in groupedReturns)
         {
@@ -607,6 +623,7 @@ public sealed class BillingService(
             {
                 var priorStock = product.CurrentStock;
                 product.CurrentStock += reqItem.Quantity;
+                restoredQuantities[product.Id] = restoredQuantities.GetValueOrDefault(product.Id, 0m) + reqItem.Quantity;
 
                 await BranchStockSync.AdjustBranchStockAsync(
                     db, businessId, branch, product.Id, product.Name, reqItem.Quantity, priorStock, enforceBranchStockCheck: false, ct);
@@ -626,6 +643,8 @@ public sealed class BillingService(
                 });
             }
         }
+
+        await RestoreProductBatchesAsync(restoredQuantities, ct);
 
         // Proportionally reflect invoice-level discount if present
         var netItemSum = invoice.Items.Sum(i => i.LineTotal);
@@ -661,6 +680,24 @@ public sealed class BillingService(
         else if (invoice.PaidAmount > 0m)
         {
             invoice.Status = InvoiceStatus.PartiallyPaid;
+        }
+
+        if (invoice.CustomerId.HasValue && invoice.GrandTotal > 0m &&
+            (invoice.LoyaltyPointsEarned > 0m || invoice.LoyaltyPointsRedeemed > 0m))
+        {
+            var customer = await db.Customers.FirstOrDefaultAsync(c => c.Id == invoice.CustomerId.Value, ct);
+            if (customer is not null)
+            {
+                var returnShare = Math.Min(1m, totalRefundValue / invoice.GrandTotal);
+                var earnedClawback = Math.Round(invoice.LoyaltyPointsEarned * returnShare, 2);
+                var redeemedRefund = allReturned ? invoice.LoyaltyPointsRedeemed : 0m;
+                customer.LoyaltyPoints = Math.Max(0m, Math.Round(customer.LoyaltyPoints + redeemedRefund - earnedClawback, 2));
+                if (allReturned)
+                {
+                    invoice.LoyaltyPointsEarned = 0m;
+                    invoice.LoyaltyPointsRedeemed = 0m;
+                }
+            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -808,6 +845,30 @@ public sealed class BillingService(
 
         var bytes = pdfService.GenerateInvoicePdf(pdfData);
         return (bytes, $"{detail.InvoiceNumber}.pdf");
+    }
+
+    private async Task RestoreProductBatchesAsync(
+        IReadOnlyDictionary<Guid, decimal> quantitiesToRestore,
+        CancellationToken ct)
+    {
+        if (quantitiesToRestore.Count == 0) return;
+
+        var prodIds = quantitiesToRestore.Keys.ToList();
+        var batches = await db.ProductBatches
+            .Where(b => prodIds.Contains(b.ProductId))
+            .OrderByDescending(b => b.ExpiryDate ?? DateOnly.MaxValue)
+            .ThenByDescending(b => b.CreatedAt)
+            .ToListAsync(ct);
+
+        foreach (var kv in quantitiesToRestore)
+        {
+            if (kv.Value <= 0m) continue;
+            var targetBatch = batches.FirstOrDefault(b => b.ProductId == kv.Key);
+            if (targetBatch is not null)
+            {
+                targetBatch.RemainingQuantity += kv.Value;
+            }
+        }
     }
 }
 

@@ -13,7 +13,7 @@ namespace Aknova.API.Controllers;
 public sealed class CategoriesController(ICategoryService categoryService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Roles = RoleNames.AllStoreStaff)]
+    [RequirePermission(RolePermissionCatalog.ProductsView)]
     public async Task<ActionResult<IReadOnlyList<CategoryDto>>> GetAll(CancellationToken ct)
         => Ok(await categoryService.GetAllAsync(ct));
 
@@ -45,7 +45,7 @@ public sealed class CategoriesController(ICategoryService categoryService) : Con
 public sealed class ProductsController(IProductService productService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Roles = RoleNames.AllStoreStaff)]
+    [RequirePermission(RolePermissionCatalog.ProductsView)]
     public async Task<ActionResult<IReadOnlyList<ProductDto>>> GetAll(
         [FromQuery] string? search,
         [FromQuery] Guid? categoryId,
@@ -108,7 +108,7 @@ public sealed class ProductsController(IProductService productService) : Control
 public sealed class CustomersController(ICustomerService customerService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Roles = RoleNames.AllStoreStaff)]
+    [RequirePermission(RolePermissionCatalog.CustomersView)]
     public async Task<ActionResult<IReadOnlyList<CustomerDto>>> GetAll(
         [FromQuery] string? search,
         [FromQuery] int? skip = null,

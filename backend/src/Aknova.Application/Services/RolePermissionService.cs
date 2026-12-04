@@ -401,7 +401,7 @@ public sealed class RolePermissionService(
         return FilterByDisabledModules(RolePermissionCatalog.NormalizeWithImpliedViews(combined), disabledModules);
     }
 
-    private static IReadOnlyList<string> FilterByDisabledModules(
+    internal static IReadOnlyList<string> FilterByDisabledModules(
         IReadOnlyList<string> permissions,
         HashSet<string> disabledModules)
     {

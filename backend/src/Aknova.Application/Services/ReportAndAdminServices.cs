@@ -106,11 +106,14 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
         var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
+        var isDefaultBranch = effectiveBranchId.HasValue
+            && await db.Branches.AsNoTracking().AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
+
         var invoices = await db.Invoices
             .Include(i => i.Customer)
             .Include(i => i.Payments)
             .Where(i => i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc
-                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value || (isDefaultBranch && i.BranchId == null)))
             .OrderByDescending(i => i.InvoiceDate)
             .ToListAsync(ct);
 
@@ -136,10 +139,13 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
         var (_, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
+        var isDefaultBranch = effectiveBranchId.HasValue
+            && await db.Branches.AsNoTracking().AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
+
         var activeInvoices = await db.Invoices
             .Include(i => i.Items)
             .Where(i => i.Status != InvoiceStatus.Cancelled && i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc
-                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value || (isDefaultBranch && i.BranchId == null)))
             .ToListAsync(ct);
 
         var rows = activeInvoices
@@ -187,11 +193,14 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
         var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
+        var isDefaultBranch = effectiveBranchId.HasValue
+            && await db.Branches.AsNoTracking().AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
+
         var invoices = await db.Invoices
             .Include(i => i.Customer)
             .Where(i => i.Status != InvoiceStatus.Cancelled &&
                         i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc &&
-                        (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value) &&
+                        (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value || (isDefaultBranch && i.BranchId == null)) &&
                         i.Customer != null && i.Customer.Gstin != null && i.Customer.Gstin != "")
             .OrderByDescending(i => i.InvoiceDate)
             .ToListAsync(ct);
@@ -223,10 +232,13 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
         var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
+        var isDefaultBranch = effectiveBranchId.HasValue
+            && await db.Branches.AsNoTracking().AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
+
         var bills = await db.PurchaseBills
             .Include(b => b.Supplier)
             .Where(b => b.BillDate >= startUtc && b.BillDate < endUtc
-                && (!effectiveBranchId.HasValue || b.BranchId == effectiveBranchId.Value))
+                && (!effectiveBranchId.HasValue || b.BranchId == effectiveBranchId.Value || (isDefaultBranch && b.BranchId == null)))
             .OrderByDescending(b => b.BillDate)
             .ToListAsync(ct);
 
@@ -325,13 +337,16 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var businessId = tenantContext.RequireBusinessId();
         var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
 
+        var isDefaultBranch = effectiveBranchId.HasValue
+            && await db.Branches.AsNoTracking().AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
+
         var invoices = await db.Invoices
             .AsNoTracking()
             .Include(i => i.Branch)
             .Include(i => i.Items)
             .Include(i => i.Payments)
             .Where(i => i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc
-                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value || (isDefaultBranch && i.BranchId == null)))
             .ToListAsync(ct);
 
         var paid = invoices.Where(i => i.Status != InvoiceStatus.Cancelled).ToList();
@@ -423,12 +438,9 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var purchaseItc = Math.Round(
             await db.PurchaseBills
                 .Where(pb => pb.BillDate >= startUtc && pb.BillDate < endUtc
-                    && (!effectiveBranchId.HasValue || pb.BranchId == effectiveBranchId.Value))
+                    && (!effectiveBranchId.HasValue || pb.BranchId == effectiveBranchId.Value || (isDefaultBranch && pb.BranchId == null)))
                 .SumAsync(pb => (decimal?)pb.TaxAmount, ct) ?? 0m,
             2);
-
-        var isDefaultBranch = effectiveBranchId.HasValue
-            && await db.Branches.AsNoTracking().AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
 
         var expensesInPeriod = await db.Expenses
             .Where(e => e.ExpenseDate >= startUtc && e.ExpenseDate < endUtc
@@ -473,7 +485,7 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var openDueInvoices = await db.Invoices
             .AsNoTracking()
             .Where(i => i.Status != InvoiceStatus.Cancelled && i.DueAmount > 0m
-                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value || (isDefaultBranch && i.BranchId == null)))
             .Select(i => new { i.CustomerId, i.DueAmount, i.InvoiceDate })
             .ToListAsync(ct);
 
@@ -1137,7 +1149,11 @@ public sealed class SuperAdminService(
 
         if (revokeTokens)
         {
-            foreach (var u in users) u.TokenVersion += 1;
+            foreach (var u in users)
+            {
+                u.TokenVersion += 1;
+                await AuthService.RevokeAllRefreshTokensAsync(db, u.Id, ct);
+            }
             await db.SaveChangesAsync(ct);
         }
 

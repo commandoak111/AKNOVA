@@ -25,7 +25,6 @@ public sealed class UsersController(
         => Ok(await userService.GetSeatUsageAsync(ct));
 
     [HttpGet("counter-roster")]
-    [Authorize(Roles = RoleNames.AllStoreStaff)]
     public async Task<ActionResult<IReadOnlyList<CounterRosterUserDto>>> GetCounterRoster(CancellationToken ct)
         => Ok(await userService.GetCounterRosterAsync(ct));
 

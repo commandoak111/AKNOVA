@@ -124,7 +124,9 @@ builder.Services
                         .AsNoTracking()
                         .IgnoreQueryFilters()
                         .Where(u => u.Id == userId)
-                        .Select(u => new UserSessionState(u.IsActive, u.TokenVersion))
+                        .Select(u => new UserSessionState(
+                            u.IsActive && (u.Business == null || u.Business.IsActive),
+                            u.TokenVersion))
                         .FirstOrDefaultAsync(context.HttpContext.RequestAborted));
 
                 if (userState is null || !userState.IsActive || userState.TokenVersion != tokenVersion)

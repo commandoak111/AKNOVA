@@ -40,6 +40,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
 
     [HttpPost("demo-login")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth-strict")]
     [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<AuthResponse>> DemoLogin(CancellationToken ct)
     {
@@ -63,7 +64,11 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     public async Task<ActionResult<AuthResponse>> ChangePassword(
         [FromBody] ChangeOwnPasswordRequest request,
         CancellationToken ct)
-        => Ok(await authService.ChangeOwnPasswordAsync(request, ct));
+    {
+        var result = await authService.ChangeOwnPasswordAsync(request, ct);
+        SetRefreshCookie(result.RefreshToken);
+        return Ok(result);
+    }
 
     [HttpPost("set-pin")]
     [Authorize]

@@ -106,7 +106,6 @@ public sealed class InvoicesController(IBillingService billingService) : Control
 public sealed class DashboardController(IDashboardService dashboardService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Roles = RoleNames.AllStoreStaff)]
     public async Task<ActionResult<DashboardSummaryDto>> GetSummary([FromQuery] Guid? branchId, CancellationToken ct)
         => Ok(await dashboardService.GetSummaryAsync(branchId, ct));
 }

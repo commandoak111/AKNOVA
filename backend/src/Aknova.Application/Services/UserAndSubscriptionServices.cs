@@ -199,6 +199,7 @@ public sealed class TenantUserService(
             }
             user.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = nextRole.Id, Role = nextRole });
             user.TokenVersion += 1;
+            await AuthService.RevokeAllRefreshTokensAsync(db, user.Id, ct);
         }
 
         var branchName = await ResolveAssignedBranchNameAsync(request.AssignedBranchId, ct);
@@ -231,8 +232,14 @@ public sealed class TenantUserService(
             .FirstOrDefaultAsync(u => u.Id == id && u.BusinessId == businessId, ct)
             ?? throw new NotFoundException("User not found in your business.");
 
+        if (user.UserRoles.Any(ur => ur.Role.Name == RoleNames.BusinessOwner))
+        {
+            throw new ForbiddenAppException("The primary Business Owner password cannot be reset by staff.");
+        }
+
         user.PasswordHash = passwordService.HashPassword(user, request.NewPassword);
         user.TokenVersion += 1;
+        await AuthService.RevokeAllRefreshTokensAsync(db, user.Id, ct);
         await db.SaveChangesAsync(ct);
         sessionCache?.Invalidate(user.Id);
 
@@ -258,6 +265,11 @@ public sealed class TenantUserService(
             .FirstOrDefaultAsync(u => u.Id == id && u.BusinessId == businessId, ct)
             ?? throw new NotFoundException("User not found in your business.");
 
+        if (user.UserRoles.Any(ur => ur.Role.Name == RoleNames.BusinessOwner))
+        {
+            throw new ForbiddenAppException("The primary Business Owner account cannot be deactivated here.");
+        }
+
         if (!user.IsActive && request.IsActive)
         {
             await EnsureSeatCapacityAsync(businessId, ct);
@@ -266,6 +278,7 @@ public sealed class TenantUserService(
         if (user.IsActive && !request.IsActive)
         {
             user.TokenVersion += 1;
+            await AuthService.RevokeAllRefreshTokensAsync(db, user.Id, ct);
         }
 
         user.IsActive = request.IsActive;
@@ -296,24 +309,31 @@ public sealed class TenantUserService(
 
     private async Task EnsureSeatCapacityAsync(Guid businessId, CancellationToken ct)
     {
-        var activeSub = await db.Subscriptions
+        var latestSub = await db.Subscriptions
             .Include(s => s.Plan)
             .OrderByDescending(s => s.CreatedAt)
-            .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
+            .FirstOrDefaultAsync(ct);
+
+        if (latestSub is not null &&
+            latestSub.Status != SubscriptionStatus.Active &&
+            latestSub.Status != SubscriptionStatus.Trial)
+        {
+            throw new DomainException("An active or trial subscription is required to add or reactivate staff.");
+        }
 
         var maxUsersOverride = await db.Businesses.AsNoTracking()
             .Where(b => b.Id == businessId)
             .Select(b => b.MaxUsersOverride)
             .FirstOrDefaultAsync(ct);
 
-        var effectiveMaxUsers = maxUsersOverride ?? activeSub?.Plan.MaxUsers;
+        var effectiveMaxUsers = maxUsersOverride ?? latestSub?.Plan.MaxUsers;
         if (!effectiveMaxUsers.HasValue) return;
 
         var currentUserCount = await db.Users.CountAsync(u => u.BusinessId == businessId && u.IsActive, ct);
         if (currentUserCount >= effectiveMaxUsers.Value)
         {
             throw new DomainException(
-                $"Active user limit ({effectiveMaxUsers.Value}) reached for your {activeSub?.Plan.Name ?? "workspace"} plan.");
+                $"Active user limit ({effectiveMaxUsers.Value}) reached for your {latestSub?.Plan.Name ?? "workspace"} plan.");
         }
     }
 
@@ -411,6 +431,19 @@ public sealed class TenantSubscriptionService(
         var plan = await db.SubscriptionPlans.FirstOrDefaultAsync(p => p.Code == code && p.IsActive, ct)
             ?? throw new NotFoundException("Requested subscription plan not found.");
 
+        if (plan.MonthlyPrice > 0m)
+        {
+            throw new DomainException("Paid plans must be activated through checkout payment verification.");
+        }
+
+        return await ActivatePlanInternalAsync(businessId, plan, ct);
+    }
+
+    private async Task<TenantSubscriptionDto> ActivatePlanInternalAsync(
+        Guid businessId,
+        SubscriptionPlan plan,
+        CancellationToken ct)
+    {
         var current = await db.Subscriptions
             .Include(s => s.Plan)
             .OrderByDescending(s => s.CreatedAt)
@@ -457,9 +490,17 @@ public sealed class TenantSubscriptionService(
 
         var keyId = gateway?.RazorpayKeyId;
         var keySecret = gateway?.RazorpayKeySecret;
-        var useGateway = !string.IsNullOrWhiteSpace(keyId) && !string.IsNullOrWhiteSpace(keySecret);
+        var useGateway = !string.IsNullOrWhiteSpace(keyId) && !string.IsNullOrWhiteSpace(keySecret) && plan.MonthlyPrice > 0m;
+        var allowSandbox = gateway?.AllowSandboxCheckout ?? true;
+        if (!useGateway && !allowSandbox && plan.MonthlyPrice > 0m)
+        {
+            throw new DomainException("Online payment gateway is not configured. Please contact AKNOVA support to renew or upgrade.");
+        }
+
         var provider = useGateway ? "Razorpay" : "SandboxCheckout";
-        var orderId = $"ord_{Guid.NewGuid():N}"[..18];
+        var orderId = useGateway
+            ? await CreateRazorpayOrderAsync(keyId!, keySecret!, plan, ct)
+            : $"ord_{Guid.NewGuid():N}"[..18];
 
         db.SubscriptionPayments.Add(new SubscriptionPayment
         {
@@ -475,6 +516,43 @@ public sealed class TenantSubscriptionService(
         await db.SaveChangesAsync(ct);
 
         return new CheckoutOrderDto(orderId, plan.Code, plan.Name, plan.MonthlyPrice, "INR", provider, useGateway ? keyId : null, useGateway);
+    }
+
+    private static async Task<string> CreateRazorpayOrderAsync(
+        string keyId,
+        string keySecret,
+        SubscriptionPlan plan,
+        CancellationToken ct)
+    {
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var authBytes = System.Text.Encoding.ASCII.GetBytes($"{keyId}:{keySecret}");
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", Convert.ToBase64String(authBytes));
+
+        var amountPaise = (long)Math.Round(plan.MonthlyPrice * 100m, MidpointRounding.AwayFromZero);
+        var payload = JsonSerializer.Serialize(new
+        {
+            amount = amountPaise,
+            currency = "INR",
+            receipt = $"aknova_{plan.Code}_{Guid.NewGuid():N}"[..32]
+        });
+
+        using var content = new StringContent(payload, System.Text.Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync("https://api.razorpay.com/v1/orders", content, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new DomainException("Could not initialize Razorpay checkout order. Please try again shortly.", 502);
+        }
+
+        var json = await response.Content.ReadAsStringAsync(ct);
+        using var doc = JsonDocument.Parse(json);
+        var orderId = doc.RootElement.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+        if (string.IsNullOrWhiteSpace(orderId))
+        {
+            throw new DomainException("Razorpay returned an invalid checkout order response.", 502);
+        }
+
+        return orderId;
     }
 
     public async Task<TenantSubscriptionDto> VerifyPaymentAsync(VerifySubscriptionPaymentRequest request, CancellationToken ct = default)
@@ -499,8 +577,20 @@ public sealed class TenantSubscriptionService(
 
             var payload = $"{order.ProviderOrderId}|{request.PaymentId.Trim()}";
             using var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(secret));
-            var expectedHex = Convert.ToHexString(hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(payload))).ToLowerInvariant();
-            if (!string.Equals(expectedHex, request.Signature.Trim().ToLowerInvariant(), StringComparison.Ordinal))
+            var expectedBytes = hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(payload));
+            var sigHex = request.Signature.Trim().ToLowerInvariant();
+            byte[] providedBytes;
+            try
+            {
+                providedBytes = Convert.FromHexString(sigHex);
+            }
+            catch (FormatException)
+            {
+                providedBytes = [];
+            }
+
+            if (providedBytes.Length != expectedBytes.Length ||
+                !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes))
             {
                 order.Status = "Failed";
                 await db.SaveChangesAsync(ct);
@@ -512,7 +602,10 @@ public sealed class TenantSubscriptionService(
         order.Status = "Paid";
         order.PaidAt = DateTime.UtcNow;
 
-        await ChangePlanAsync(new ChangePlanRequest(order.PlanCode), ct);
+        var plan = await db.SubscriptionPlans.FirstOrDefaultAsync(p => p.Code == order.PlanCode, ct)
+            ?? throw new NotFoundException("Requested subscription plan not found.");
+
+        await ActivatePlanInternalAsync(businessId, plan, ct);
         await auditService.LogAsync("SubscriptionPaymentVerified", nameof(SubscriptionPayment), order.Id.ToString(),
             null, new { order.PlanCode, order.Amount, order.ProviderOrderId, order.ProviderPaymentId }, businessId, ct);
 

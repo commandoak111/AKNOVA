@@ -84,7 +84,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                     <lucide-icon [img]="Boxes" [size]="14" />
                     <span>Inspect Stock</span>
                   </button>
-                  @if (b.isActive && branchCtx.selectedBranchId() !== b.id) {
+                  @if (!branchCtx.isBranchLocked() && b.isActive && branchCtx.selectedBranchId() !== b.id) {
                     <button type="button" class="btn btn-primary btn-sm" (click)="$event.stopPropagation(); switchStore(b)">
                       <lucide-icon [img]="CheckCircle2" [size]="14" />
                       <span>Switch Store</span>
@@ -399,6 +399,7 @@ export class BranchesComponent implements OnInit {
   }
 
   switchStore(branch: Branch): void {
+    if (this.branchCtx.isBranchLocked()) return;
     this.branchCtx.selectBranch(branch.id);
     this.selectBranch(branch);
     this.toast.success('Active Store Switched', `Billing & stock views now use ${branch.name} (${branch.code}).`);
@@ -475,6 +476,10 @@ export class BranchesComponent implements OnInit {
   submitTransfer(): void {
     if (!this.fromBranchId() || !this.toBranchId() || !this.transferProductId() || this.transferQty() <= 0) {
       this.toast.error('Complete all transfer fields');
+      return;
+    }
+    if (this.fromBranchId() === this.toBranchId()) {
+      this.toast.error('Invalid branches', 'Source and destination branches must be different.');
       return;
     }
     this.saving.set(true);

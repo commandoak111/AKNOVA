@@ -519,7 +519,7 @@ interface PurchaseLineDraft {
     .head-actions, .row-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
     .detail-meta { display: flex; flex-wrap: wrap; gap: 1rem; font-size: 0.86rem; color: #475569; }
     .ret-row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; span small { color: #64748b; } .num-sm { width: 96px; } }
-    .tabs-bar { display: flex; gap: 0.5rem; margin-bottom: 1rem; button { padding: 0.45rem 0.95rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; cursor: pointer; &.active { background: #1e3a8a; border-color: #1e3a8a; color: #fff; } } }
+    .tabs-bar { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; button { padding: 0.45rem 0.95rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; cursor: pointer; &.active { background: #1e3a8a; border-color: #1e3a8a; color: #fff; } } }
     .due-text { color: #dc2626; }
     .muted { color: #94a3b8; font-size: 0.8rem; }
     .empty-row { text-align: center; padding: 2rem; color: #64748b; }

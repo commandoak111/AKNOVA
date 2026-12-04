@@ -60,7 +60,8 @@ describe('SubscriptionComponent', () => {
         {
           provide: AuthService,
           useValue: {
-            hasPermission: (key: string) => key === 'settings.edit'
+            hasPermission: (key: string) => key === 'settings.edit',
+            refreshProfile: () => of({})
           }
         },
         {

@@ -13,7 +13,6 @@ namespace Aknova.API.Controllers;
 public sealed class BusinessSettingsController(IBusinessSettingsService settingsService) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Roles = RoleNames.AllStoreStaff)]
     [ProducesResponseType<BusinessSettingsDto>(StatusCodes.Status200OK)]
     public async Task<ActionResult<BusinessSettingsDto>> Get(CancellationToken ct)
     {

@@ -32,15 +32,17 @@ import { TooltipDirective } from '../../../../../shared/directives/tooltip.direc
           <input type="checkbox" [ngModel]="inStockOnly()" (ngModelChange)="inStockOnlyChange.emit($event)" />
           <span>In Stock</span>
         </label>
-        <button
-          type="button"
-          class="btn btn-icon-sm"
-          [class.btn-danger]="voiceListening()"
-          [class.btn-outline]="!voiceListening()"
-          [appTooltip]="voiceListening() ? 'Stop Voice Input (F4 / Alt+V)' : 'Voice Add Items (F4 / Alt+V)'"
-          (click)="voiceToggle.emit()">
-          <lucide-icon [img]="voiceListening() ? MicOff : Mic" [size]="16" />
-        </button>
+        @if (aiEnabled()) {
+          <button
+            type="button"
+            class="btn btn-icon-sm"
+            [class.btn-danger]="voiceListening()"
+            [class.btn-outline]="!voiceListening()"
+            [appTooltip]="voiceListening() ? 'Stop Voice Input (F4 / Alt+V)' : 'Voice Add Items (F4 / Alt+V)'"
+            (click)="voiceToggle.emit()">
+            <lucide-icon [img]="voiceListening() ? MicOff : Mic" [size]="16" />
+          </button>
+        }
         <button
           type="button"
           class="btn btn-outline btn-icon-sm"
@@ -284,6 +286,7 @@ export class PosCatalogPanelComponent {
   readonly selectedCategory = input.required<string>();
   readonly inStockOnly = input.required<boolean>();
   readonly voiceListening = input<boolean>(false);
+  readonly aiEnabled = input<boolean>(true);
 
   readonly searchTermChange = output<string>();
   readonly selectedCategoryChange = output<string>();

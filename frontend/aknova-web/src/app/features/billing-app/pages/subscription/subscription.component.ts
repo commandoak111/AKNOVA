@@ -291,6 +291,7 @@ export class SubscriptionComponent implements OnInit {
         this.switching.set(false);
         this.checkoutOrder.set(null);
         this.current.set(res);
+        this.auth.refreshProfile().subscribe({ error: () => {} });
         this.api.getSubscriptionPayments().subscribe((list) => this.payments.set(list));
         this.toast.success('Subscription active', `Switched to ${res.planName} plan.`);
       },

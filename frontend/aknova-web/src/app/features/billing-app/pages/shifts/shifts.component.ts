@@ -291,8 +291,10 @@ export class ShiftsComponent implements OnInit {
         this.history.set(h);
         if (s.activeOpeningFloat && s.activeOpeningFloat > 0) {
           this.openingFloat.set(s.activeOpeningFloat);
-        } else if (s.lastCountedCash != null && this.openingFloat() === 0) {
+        } else if (s.lastCountedCash != null) {
           this.openingFloat.set(s.lastCountedCash);
+        } else {
+          this.openingFloat.set(0);
         }
         this.countedCash.set(Math.max(0, Number((this.openingFloat() + s.netExpectedCashBeforeFloat).toFixed(2))));
         this.loading.set(false);

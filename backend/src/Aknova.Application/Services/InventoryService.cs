@@ -129,10 +129,11 @@ public sealed class InventoryService(
             _ => throw new DomainException("Unsupported manual stock transaction type.")
         };
 
+        var assignedBranchId = await BranchStockSync.GetAssignedBranchIdAsync(db, tenantContext, businessId, ct);
         var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
         await BranchStockSync.AdjustBranchStockAsync(
             db, businessId, branch, product.Id, product.Name, delta, product.CurrentStock,
-            enforceBranchStockCheck: request.BranchId.HasValue, ct);
+            enforceBranchStockCheck: request.BranchId.HasValue || assignedBranchId.HasValue, ct);
 
         var newStock = product.CurrentStock + delta;
         if (newStock < 0)

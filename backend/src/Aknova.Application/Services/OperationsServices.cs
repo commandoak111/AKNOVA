@@ -150,9 +150,8 @@ public sealed class PurchaseService(
 
         var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
 
-        var count = await db.PurchaseBills.CountAsync(ct);
         var billNumber = string.IsNullOrWhiteSpace(request.BillNumber)
-            ? $"PUR-{DateTime.UtcNow:yyyyMMdd}-{count + 1:D4}"
+            ? $"PUR-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
             : request.BillNumber.Trim().ToUpperInvariant();
 
         var bill = new PurchaseBill
@@ -338,7 +337,7 @@ public sealed class PurchaseService(
         var prodIds = request.Items.Select(i => i.ProductId).Distinct().ToList();
         var products = await db.Products.Where(p => prodIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
 
-        var orderNo = $"PO-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
+        var orderNo = $"PO-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
         var order = new PurchaseOrder
         {
             BusinessId = businessId,
@@ -472,7 +471,7 @@ public sealed class PurchaseService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        var returnNo = $"PRT-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
+        var returnNo = $"PRT-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
         var ret = new PurchaseReturn
         {
             BusinessId = businessId,
@@ -512,7 +511,7 @@ public sealed class PurchaseService(
 
             await BranchStockSync.AdjustBranchStockAsync(
                 db, businessId, branch, prod.Id, prod.Name, -reqLine.Quantity, priorStock,
-                enforceBranchStockCheck: false, ct);
+                enforceBranchStockCheck: true, ct);
 
             var rem = reqLine.Quantity;
             foreach (var batch in batches.Where(b => b.ProductId == prod.Id && b.RemainingQuantity > 0m))
@@ -797,8 +796,7 @@ public sealed class QuotationService(
         var applyTax = settings.IsGstRegistered || settings.DefaultTaxRate > 0 || products.Values.Any(p => p.TaxRate > 0);
         var calc = InvoiceCalculator.Calculate(calcInputs, request.DiscountAmount, applyTax, settings.DefaultTaxRate, settings.IsTaxInclusive);
 
-        var count = await db.Quotations.CountAsync(ct);
-        var quoteNo = $"QTN-{DateTime.UtcNow:yyyyMMdd}-{count + 1:D4}";
+        var quoteNo = $"QTN-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
         var localToday = TimeZoneHelper.GetLocalToday(TimeZoneHelper.Resolve(settings.TimeZoneId));
 
         var quote = new Quotation
@@ -1016,19 +1014,65 @@ public sealed class ShiftService(
                 && (e.BranchId == branch.Id || (branch.IsDefault && e.BranchId == null)))
             .SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
 
-        // Cash refunds equal actual collected payments subsequently reduced by item returns on paid invoices.
-        var returnedInvoices = await db.Invoices
-            .Include(i => i.Payments)
-            .Where(i => i.UpdatedAt >= periodStartUtc
-                && i.ReturnedAmount > 0m
-                && (i.BranchId == branch.Id || (branch.IsDefault && i.BranchId == null)))
+        // Cash refunds: sum cash-proportion of returns/cancellations audited within this shift window only.
+        var shiftReturnLogs = await db.AuditLogs
+            .AsNoTracking()
+            .Where(a => a.BusinessId == businessId
+                && a.CreatedAt >= periodStartUtc
+                && (a.Action == "InvoiceReturned" || a.Action == "InvoiceCancelled"))
+            .Select(a => new { a.Action, a.EntityId, a.NewValuesJson })
             .ToListAsync(ct);
 
-        var cashRefunds = returnedInvoices.Sum(i =>
+        var returnInvIds = shiftReturnLogs
+            .Select(l => Guid.TryParse(l.EntityId, out var gid) ? gid : Guid.Empty)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+
+        var refundInvMap = returnInvIds.Count == 0
+            ? new Dictionary<Guid, Invoice>()
+            : await db.Invoices
+                .AsNoTracking()
+                .Include(i => i.Payments)
+                .Where(i => returnInvIds.Contains(i.Id)
+                    && (i.BranchId == branch.Id || (branch.IsDefault && i.BranchId == null)))
+                .ToDictionaryAsync(i => i.Id, ct);
+
+        decimal cashRefunds = 0m;
+        foreach (var log in shiftReturnLogs)
         {
-            var totalCollected = i.Payments.Sum(p => p.Amount);
-            return Math.Max(0m, totalCollected - i.PaidAmount);
-        });
+            if (!Guid.TryParse(log.EntityId, out var invId) || !refundInvMap.TryGetValue(invId, out var inv))
+                continue;
+
+            var totalCollected = inv.Payments.Sum(p => p.Amount);
+            if (totalCollected <= 0m) continue;
+
+            var cashPaid = inv.Payments.Where(p => p.PaymentMethod == PaymentMethod.Cash).Sum(p => p.Amount);
+            var cashShare = Math.Min(1m, cashPaid / totalCollected);
+            if (cashShare <= 0m) continue;
+
+            if (log.Action == "InvoiceReturned" && !string.IsNullOrWhiteSpace(log.NewValuesJson))
+            {
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(log.NewValuesJson);
+                    if (doc.RootElement.TryGetProperty("ReturnValue", out var valEl) && valEl.TryGetDecimal(out var retVal))
+                    {
+                        var totalRefundedOut = Math.Max(0m, totalCollected - inv.PaidAmount);
+                        var refundApplied = Math.Min(retVal, totalRefundedOut > 0m ? totalRefundedOut : retVal);
+                        cashRefunds += Math.Round(refundApplied * cashShare, 2);
+                    }
+                }
+                catch
+                {
+                    // Ignore malformed audit JSON
+                }
+            }
+            else if (log.Action == "InvoiceCancelled" && inv.PaidAmount > 0m)
+            {
+                cashRefunds += Math.Round(inv.PaidAmount * cashShare, 2);
+            }
+        }
 
         var movements = await db.CashDrawerMovements
             .AsNoTracking()
@@ -1134,7 +1178,9 @@ public sealed class ShiftService(
         var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
 
         var summary = await GetCurrentSummaryAsync(branch.Id, ct);
-        var openingFloat = Math.Round(request.OpeningFloat, 2);
+        var openingFloat = summary.HasOpenSession
+            ? summary.ActiveOpeningFloat
+            : Math.Round(request.OpeningFloat, 2);
         var counted = Math.Round(request.CountedCash, 2);
         var expected = Math.Round(openingFloat + summary.NetExpectedCashBeforeFloat, 2);
         var variance = Math.Round(counted - expected, 2);

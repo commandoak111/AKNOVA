@@ -70,65 +70,80 @@ public sealed class AutomatedOpsBackgroundService(
 
         foreach (var store in enabledStores)
         {
-            var alreadyRanRecently = await db.AuditLogs
-                .IgnoreQueryFilters()
-                .AnyAsync(a => a.BusinessId == store.BusinessId
-                    && a.Action == "AutoOpsCycleCompleted"
-                    && a.CreatedAt >= cutoff24h, ct);
-
-            if (alreadyRanRecently) continue;
-
-            var emailed = 0;
-            var dueCustomers = await db.Invoices
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .Where(i => i.BusinessId == store.BusinessId && i.Status != InvoiceStatus.Cancelled && i.DueAmount > 0m && i.CustomerId != null)
-                .GroupBy(i => i.CustomerId!.Value)
-                .Select(g => new { CustomerId = g.Key, TotalDue = g.Sum(x => x.DueAmount) })
-                .ToListAsync(ct);
-
-            if (dueCustomers.Count > 0 && emailSender is { IsConfigured: true })
+            try
             {
-                var ids = dueCustomers.Select(d => d.CustomerId).ToList();
-                var custMap = await db.Customers.IgnoreQueryFilters().AsNoTracking()
-                    .Where(c => ids.Contains(c.Id) && c.Email != null && c.Email != "")
-                    .ToDictionaryAsync(c => c.Id, ct);
+                var alreadyRanRecently = await db.AuditLogs
+                    .IgnoreQueryFilters()
+                    .AnyAsync(a => a.BusinessId == store.BusinessId
+                        && a.Action == "AutoOpsCycleCompleted"
+                        && a.CreatedAt >= cutoff24h, ct);
 
-                foreach (var entry in dueCustomers)
+                if (alreadyRanRecently) continue;
+
+                var emailed = 0;
+                var dueCustomers = await db.Invoices
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(i => i.BusinessId == store.BusinessId && i.Status != InvoiceStatus.Cancelled && i.DueAmount > 0m && i.CustomerId != null)
+                    .GroupBy(i => i.CustomerId!.Value)
+                    .Select(g => new { CustomerId = g.Key, TotalDue = g.Sum(x => x.DueAmount) })
+                    .ToListAsync(ct);
+
+                if (dueCustomers.Count > 0 && emailSender is { IsConfigured: true })
                 {
-                    if (!custMap.TryGetValue(entry.CustomerId, out var c) || string.IsNullOrWhiteSpace(c.Email))
-                        continue;
+                    var ids = dueCustomers.Select(d => d.CustomerId).ToList();
+                    var custMap = await db.Customers.IgnoreQueryFilters().AsNoTracking()
+                        .Where(c => ids.Contains(c.Id) && c.IsActive && c.Email != null && c.Email != "")
+                        .ToDictionaryAsync(c => c.Id, ct);
 
-                    await emailSender.SendAsync(
-                        c.Email,
-                        $"Payment Reminder from {store.BusinessDisplayName}",
-                        $"Hello {c.Name},\n\nThis is a friendly reminder of your pending balance of {store.CurrencyCode} {entry.TotalDue:N2} at {store.BusinessDisplayName}.\nContact: {store.Phone}.",
-                        ct);
-                    emailed++;
+                    foreach (var entry in dueCustomers)
+                    {
+                        if (!custMap.TryGetValue(entry.CustomerId, out var c) || string.IsNullOrWhiteSpace(c.Email))
+                            continue;
+
+                        try
+                        {
+                            await emailSender.SendAsync(
+                                c.Email,
+                                $"Payment Reminder from {store.BusinessDisplayName}",
+                                $"Hello {c.Name},\n\nThis is a friendly reminder of your pending balance of {store.CurrencyCode} {entry.TotalDue:N2} at {store.BusinessDisplayName}.\nContact: {store.Phone}.",
+                                ct);
+                            emailed++;
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            logger.LogWarning(ex, "Failed to send automated reminder email to {Email} for business {BusinessId}.", c.Email, store.BusinessId);
+                        }
+                    }
+                }
+
+                var expiringSoonCount = await db.ProductBatches
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .CountAsync(b => b.BusinessId == store.BusinessId
+                        && b.RemainingQuantity > 0m
+                        && b.ExpiryDate != null
+                        && b.ExpiryDate >= today
+                        && b.ExpiryDate <= expiryThreshold, ct);
+
+                db.AuditLogs.Add(new AuditLog
+                {
+                    BusinessId = store.BusinessId,
+                    Action = "AutoOpsCycleCompleted",
+                    EntityName = nameof(Business),
+                    EntityId = store.BusinessId.ToString(),
+                    NewValuesJson = System.Text.Json.JsonSerializer.Serialize(new { DueCustomers = dueCustomers.Count, EmailsSent = emailed, Expiring7Days = expiringSoonCount })
+                });
+                await db.SaveChangesAsync(ct);
+
+                if (expiringSoonCount > 0 || dueCustomers.Count > 0)
+                {
+                    eventBus?.Publish(store.BusinessId, "ops.daily-summary", new { DueCustomers = dueCustomers.Count, EmailsSent = emailed, Expiring7Days = expiringSoonCount });
                 }
             }
-
-            var expiringSoonCount = await db.ProductBatches
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .CountAsync(b => b.BusinessId == store.BusinessId
-                    && b.RemainingQuantity > 0m
-                    && b.ExpiryDate != null
-                    && b.ExpiryDate <= expiryThreshold, ct);
-
-            db.AuditLogs.Add(new AuditLog
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                BusinessId = store.BusinessId,
-                Action = "AutoOpsCycleCompleted",
-                EntityName = nameof(Business),
-                EntityId = store.BusinessId.ToString(),
-                NewValuesJson = System.Text.Json.JsonSerializer.Serialize(new { DueCustomers = dueCustomers.Count, EmailsSent = emailed, Expiring7Days = expiringSoonCount })
-            });
-            await db.SaveChangesAsync(ct);
-
-            if (expiringSoonCount > 0 || dueCustomers.Count > 0)
-            {
-                eventBus?.Publish(store.BusinessId, "ops.daily-summary", new { DueCustomers = dueCustomers.Count, EmailsSent = emailed, Expiring7Days = expiringSoonCount });
+                logger.LogWarning(ex, "Automated ops cycle failed for business {BusinessId}; continuing with remaining stores.", store.BusinessId);
             }
         }
     }

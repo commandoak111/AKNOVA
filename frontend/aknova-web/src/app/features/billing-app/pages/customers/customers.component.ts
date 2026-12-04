@@ -27,9 +27,11 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
         <h1>Customers</h1>
         <p>Track repeat shoppers, contact details, optional GSTINs, and purchase totals.</p>
       </div>
-      <button type="button" class="btn btn-primary btn-icon" appTooltip="Add New Customer" (click)="openCreate()">
-        <lucide-icon [img]="UserPlus" [size]="18" />
-      </button>
+      @if (canEdit) {
+        <button type="button" class="btn btn-primary btn-icon" appTooltip="Add New Customer" (click)="openCreate()">
+          <lucide-icon [img]="UserPlus" [size]="18" />
+        </button>
+      }
     </div>
 
     <div class="card filter-bar">
@@ -110,13 +112,17 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
                 </td>
                 <td>
                   <div class="row-actions">
-                    <a [routerLink]="['/app/pos']" [queryParams]="{ customerId: c.id }" class="btn btn-primary btn-icon-sm" appTooltip="Start New POS Bill for Customer">
-                      <lucide-icon [img]="ShoppingCart" [size]="15" />
-                    </a>
+                    @if (auth.hasPermission('pos.view')) {
+                      <a [routerLink]="['/app/pos']" [queryParams]="{ customerId: c.id }" class="btn btn-primary btn-icon-sm" appTooltip="Start New POS Bill for Customer">
+                        <lucide-icon [img]="ShoppingCart" [size]="15" />
+                      </a>
+                    }
                     @if (c.pendingDue > 0) {
-                      <button type="button" class="btn btn-accent btn-icon-sm" appTooltip="Collect Credit / Due Payment" (click)="openCollectDue(c)">
-                        <lucide-icon [img]="Wallet" [size]="15" />
-                      </button>
+                      @if (canEdit) {
+                        <button type="button" class="btn btn-accent btn-icon-sm" appTooltip="Collect Credit / Due Payment" (click)="openCollectDue(c)">
+                          <lucide-icon [img]="Wallet" [size]="15" />
+                        </button>
+                      }
                       <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Send WhatsApp Due Reminder" (click)="sendDueReminder(c)">
                         <lucide-icon [img]="MessageCircle" [size]="15" />
                       </button>
@@ -311,7 +317,7 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
 })
 export class CustomersComponent implements OnInit {
   private readonly api = inject(BillingApiService);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   private readonly confirmDlg = inject(ConfirmDialogService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);

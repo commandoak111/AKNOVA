@@ -21,6 +21,7 @@ import {
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
+import { ConfirmDialogService } from '../../../../core/services/confirm-dialog.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { RolePermissionConfig, RolePermissionMatrix, StaffActivitySummary, TenantUser, UserRole, UserSeatUsage } from '../../../../core/models/api.models';
 import { extractApiError } from '../../../../core/utils/api-error';
@@ -330,15 +331,17 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             }
           </select>
         </div>
-        <div class="form-group">
-          <label>Assigned Store Branch Lock (Optional)</label>
-          <select class="form-control" formControlName="assignedBranchId">
-            <option value="">All Branches (Unrestricted)</option>
-            @for (b of branchCtx.branches(); track b.id) {
-              <option [value]="b.id">Lock to {{ b.name }} ({{ b.code }})</option>
-            }
-          </select>
-        </div>
+        @if (auth.hasFeature('branches')) {
+          <div class="form-group">
+            <label>Assigned Store Branch Lock (Optional)</label>
+            <select class="form-control" formControlName="assignedBranchId">
+              <option value="">All Branches (Unrestricted)</option>
+              @for (b of branchCtx.branches(); track b.id) {
+                <option [value]="b.id">Lock to {{ b.name }} ({{ b.code }})</option>
+              }
+            </select>
+          </div>
+        }
         @if (!editingUser()) {
           <div class="form-group"><label>Initial Password (min 8 chars) *</label><input type="password" class="form-control" formControlName="password" /></div>
         }
@@ -503,8 +506,9 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 })
 export class UsersComponent implements OnInit {
   private readonly api = inject(BillingApiService);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   private readonly fb = inject(FormBuilder);
+  private readonly confirmDlg = inject(ConfirmDialogService);
   private readonly toast = inject(ToastService);
 
   readonly activeTab = signal<'users' | 'roles'>('users');
@@ -799,9 +803,15 @@ export class UsersComponent implements OnInit {
     });
   }
 
-  deleteSelectedCustomRole(): void {
+  async deleteSelectedCustomRole(): Promise<void> {
     const cfg = this.selectedRoleConfig();
     if (!cfg || !cfg.isCustom || this.savingPermissions()) return;
+    const ok = await this.confirmDlg.confirm({
+      title: 'Delete Custom Role',
+      message: `Delete custom role "${cfg.roleName}"? Any staff assigned to it should be reassigned.`,
+      confirmLabel: 'Delete Role'
+    });
+    if (!ok) return;
     this.savingPermissions.set(true);
     this.api.deleteCustomRole(cfg.roleName).subscribe({
       next: () => {

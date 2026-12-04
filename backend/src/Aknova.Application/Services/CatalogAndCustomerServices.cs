@@ -170,26 +170,7 @@ public sealed class ProductService(
         var businessId = tenantContext.RequireBusinessId();
         var userId = tenantContext.RequireUserId();
 
-        var activeSub = await db.Subscriptions
-            .Include(s => s.Plan)
-            .OrderByDescending(s => s.CreatedAt)
-            .FirstOrDefaultAsync(s => s.Status == SubscriptionStatus.Active || s.Status == SubscriptionStatus.Trial, ct);
-
-        var maxProductsOverride = await db.Businesses.AsNoTracking()
-            .Where(b => b.Id == businessId)
-            .Select(b => b.MaxProductsOverride)
-            .FirstOrDefaultAsync(ct);
-        var effectiveMaxProducts = maxProductsOverride ?? activeSub?.Plan.MaxProducts;
-
-        if (effectiveMaxProducts.HasValue)
-        {
-            var currentCount = await db.Products.CountAsync(ct);
-            if (currentCount >= effectiveMaxProducts.Value)
-            {
-                throw new DomainException(
-                    $"Product limit ({effectiveMaxProducts.Value}) reached for your {activeSub?.Plan.Name ?? "workspace"} plan. Please upgrade your subscription.");
-            }
-        }
+        await EnsureProductCapacityAsync(businessId, ct);
 
         var category = await db.Categories.FirstOrDefaultAsync(c => c.Id == request.CategoryId, ct)
             ?? throw new NotFoundException("Selected category not found.");
@@ -220,7 +201,7 @@ public sealed class ProductService(
             WholesaleMinQty = request.WholesaleMinQty,
             VariantLabel = string.IsNullOrWhiteSpace(request.VariantLabel) ? null : request.VariantLabel.Trim(),
             BulkUnitName = bulkUnitName,
-            UnitsPerBulk = bulkUnitName is not null ? request.UnitsPerBulk : request.UnitsPerBulk,
+            UnitsPerBulk = bulkUnitName is not null ? request.UnitsPerBulk : null,
             IsActive = request.IsActive
         };
 
@@ -276,6 +257,11 @@ public sealed class ProductService(
         var product = await db.Products.Include(p => p.Batches).FirstOrDefaultAsync(p => p.Id == id, ct)
             ?? throw new NotFoundException("Product not found.");
 
+        if (!product.IsActive && request.IsActive)
+        {
+            await EnsureProductCapacityAsync(businessId, ct);
+        }
+
         var category = await db.Categories.FirstOrDefaultAsync(c => c.Id == request.CategoryId, ct)
             ?? throw new NotFoundException("Selected category not found.");
 
@@ -310,6 +296,36 @@ public sealed class ProductService(
 
         product.Category = category;
         return Map(product);
+    }
+
+    private async Task EnsureProductCapacityAsync(Guid businessId, CancellationToken ct)
+    {
+        var latestSub = await db.Subscriptions
+            .Include(s => s.Plan)
+            .OrderByDescending(s => s.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
+        if (latestSub is not null &&
+            latestSub.Status != SubscriptionStatus.Active &&
+            latestSub.Status != SubscriptionStatus.Trial)
+        {
+            throw new DomainException("An active or trial subscription is required to add or reactivate products.");
+        }
+
+        var maxProductsOverride = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == businessId)
+            .Select(b => b.MaxProductsOverride)
+            .FirstOrDefaultAsync(ct);
+        var effectiveMaxProducts = maxProductsOverride ?? latestSub?.Plan.MaxProducts;
+
+        if (!effectiveMaxProducts.HasValue) return;
+
+        var currentCount = await db.Products.CountAsync(p => p.IsActive, ct);
+        if (currentCount >= effectiveMaxProducts.Value)
+        {
+            throw new DomainException(
+                $"Product limit ({effectiveMaxProducts.Value}) reached for your {latestSub?.Plan.Name ?? "workspace"} plan. Please upgrade your subscription.");
+        }
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
@@ -648,13 +664,20 @@ public sealed class CustomerService(
 
         foreach (var target in targets)
         {
-            if (emailSender is not null && !string.IsNullOrWhiteSpace(target.Email))
+            if (emailSender is { IsConfigured: true } && !string.IsNullOrWhiteSpace(target.Email))
             {
-                var body = $"Hello {target.Name},\n\nThis is a friendly payment reminder from {storeName} for your pending balance of ₹{target.Due:F2}.\n" +
-                           (string.IsNullOrWhiteSpace(settings?.UpiId) ? "" : $"You can pay via UPI: {settings.UpiId}\n") +
-                           "\nThank you for your business!";
-                await emailSender.SendAsync(target.Email, $"Payment Reminder from {storeName}", body, ct);
-                emailsSent++;
+                try
+                {
+                    var body = $"Hello {target.Name},\n\nThis is a friendly payment reminder from {storeName} for your pending balance of ₹{target.Due:F2}.\n" +
+                               (string.IsNullOrWhiteSpace(settings?.UpiId) ? "" : $"You can pay via UPI: {settings.UpiId}\n") +
+                               "\nThank you for your business!";
+                    await emailSender.SendAsync(target.Email, $"Payment Reminder from {storeName}", body, ct);
+                    emailsSent++;
+                }
+                catch
+                {
+                    whatsAppOnly++;
+                }
             }
             else
             {

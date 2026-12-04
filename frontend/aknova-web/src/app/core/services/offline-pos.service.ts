@@ -1,16 +1,21 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, effect, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { BusinessSettings, Customer, InvoiceDetail, PaymentMethod, Product } from '../models/api.models';
+import { AuthService } from './auth.service';
 import { BillingApiService } from './billing-api.service';
 import { ToastService } from './toast.service';
 
 export interface OfflineQueuedInvoice {
   localId: string;
+  businessId?: string | null;
   createdAt: string;
   payload: {
     customerId?: string | null;
+    branchId?: string | null;
     invoiceDiscountAmount: number;
     notes?: string;
+    redeemLoyaltyPoints?: number;
+    managerPin?: string;
     items: { productId: string; quantity: number; discountAmount: number }[];
     payments: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[];
   };
@@ -22,7 +27,7 @@ export interface OfflineQueuedInvoice {
 }
 
 interface PosCatalogSnapshot {
-  key: 'catalog';
+  key: string;
   products: Product[];
   customers: Customer[];
   settings: BusinessSettings | null;
@@ -35,11 +40,12 @@ const STORE_CACHE = 'cache';
 const STORE_QUEUE = 'invoice_queue';
 
 /**
- * Provides IndexedDB catalog persistence and an offline invoice queue so POS billing
- * stays uninterrupted during network outages and auto-syncs once connectivity resumes.
+ * Provides IndexedDB catalog persistence and an offline invoice queue scoped per business
+ * so POS billing stays uninterrupted during network outages and auto-syncs safely.
  */
 @Injectable({ providedIn: 'root' })
 export class OfflinePosService {
+  private readonly auth = inject(AuthService);
   private readonly api = inject(BillingApiService);
   private readonly toast = inject(ToastService);
 
@@ -50,6 +56,11 @@ export class OfflinePosService {
   private dbPromise: Promise<IDBDatabase> | null = null;
 
   constructor() {
+    effect(() => {
+      this.auth.user()?.businessId;
+      void this.refreshQueueSignal();
+    });
+
     if (typeof window === 'undefined') return;
 
     window.addEventListener('online', () => {
@@ -62,6 +73,11 @@ export class OfflinePosService {
     });
 
     void this.refreshQueueSignal();
+  }
+
+  private cacheKey(): string {
+    const bizId = this.auth.user()?.businessId ?? 'anon';
+    return `catalog_${bizId}`;
   }
 
   private openDb(): Promise<IDBDatabase> {
@@ -92,7 +108,7 @@ export class OfflinePosService {
       const db = await this.openDb();
       const tx = db.transaction(STORE_CACHE, 'readwrite');
       const snapshot: PosCatalogSnapshot = {
-        key: 'catalog',
+        key: this.cacheKey(),
         products,
         customers,
         settings,
@@ -107,9 +123,10 @@ export class OfflinePosService {
   async loadCatalogSnapshot(): Promise<Omit<PosCatalogSnapshot, 'key'> | null> {
     try {
       const db = await this.openDb();
+      const key = this.cacheKey();
       return await new Promise((resolve) => {
         const tx = db.transaction(STORE_CACHE, 'readonly');
-        const req = tx.objectStore(STORE_CACHE).get('catalog');
+        const req = tx.objectStore(STORE_CACHE).get(key);
         req.onsuccess = () => resolve((req.result as PosCatalogSnapshot | undefined) ?? null);
         req.onerror = () => resolve(null);
       });
@@ -119,11 +136,13 @@ export class OfflinePosService {
   }
 
   async enqueueInvoice(
-    entry: Omit<OfflineQueuedInvoice, 'localId' | 'createdAt'>,
+    entry: Omit<OfflineQueuedInvoice, 'localId' | 'createdAt' | 'businessId'>,
     receiptPreview: InvoiceDetail
   ): Promise<InvoiceDetail> {
+    const businessId = this.auth.user()?.businessId ?? null;
     const record: OfflineQueuedInvoice = {
       ...entry,
+      businessId,
       localId: `OFF-${Date.now().toString().slice(-6)}`,
       createdAt: new Date().toISOString()
     };
@@ -150,6 +169,11 @@ export class OfflinePosService {
   }
 
   async refreshQueueSignal(): Promise<void> {
+    const activeBizId = this.auth.user()?.businessId ?? null;
+    if (!activeBizId) {
+      this.queuedInvoices.set([]);
+      return;
+    }
     try {
       const db = await this.openDb();
       const all = await new Promise<OfflineQueuedInvoice[]>((resolve) => {
@@ -158,15 +182,20 @@ export class OfflinePosService {
         req.onsuccess = () => resolve((req.result as OfflineQueuedInvoice[]) ?? []);
         req.onerror = () => resolve([]);
       });
-      this.queuedInvoices.set(all.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+      this.queuedInvoices.set(
+        all
+          .filter((x) => !x.businessId || x.businessId === activeBizId)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      );
     } catch {
       // Ignore IndexedDB unavailability
     }
   }
 
   async syncQueuedInvoices(): Promise<number> {
-    if (!this.isOnline() || this.syncing()) return 0;
-    const queue = this.queuedInvoices();
+    const activeBizId = this.auth.user()?.businessId ?? null;
+    if (!activeBizId || !this.isOnline() || this.syncing()) return 0;
+    const queue = this.queuedInvoices().filter((x) => !x.businessId || x.businessId === activeBizId);
     if (queue.length === 0) return 0;
 
     this.syncing.set(true);

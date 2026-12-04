@@ -32,11 +32,15 @@ public static class DependencyInjection
         services.AddScoped<ITransferChallanPdfService, QuestPdfInvoiceService>();
         services.AddScoped<IAiLlmClient, GeminiAiLlmClient>();
         services.AddScoped<IEmailSender, SmtpEmailSender>();
+        var isDev = string.Equals(configuration["ASPNETCORE_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase);
+
         services.AddSingleton<IPaymentGatewaySettings>(
             new ConfigPaymentGatewaySettings(
-                configuration["Razorpay:KeyId"],
-                configuration["Razorpay:KeySecret"],
-                configuration["Razorpay:WebhookSecret"]));
+                configuration["Razorpay:KeyId"] ?? configuration["PaymentGateway:RazorpayKeyId"],
+                configuration["Razorpay:KeySecret"] ?? configuration["PaymentGateway:RazorpayKeySecret"],
+                configuration["Razorpay:WebhookSecret"] ?? configuration["PaymentGateway:RazorpayWebhookSecret"],
+                configuration.GetValue("PaymentGateway:AllowSandboxCheckout", isDev)));
 
         return services;
     }
@@ -44,6 +48,7 @@ public static class DependencyInjection
     private sealed record ConfigPaymentGatewaySettings(
         string? RazorpayKeyId,
         string? RazorpayKeySecret,
-        string? RazorpayWebhookSecret) : IPaymentGatewaySettings;
+        string? RazorpayWebhookSecret,
+        bool AllowSandboxCheckout) : IPaymentGatewaySettings;
 }
 

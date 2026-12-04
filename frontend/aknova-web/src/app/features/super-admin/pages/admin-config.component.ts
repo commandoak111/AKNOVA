@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Building2, CreditCard, LucideAngularModule, Package, PackagePlus, Pencil, Save, Trash2 } from 'lucide-angular';
 import { AdminApiService } from '../../../core/services/admin-api.service';
+import { ConfirmDialogService } from '../../../core/services/confirm-dialog.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { WebsitePackageConfig } from '../../../core/models/api.models';
@@ -181,6 +182,7 @@ type AdminConfigTab = 'brand' | 'packages';
 })
 export class AdminConfigComponent implements OnInit {
   private readonly adminApi = inject(AdminApiService);
+  private readonly confirmDlg = inject(ConfirmDialogService);
   private readonly siteConfig = inject(SiteConfigService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
@@ -330,7 +332,13 @@ export class AdminConfigComponent implements OnInit {
     });
   }
 
-  deletePkg(pkg: WebsitePackageConfig): void {
+  async deletePkg(pkg: WebsitePackageConfig): Promise<void> {
+    const ok = await this.confirmDlg.confirm({
+      title: 'Delete Website Package',
+      message: `Delete website package "${pkg.name}"?`,
+      confirmLabel: 'Delete'
+    });
+    if (!ok) return;
     this.adminApi.deleteWebsitePackage(pkg.id).subscribe({
       next: () => {
         this.siteConfig.refresh();

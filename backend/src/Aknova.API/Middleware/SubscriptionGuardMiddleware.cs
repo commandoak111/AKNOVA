@@ -27,15 +27,24 @@ public sealed class SubscriptionGuardMiddleware(RequestDelegate next)
                 .FirstOrDefaultAsync(context.RequestAborted);
 
             if (latestSub is not null &&
-                (latestSub.Status == SubscriptionStatus.Expired || latestSub.EndDate < DateTime.UtcNow))
+                (latestSub.Status == SubscriptionStatus.Expired ||
+                 latestSub.Status == SubscriptionStatus.Cancelled ||
+                 latestSub.Status == SubscriptionStatus.PastDue ||
+                 latestSub.EndDate < DateTime.UtcNow))
             {
+                var statusLabel = latestSub.Status == SubscriptionStatus.Cancelled
+                    ? "cancelled"
+                    : latestSub.Status == SubscriptionStatus.PastDue
+                        ? "past due"
+                        : $"expired on {latestSub.EndDate:dd MMM yyyy}";
+
                 context.Response.StatusCode = StatusCodes.Status402PaymentRequired;
                 context.Response.ContentType = "application/problem+json";
                 await context.Response.WriteAsJsonAsync(new ProblemDetails
                 {
                     Status = StatusCodes.Status402PaymentRequired,
-                    Title = "Subscription Expired",
-                    Detail = $"Your {latestSub.Plan.Name} plan expired on {latestSub.EndDate:dd MMM yyyy}. Please renew under Subscription settings to continue creating or modifying records.",
+                    Title = latestSub.Status == SubscriptionStatus.Cancelled ? "Subscription Cancelled" : "Subscription Expired",
+                    Detail = $"Your {latestSub.Plan.Name} plan is {statusLabel}. Please renew or activate a plan under Subscription settings to continue creating or modifying records.",
                     Instance = context.Request.Path
                 }, context.RequestAborted);
                 return;

@@ -54,6 +54,9 @@ export function roleGuard(allowed: UserRole[]): CanActivateFn {
   return () => {
     const auth = inject(AuthService);
     const router = inject(Router);
+    if (!auth.isAuthenticated()) {
+      return router.createUrlTree(['/auth/login']);
+    }
     if (auth.hasAnyRole(allowed)) {
       return true;
     }
@@ -65,7 +68,24 @@ export function permissionGuard(permissionKey: string): CanActivateFn {
   return () => {
     const auth = inject(AuthService);
     const router = inject(Router);
+    if (!auth.isAuthenticated()) {
+      return router.createUrlTree(['/auth/login']);
+    }
     if (auth.hasPermission(permissionKey)) {
+      return true;
+    }
+    return router.createUrlTree(['/app/dashboard']);
+  };
+}
+
+export function featureGuard(moduleKey: string): CanActivateFn {
+  return () => {
+    const auth = inject(AuthService);
+    const router = inject(Router);
+    if (!auth.isAuthenticated()) {
+      return router.createUrlTree(['/auth/login']);
+    }
+    if (auth.hasFeature(moduleKey)) {
       return true;
     }
     return router.createUrlTree(['/app/dashboard']);

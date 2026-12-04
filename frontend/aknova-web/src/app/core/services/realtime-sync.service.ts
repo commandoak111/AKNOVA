@@ -1,4 +1,5 @@
 import { Injectable, OnDestroy, effect, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
 
@@ -15,6 +16,7 @@ export class RealtimeSyncService implements OnDestroy {
   private controller: AbortController | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private activeBizId: string | null = null;
+  private activeToken: string | null = null;
 
   readonly connected = signal(false);
   readonly lastEvent = signal<RealtimeStoreEvent | null>(null);
@@ -24,12 +26,14 @@ export class RealtimeSyncService implements OnDestroy {
       const token = this.auth.token();
       const bizId = this.auth.user()?.businessId ?? null;
       if (token && bizId) {
-        if (this.activeBizId !== bizId || !this.controller) {
+        if (this.activeBizId !== bizId || this.activeToken !== token || !this.controller) {
           this.activeBizId = bizId;
+          this.activeToken = token;
           this.connect(token);
         }
       } else {
         this.activeBizId = null;
+        this.activeToken = null;
         this.disconnect();
       }
     });
@@ -40,9 +44,18 @@ export class RealtimeSyncService implements OnDestroy {
     const ctrl = new AbortController();
     this.controller = ctrl;
 
-    void this.pumpStream(token, ctrl).catch(() => {
+    void this.pumpStream(token, ctrl).catch(async (err) => {
       if (!ctrl.signal.aborted && this.auth.token()) {
         this.connected.set(false);
+        const isAuthErr = err instanceof Error && err.message.includes('status 401');
+        if (isAuthErr) {
+          try {
+            await firstValueFrom(this.auth.refreshSession());
+            return;
+          } catch {
+            // Fall through to retry/auth guard handling
+          }
+        }
         this.reconnectTimer = setTimeout(() => {
           const fresh = this.auth.token();
           if (fresh && this.activeBizId) this.connect(fresh);

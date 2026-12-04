@@ -172,6 +172,7 @@ export class AuthService {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_KEY);
     localStorage.removeItem(USER_KEY);
+    localStorage.removeItem('aknova_active_branch_id');
     if (redirectToLogin) {
       this.router.navigate(['/auth/login']);
     }

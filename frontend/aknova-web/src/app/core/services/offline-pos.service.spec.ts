@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { InvoiceDetail } from '../models/api.models';
+import { AuthService } from './auth.service';
 import { BillingApiService } from './billing-api.service';
 import { OfflinePosService } from './offline-pos.service';
 import { ToastService } from './toast.service';
@@ -40,6 +41,7 @@ describe('OfflinePosService', () => {
     TestBed.configureTestingModule({
       providers: [
         OfflinePosService,
+        { provide: AuthService, useValue: { user: () => ({ businessId: 'biz-test-1' }) } },
         { provide: BillingApiService, useValue: apiSpy },
         { provide: ToastService, useValue: toastSpy }
       ]

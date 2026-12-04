@@ -18,7 +18,8 @@ import { ModalComponent } from '../../../../../shared/components/modal/modal.com
           <div class="scanner-error">
             <small>{{ scannerError() }}</small>
           </div>
-        } @else {
+        }
+        @if (hasCameraStream()) {
           <div class="scanner-viewport">
             <video #scannerVideo autoplay playsinline muted class="scanner-video"></video>
           </div>
@@ -54,6 +55,7 @@ export class PosScannerModalComponent implements OnDestroy {
   @ViewChild('scannerVideo') scannerVideo?: ElementRef<HTMLVideoElement>;
 
   readonly scannerError = signal('');
+  readonly hasCameraStream = signal(true);
   readonly manualBarcode = signal('');
   private cameraStream: MediaStream | null = null;
   private barcodePollTimer: ReturnType<typeof setInterval> | null = null;
@@ -86,8 +88,10 @@ export class PosScannerModalComponent implements OnDestroy {
 
   private async startCamera(): Promise<void> {
     this.scannerError.set('');
+    this.hasCameraStream.set(true);
     this.manualBarcode.set('');
     if (!navigator.mediaDevices?.getUserMedia) {
+      this.hasCameraStream.set(false);
       this.scannerError.set('Camera access is unavailable here. Use manual barcode entry below.');
       return;
     }
@@ -107,6 +111,7 @@ export class PosScannerModalComponent implements OnDestroy {
         this.startBarcodePolling(videoEl);
       }, 60);
     } catch {
+      this.hasCameraStream.set(false);
       this.scannerError.set('Camera permission denied or no camera found. Use manual barcode entry below.');
     }
   }

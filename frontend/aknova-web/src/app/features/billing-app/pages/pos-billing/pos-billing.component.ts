@@ -103,7 +103,7 @@ interface HeldBill {
         <p><kbd>F2</kbd> search • <kbd>F4</kbd> voice • <kbd>F8</kbd> hold • <kbd>F9</kbd> resume • <kbd>F10</kbd> quick cash • <kbd>Ctrl+Enter</kbd> complete.</p>
       </div>
       <div class="head-badges">
-        @if (branchCtx.branches().length > 0) {
+        @if (auth.hasFeature('branches') && branchCtx.branches().length > 0) {
           <select
             class="btn btn-outline btn-sm"
             aria-label="POS Store Branch"
@@ -150,14 +150,16 @@ interface HeldBill {
             </span>
           </button>
         }
-        <button
-          type="button"
-          class="btn btn-outline btn-icon"
-          appTooltip="AI Paste Customer Order (WhatsApp / Text)"
-          tooltipPosition="bottom"
-          (click)="openPasteOrderModal()">
-          <lucide-icon [img]="Wand2" [size]="17" />
-        </button>
+        @if (auth.hasFeature('ai')) {
+          <button
+            type="button"
+            class="btn btn-outline btn-icon"
+            appTooltip="AI Paste Customer Order (WhatsApp / Text)"
+            tooltipPosition="bottom"
+            (click)="openPasteOrderModal()">
+            <lucide-icon [img]="Wand2" [size]="17" />
+          </button>
+        }
         @if (heldBills().length > 0) {
           <button
             type="button"
@@ -191,6 +193,7 @@ interface HeldBill {
         [selectedCategory]="selectedCategory()"
         [inStockOnly]="inStockOnly()"
         [voiceListening]="voiceListening()"
+        [aiEnabled]="auth.hasFeature('ai')"
         (searchTermChange)="searchTerm.set($event)"
         (selectedCategoryChange)="selectedCategory.set($event)"
         (inStockOnlyChange)="inStockOnly.set($event)"
@@ -225,9 +228,11 @@ interface HeldBill {
               }
             </select>
           </div>
-          <button type="button" class="btn btn-outline btn-icon add-cust-btn" appTooltip="Add New Customer" (click)="openQuickCustomer()">
-            <lucide-icon [img]="UserPlus" [size]="17" />
-          </button>
+          @if (auth.hasPermission('customers.edit')) {
+            <button type="button" class="btn btn-outline btn-icon add-cust-btn" appTooltip="Add New Customer" (click)="openQuickCustomer()">
+              <lucide-icon [img]="UserPlus" [size]="17" />
+            </button>
+          }
         </div>
 
         @if (selectedCustomer() && selectedCustomer()!.pendingDue > 0) {
@@ -236,10 +241,12 @@ interface HeldBill {
               <strong>Pending Credit Due: {{ selectedCustomer()!.pendingDue | inr:true }}</strong>
               <small>{{ selectedCustomer()!.name }} has unpaid bill balance</small>
             </div>
-            <button type="button" class="btn btn-accent btn-sm" (click)="openPosCollectDue()">
-              <lucide-icon [img]="Wallet" [size]="14" />
-              <span>Settle Due</span>
-            </button>
+            @if (auth.hasPermission('customers.edit')) {
+              <button type="button" class="btn btn-accent btn-sm" (click)="openPosCollectDue()">
+                <lucide-icon [img]="Wallet" [size]="14" />
+                <span>Settle Due</span>
+              </button>
+            }
           </div>
         }
 
@@ -826,7 +833,7 @@ interface HeldBill {
       kbd { padding: 0.1rem 0.35rem; border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; font-size: 0.78rem; }
     }
 
-    .head-badges { display: flex; align-items: center; gap: 0.65rem; }
+    .head-badges { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
     .badge-host { position: relative; }
     .mini-count {
       position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px;
@@ -1488,7 +1495,7 @@ interface HeldBill {
 })
 export class PosBillingComponent implements OnInit, OnDestroy {
   private readonly api = inject(BillingApiService);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   readonly branchCtx = inject(BranchContextService);
   private readonly route = inject(ActivatedRoute);
   private readonly fb = inject(FormBuilder);
@@ -1714,7 +1721,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   });
 
   readonly cashierDiscountExceeded = computed(() => {
-    const isCashierOnly = this.auth.hasAnyRole(['Cashier']) && !this.auth.hasAnyRole(['BusinessOwner', 'Manager']);
+    const isCashierOnly = !this.auth.hasAnyRole(['BusinessOwner', 'Manager', 'SuperAdmin']);
     if (!isCashierOnly) return false;
     const t = this.totals();
     if (t.subtotal <= 0) return false;
@@ -1775,7 +1782,9 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   }
 
   private get heldStorageKey(): string {
-    return `aknova_held_bills_${this.auth.user()?.businessId || 'default'}`;
+    const bizId = this.auth.user()?.businessId || 'default';
+    const branchId = this.branchCtx.selectedBranchId() || 'default';
+    return `aknova_held_bills_${bizId}_${branchId}`;
   }
 
   selectInputText(event: FocusEvent): void {
@@ -2214,8 +2223,11 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   private async queueOfflineSale(
     payload: {
       customerId?: string | null;
+      branchId?: string | null;
       invoiceDiscountAmount: number;
       notes?: string;
+      redeemLoyaltyPoints?: number;
+      managerPin?: string;
       items: { productId: string; quantity: number; discountAmount: number }[];
       payments: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[];
     },
@@ -2380,14 +2392,23 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   downloadPdf(): void {
     const inv = this.createdInvoice();
     if (!inv) return;
-    this.api.downloadInvoicePdf(inv.id).subscribe((blob) => {
-      downloadBlob(blob, `${inv.invoiceNumber}.pdf`);
+    if (inv.id.startsWith('offline-')) {
+      this.toast.info('Offline receipt pending sync', 'Sync this offline bill to download a cloud PDF, or use Print Receipt.');
+      return;
+    }
+    this.api.downloadInvoicePdf(inv.id).subscribe({
+      next: (blob) => downloadBlob(blob, `${inv.invoiceNumber}.pdf`),
+      error: () => this.toast.error('Download failed', 'Could not download invoice PDF.')
     });
   }
 
   private lastCartSignature = '__init__';
 
   private refreshAiSuggestions(force = false): void {
+    if (!this.auth.hasFeature('ai')) {
+      this.aiSuggestions.set([]);
+      return;
+    }
     const ids = this.cart().map((l) => l.product.id).sort();
     const signature = ids.join(',');
     if (!force && signature === this.lastCartSignature) return;
@@ -2469,6 +2490,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   }
 
   toggleVoiceOrder(): void {
+    if (!this.auth.hasFeature('ai')) return;
     if (this.voiceListening()) {
       this.stopVoiceRecognition();
       return;

@@ -5,6 +5,7 @@ import { LucideAngularModule, Plus, Trash2 } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
+import { ConfirmDialogService } from '../../../../core/services/confirm-dialog.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Expense, ExpenseCategory, PaymentMethod } from '../../../../core/models/api.models';
 import { extractApiError } from '../../../../core/utils/api-error';
@@ -136,6 +137,7 @@ export class ExpensesComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
   readonly branchCtx = inject(BranchContextService);
+  private readonly confirmDlg = inject(ConfirmDialogService);
   private readonly toast = inject(ToastService);
   private initialized = false;
 
@@ -216,7 +218,13 @@ export class ExpensesComponent implements OnInit {
     });
   }
 
-  deleteExpense(id: string): void {
+  async deleteExpense(id: string): Promise<void> {
+    const ok = await this.confirmDlg.confirm({
+      title: 'Delete Expense',
+      message: 'Remove this expense entry? This will update net profit and cash drawer calculations.',
+      confirmLabel: 'Delete'
+    });
+    if (!ok) return;
     this.api.deleteExpense(id).subscribe({
       next: () => {
         this.toast.info('Expense deleted');

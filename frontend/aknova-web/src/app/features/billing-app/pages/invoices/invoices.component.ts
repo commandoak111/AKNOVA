@@ -8,6 +8,7 @@ import { BranchContextService } from '../../../../core/services/branch-context.s
 import { ToastService } from '../../../../core/services/toast.service';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
 import { extractApiError } from '../../../../core/utils/api-error';
+import { toLocalDateInputValue } from '../../../../core/utils/date-input';
 import { printEscPosReceipt, isWebSerialSupported } from '../../../../core/utils/escpos-printer';
 import { InvoiceDetail, InvoiceSummary, PaymentMethod } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
@@ -139,7 +140,7 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
                     <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="View & Print Invoice" (click)="openDetail(inv.id)">
                       <lucide-icon [img]="Eye" [size]="15" />
                     </button>
-                    @if (inv.dueAmount > 0 && inv.customerId && inv.status !== 'Cancelled') {
+                    @if (inv.dueAmount > 0 && inv.customerId && inv.status !== 'Cancelled' && auth.hasPermission('customers.edit')) {
                       <button type="button" class="btn btn-accent btn-icon-sm" appTooltip="Collect Credit Due" (click)="openCollectDue(inv)">
                         <lucide-icon [img]="Wallet" [size]="15" />
                       </button>
@@ -422,7 +423,7 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
 })
 export class InvoicesComponent implements OnInit {
   private readonly api = inject(BillingApiService);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   readonly branchCtx = inject(BranchContextService);
   private readonly toast = inject(ToastService);
   private initialized = false;
@@ -535,7 +536,7 @@ export class InvoicesComponent implements OnInit {
   applyDatePreset(preset: 'all' | 'today' | '7d' | 'month'): void {
     this.datePreset.set(preset);
     const now = new Date();
-    const toIso = (d: Date) => d.toISOString().slice(0, 10);
+    const toIso = (d: Date) => toLocalDateInputValue(d);
     if (preset === 'all') {
       this.fromDate.set('');
       this.toDate.set('');

@@ -170,18 +170,40 @@ public sealed class AuthService(
 
         if (emailSender is not null)
         {
-            var verifyBody = $"Welcome to AKNOVA!\n\nYour email verification code is: {rawVerifyCode}\nThis code is valid for 24 hours.";
-            await emailSender.SendAsync(user.Email, "Verify your AKNOVA email", verifyBody, ct);
+            try
+            {
+                var verifyBody = $"Welcome to AKNOVA!\n\nYour email verification code is: {rawVerifyCode}\nThis code is valid for 24 hours.";
+                await emailSender.SendAsync(user.Email, "Verify your AKNOVA email", verifyBody, ct);
+            }
+            catch
+            {
+                // Account registration already committed; user can resend verification later.
+            }
         }
 
         var roles = new[] { RoleNames.BusinessOwner };
         var token = jwtService.GenerateToken(user, roles);
         var refreshToken = await IssueRefreshTokenAsync(user.Id, ct);
-        var permissions = RolePermissionCatalog.GetDefaultPermissions(RoleNames.BusinessOwner);
+        var disabledModules = RolePermissionService.ParseModuleKeys(plan.DisabledModulesJson);
+        var permissions = RolePermissionService.FilterByDisabledModules(
+            RolePermissionCatalog.GetDefaultPermissions(RoleNames.BusinessOwner),
+            disabledModules.ToHashSet(StringComparer.OrdinalIgnoreCase));
 
         return new AuthResponse(
             token,
-            new UserProfileDto(user.Id, user.BusinessId, business.Name, user.FullName, user.Email, user.Phone, roles, permissions, user.EmailVerified),
+            new UserProfileDto(
+                user.Id,
+                user.BusinessId,
+                business.Name,
+                user.FullName,
+                user.Email,
+                user.Phone,
+                roles,
+                permissions,
+                user.EmailVerified,
+                defaultBranch.Id,
+                defaultBranch.Name,
+                disabledModules),
             refreshToken
         );
     }
@@ -352,6 +374,7 @@ public sealed class AuthService(
 
         user.PasswordHash = passwordService.HashPassword(user, request.NewPassword);
         user.TokenVersion += 1;
+        await RevokeAllRefreshTokensAsync(db, user.Id, ct);
         await db.SaveChangesAsync(ct);
         sessionCache?.Invalidate(user.Id);
 
@@ -390,6 +413,12 @@ public sealed class AuthService(
         if (!target.IsActive)
         {
             throw new ForbiddenAppException("This staff account is deactivated.");
+        }
+
+        var targetIsOwner = target.UserRoles.Any(ur => ur.Role.Name == RoleNames.BusinessOwner);
+        if (targetIsOwner && !tenantContext.Roles.Contains(RoleNames.BusinessOwner))
+        {
+            throw new ForbiddenAppException("Staff cannot counter-switch into the Business Owner account.");
         }
 
         if (string.IsNullOrEmpty(target.CounterPinHash) ||
@@ -476,6 +505,7 @@ public sealed class AuthService(
         user.TokenVersion += 1;
         user.LastLoginAt = DateTime.UtcNow;
 
+        await RevokeAllRefreshTokensAsync(db, user.Id, ct);
         await db.SaveChangesAsync(ct);
         sessionCache?.Invalidate(user.Id);
 
@@ -489,6 +519,21 @@ public sealed class AuthService(
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(code));
         return Convert.ToHexString(bytes);
+    }
+
+    internal static async Task RevokeAllRefreshTokensAsync(IAppDbContext db, Guid userId, CancellationToken ct = default)
+    {
+        var activeTokens = await db.RefreshTokens
+            .Where(rt => rt.UserId == userId && rt.RevokedAt == null)
+            .ToListAsync(ct);
+
+        if (activeTokens.Count == 0) return;
+
+        var now = DateTime.UtcNow;
+        foreach (var rt in activeTokens)
+        {
+            rt.RevokedAt = now;
+        }
     }
 
     public async Task<AuthResponse> RefreshSessionAsync(string refreshToken, CancellationToken ct = default)

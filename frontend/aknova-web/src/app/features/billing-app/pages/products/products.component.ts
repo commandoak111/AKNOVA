@@ -68,12 +68,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           }
         </select>
       </label>
-      @if (branchCtx.branches().length > 0) {
+      @if (auth.hasFeature('branches') && branchCtx.branches().length > 0) {
         <label class="inline-filter">
           <span>Store</span>
           <select
             class="form-control cat-select"
             aria-label="Store Stock Filter"
+            [disabled]="branchCtx.isBranchLocked()"
             [ngModel]="branchCtx.selectedBranchId()"
             (ngModelChange)="branchCtx.selectBranch($event)">
             @for (b of branchCtx.branches(); track b.id) {
@@ -517,7 +518,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 })
 export class ProductsComponent implements OnInit {
   private readonly api = inject(BillingApiService);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   readonly branchCtx = inject(BranchContextService);
   private readonly confirmDlg = inject(ConfirmDialogService);
   private readonly fb = inject(FormBuilder);

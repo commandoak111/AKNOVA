@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, ShoppingCart, AlertTriangle, TrendingUp, Receipt, Package, Users, BarChart3, Boxes, Sparkles } from 'lucide-angular';
+import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
 import { RealtimeSyncService } from '../../../../core/services/realtime-sync.service';
@@ -20,7 +21,7 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
         <p>Live overview of today's billing, monthly revenue, and stock health.</p>
       </div>
       <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap">
-        @if (branchCtx.branches().length > 0) {
+        @if (auth.hasFeature('branches') && branchCtx.branches().length > 0) {
           <label style="display:inline-flex;align-items:center;gap:0.4rem;font-size:0.84rem;font-weight:600;color:#475569">
             <span>Outlet</span>
             <select
@@ -38,10 +39,12 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
             </select>
           </label>
         }
-        <a routerLink="/app/pos" class="btn btn-primary">
-          <lucide-icon [img]="ShoppingCart" [size]="16" />
-          <span>Create New Bill</span>
-        </a>
+        @if (auth.hasPermission('pos.view')) {
+          <a routerLink="/app/pos" class="btn btn-primary">
+            <lucide-icon [img]="ShoppingCart" [size]="16" />
+            <span>Create New Bill</span>
+          </a>
+        }
       </div>
     </div>
 
@@ -78,22 +81,30 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
       </div>
     } @else if (summary()) {
       <div class="quick-actions">
-        <a routerLink="/app/pos" class="quick-pill">
-          <lucide-icon [img]="ShoppingCart" [size]="15" />
-          <span>New POS Bill</span>
-        </a>
-        <a routerLink="/app/products" class="quick-pill">
-          <lucide-icon [img]="Package" [size]="15" />
-          <span>Products</span>
-        </a>
-        <a routerLink="/app/inventory" class="quick-pill">
-          <lucide-icon [img]="Boxes" [size]="15" />
-          <span>Restock &amp; Stock Ledger</span>
-        </a>
-        <a routerLink="/app/reports" class="quick-pill">
-          <lucide-icon [img]="BarChart3" [size]="15" />
-          <span>Sales Report</span>
-        </a>
+        @if (auth.hasPermission('pos.view')) {
+          <a routerLink="/app/pos" class="quick-pill">
+            <lucide-icon [img]="ShoppingCart" [size]="15" />
+            <span>New POS Bill</span>
+          </a>
+        }
+        @if (auth.hasPermission('products.view')) {
+          <a routerLink="/app/products" class="quick-pill">
+            <lucide-icon [img]="Package" [size]="15" />
+            <span>Products</span>
+          </a>
+        }
+        @if (auth.hasPermission('inventory.view')) {
+          <a routerLink="/app/inventory" class="quick-pill">
+            <lucide-icon [img]="Boxes" [size]="15" />
+            <span>Restock &amp; Stock Ledger</span>
+          </a>
+        }
+        @if (auth.hasPermission('reports.view')) {
+          <a routerLink="/app/reports" class="quick-pill">
+            <lucide-icon [img]="BarChart3" [size]="15" />
+            <span>Sales Report</span>
+          </a>
+        }
       </div>
 
       <div class="kpi-grid">
@@ -474,6 +485,7 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
   `]
 })
 export class DashboardComponent implements OnInit {
+  readonly auth = inject(AuthService);
   private readonly api = inject(BillingApiService);
   readonly branchCtx = inject(BranchContextService);
   private readonly realtime = inject(RealtimeSyncService);
@@ -515,10 +527,14 @@ export class DashboardComponent implements OnInit {
   loadDashboard(): void {
     this.loading.set(true);
     this.loadError.set(false);
-    this.api.getAiInsights().subscribe({
-      next: (ai) => this.aiInsights.set(ai),
-      error: () => this.aiInsights.set(null)
-    });
+    if (this.auth.hasFeature('ai')) {
+      this.api.getAiInsights().subscribe({
+        next: (ai) => this.aiInsights.set(ai),
+        error: () => this.aiInsights.set(null)
+      });
+    } else {
+      this.aiInsights.set(null);
+    }
     this.api.getDashboard(this.branchFilter()).subscribe({
       next: (res) => {
         this.summary.set(res);

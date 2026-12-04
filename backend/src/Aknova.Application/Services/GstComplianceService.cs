@@ -65,13 +65,16 @@ public sealed class GstComplianceService(IAppDbContext db, ITenantContext tenant
             (startUtc, endUtc) = TimeZoneHelper.GetLocalMonthRangeUtc(year ?? localToday.Year, month ?? localToday.Month, tz);
         }
 
+        var isDefaultBranch = effectiveBranchId.HasValue
+            && await db.Branches.AsNoTracking().AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
+
         var invoices = await db.Invoices
             .AsNoTracking()
             .Include(i => i.Customer)
             .Include(i => i.Items)
             .Include(i => i.Payments)
             .Where(i => i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc
-                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value || (isDefaultBranch && i.BranchId == null)))
             .OrderBy(i => i.InvoiceDate)
             .ToListAsync(ct);
 

@@ -212,8 +212,8 @@ const CORE_POS_MODULES = new Set(['pos', 'invoices', 'customers', 'products', 'i
     }
     .sub-heading { margin: 0 0 0.9rem; font-size: 1.15rem; color: #0f172a; }
     .empty-row { text-align: center; padding: 2rem; color: #64748b; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.85rem; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; @media (max-width: 600px) { grid-template-columns: 1fr; } }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.85rem; @media (max-width: 640px) { grid-template-columns: 1fr; } }
     .check-row { display: flex; align-items: center; gap: 0.45rem; cursor: pointer; }
     .features-panel { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 0.75rem; padding: 0.9rem; margin: 0.25rem 0 1rem; }
     .features-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; strong { display: flex; align-items: center; gap: 0.35rem; font-size: 0.9rem; color: #0f172a; } small { display: block; color: #64748b; font-size: 0.76rem; margin-top: 0.15rem; } }

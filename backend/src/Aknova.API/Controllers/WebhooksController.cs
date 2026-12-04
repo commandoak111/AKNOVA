@@ -74,6 +74,14 @@ public sealed class WebhooksController(
         if (subPayment is null)
             return Ok(new { ignored = true, orderId });
 
+        var expectedPaise = (long)Math.Round(subPayment.Amount * 100m, MidpointRounding.AwayFromZero);
+        var paidPaise = payEntity.TryGetProperty("amount", out var amtEl) && amtEl.TryGetInt64(out var parsedAmt) ? parsedAmt : -1L;
+        var paidCurrency = payEntity.TryGetProperty("currency", out var curEl) ? curEl.GetString() : null;
+        if (paidPaise < expectedPaise || !string.Equals(paidCurrency, subPayment.Currency, StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { message = "Webhook payment amount or currency mismatch." });
+        }
+
         if (!string.Equals(subPayment.Status, "Paid", StringComparison.OrdinalIgnoreCase))
         {
             subPayment.Status = "Paid";

@@ -30,15 +30,25 @@ public sealed class SmtpEmailSender(
         }
 
         var port = configuration.GetValue("Email:SmtpPort", 587);
-        var from = configuration["Email:FromAddress"] ?? "noreply@aknova.in";
+        var from = configuration["Email:FromEmail"] ?? configuration["Email:FromAddress"] ?? "noreply@aknova.in";
+        var fromName = configuration["Email:FromName"];
         var username = configuration["Email:Username"];
         var password = configuration["Email:Password"];
-        var enableSsl = configuration.GetValue("Email:EnableSsl", true);
+        var enableSsl = configuration.GetValue<bool?>("Email:UseSsl") ?? configuration.GetValue("Email:EnableSsl", true);
 
-        using var message = new MailMessage(from, toEmail, subject, textBody);
+        var senderAddress = string.IsNullOrWhiteSpace(fromName)
+            ? new MailAddress(from)
+            : new MailAddress(from, fromName);
+
+        using var message = new MailMessage(senderAddress, new MailAddress(toEmail))
+        {
+            Subject = subject,
+            Body = textBody
+        };
         using var client = new SmtpClient(_host, port)
         {
-            EnableSsl = enableSsl
+            EnableSsl = enableSsl,
+            Timeout = 15000
         };
         if (!string.IsNullOrWhiteSpace(username))
         {

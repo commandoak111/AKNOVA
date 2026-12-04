@@ -29,11 +29,14 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
         var (todayStart, _) = TimeZoneHelper.GetLocalDayRangeUtc(localToday, tz);
         var (monthStart, _) = TimeZoneHelper.GetLocalMonthRangeUtc(localToday.Year, localToday.Month, tz);
 
+        var isDefaultBranch = effectiveBranchId.HasValue
+            && await db.Branches.AsNoTracking().AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
+
         var paidMonthInvoices = await db.Invoices
             .AsNoTracking()
             .Where(i => i.Status != InvoiceStatus.Cancelled
                 && i.InvoiceDate >= monthStart
-                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value || (isDefaultBranch && i.BranchId == null)))
             .Select(i => new { i.InvoiceDate, NetTotal = i.GrandTotal - i.ReturnedAmount })
             .ToListAsync(ct);
 
@@ -47,7 +50,7 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
             .Where(i => i.Status != InvoiceStatus.Cancelled
                 && i.DueAmount > 0m
                 && i.CustomerId != null
-                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value || (isDefaultBranch && i.BranchId == null)))
             .Select(i => new { i.CustomerId, i.DueAmount })
             .ToListAsync(ct);
         var totalPendingDues = dueInvoices.Sum(d => d.DueAmount);
@@ -67,7 +70,13 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
                 .Where(s => s.BranchId == effectiveBranchId.Value)
                 .ToDictionaryAsync(s => s.ProductId, s => s.Quantity, ct);
             var lowStockBranch = activeProducts
-                .Select(p => new { Product = p, Stock = branchStockMap.GetValueOrDefault(p.Id, 0m) })
+                .Select(p => new
+                {
+                    Product = p,
+                    Stock = branchStockMap.TryGetValue(p.Id, out var qty)
+                        ? qty
+                        : (isDefaultBranch ? Math.Max(0m, p.CurrentStock) : 0m)
+                })
                 .Where(x => x.Stock <= x.Product.ReorderLevel)
                 .OrderBy(x => x.Stock)
                 .ToList();

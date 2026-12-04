@@ -249,6 +249,21 @@ type SettingsTab = 'profile' | 'tax' | 'invoicing' | 'pos';
 
               <div class="tax-box">
                 <div class="sub-head">
+                  <strong>POS Round-Off &amp; Monthly Sales Goal</strong>
+                  <small>Automatically round invoice totals to the nearest rupee and track your monthly revenue target.</small>
+                </div>
+                <label class="check-row">
+                  <input type="checkbox" formControlName="enableAutoRoundOff" />
+                  <span>Auto Round-Off Invoice Grand Total to Nearest ₹1</span>
+                </label>
+                <div class="form-group" style="max-width:280px;margin-bottom:0">
+                  <label>Monthly Sales Target (₹ Optional)</label>
+                  <input type="number" min="0" step="1000" class="form-control" formControlName="monthlySalesTarget" placeholder="e.g. 250000" />
+                </div>
+              </div>
+
+              <div class="tax-box">
+                <div class="sub-head">
                   <strong>Automated Operations</strong>
                   <small>Automate overdue credit reminders and near-expiry alerts across your store.</small>
                 </div>
@@ -314,7 +329,7 @@ export class BusinessSettingsComponent implements OnInit {
     profile: ['businessDisplayName', 'email', 'phone', 'timeZoneId', 'logoUrl', 'address', 'city', 'state'],
     tax: ['isGstRegistered', 'isTaxInclusive', 'gstin', 'taxLabel', 'defaultTaxRate'],
     invoicing: ['invoicePrefix', 'upiId', 'invoiceFooterNote'],
-    pos: ['enableLoyaltyPoints', 'loyaltyEarnPer100', 'loyaltyPointValue', 'maxCashierDiscountPercent', 'managerOverridePin', 'autoDueRemindersEnabled']
+    pos: ['enableLoyaltyPoints', 'loyaltyEarnPer100', 'loyaltyPointValue', 'maxCashierDiscountPercent', 'managerOverridePin', 'autoDueRemindersEnabled', 'enableAutoRoundOff', 'monthlySalesTarget']
   };
 
   get canEdit(): boolean {
@@ -367,7 +382,9 @@ export class BusinessSettingsComponent implements OnInit {
     loyaltyPointValue: [1, [Validators.min(0), Validators.max(1000)]],
     maxCashierDiscountPercent: [10, [Validators.min(0), Validators.max(100)]],
     managerOverridePin: ['1234', [Validators.maxLength(20)]],
-    autoDueRemindersEnabled: [false]
+    autoDueRemindersEnabled: [false],
+    enableAutoRoundOff: [false],
+    monthlySalesTarget: [null as number | null, [Validators.min(0)]]
   });
 
   ngOnInit(): void {
@@ -396,7 +413,9 @@ export class BusinessSettingsComponent implements OnInit {
           loyaltyPointValue: s.loyaltyPointValue ?? 1,
           maxCashierDiscountPercent: s.maxCashierDiscountPercent ?? 10,
           managerOverridePin: s.managerOverridePin || '1234',
-          autoDueRemindersEnabled: s.autoDueRemindersEnabled ?? false
+          autoDueRemindersEnabled: s.autoDueRemindersEnabled ?? false,
+          enableAutoRoundOff: s.enableAutoRoundOff ?? false,
+          monthlySalesTarget: s.monthlySalesTarget ?? null
         });
         this.loading.set(false);
       },

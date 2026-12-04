@@ -21,6 +21,7 @@ public interface IBillingService
     Task<InvoiceDetailDto> GenerateIrnAsync(Guid id, CancellationToken ct = default);
     Task<InvoiceDetailDto> AttachEWayBillAsync(Guid id, AttachEWayBillRequest request, CancellationToken ct = default);
     Task<(byte[] Content, string FileName)> GetInvoicePdfAsync(Guid id, CancellationToken ct = default);
+    Task<EmailInvoicePdfResultDto> EmailInvoicePdfAsync(Guid id, EmailInvoicePdfRequest request, CancellationToken ct = default);
 }
 
 public sealed class BillingService(
@@ -28,7 +29,8 @@ public sealed class BillingService(
     ITenantContext tenantContext,
     IAuditService auditService,
     IInvoicePdfService pdfService,
-    IRealtimeEventBus? eventBus = null) : IBillingService
+    IRealtimeEventBus? eventBus = null,
+    IEmailSender? emailSender = null) : IBillingService
 {
     public async Task<InvoiceDetailDto> CreateInvoiceAsync(CreateInvoiceRequest request, CancellationToken ct = default)
     {
@@ -48,39 +50,53 @@ public sealed class BillingService(
                 ?? throw new NotFoundException("Selected customer not found.");
         }
 
-        // Consolidate duplicate product lines while preserving order
-        var groupedItems = request.Items
-            .GroupBy(i => i.ProductId)
+        // Separate catalog lines (consolidating identical product + override rate) from custom non-inventory charge lines
+        var catalogGroups = request.Items
+            .Where(i => i.ProductId.HasValue)
+            .GroupBy(i => new { ProductId = i.ProductId!.Value, i.UnitPrice })
             .Select(g => new
             {
-                ProductId = g.Key,
+                g.Key.ProductId,
+                OverrideUnitPrice = g.Key.UnitPrice,
                 Quantity = g.Sum(x => x.Quantity),
                 DiscountAmount = g.Sum(x => x.DiscountAmount)
             })
             .ToList();
 
-        var productIds = groupedItems.Select(x => x.ProductId).ToList();
+        var customLines = request.Items
+            .Where(i => !i.ProductId.HasValue)
+            .ToList();
+
+        var productIds = catalogGroups.Select(x => x.ProductId).Distinct().ToList();
         var products = await db.Products
             .Where(p => productIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, ct);
 
-        var calcInputs = new List<LineCalcInput>(groupedItems.Count);
-        foreach (var item in groupedItems)
+        foreach (var prodGroup in catalogGroups.GroupBy(x => x.ProductId))
         {
-            if (!products.TryGetValue(item.ProductId, out var product) || !product.IsActive)
+            if (!products.TryGetValue(prodGroup.Key, out var prod) || !prod.IsActive)
                 throw new NotFoundException("One or more selected products are unavailable.");
 
-            if (product.CurrentStock < item.Quantity)
+            var totalRequested = prodGroup.Sum(x => x.Quantity);
+            if (prod.CurrentStock < totalRequested)
             {
                 throw new DomainException(
-                    $"Insufficient stock for '{product.Name}'. Available: {product.CurrentStock:0.##} {product.Unit}, requested: {item.Quantity:0.##}.");
+                    $"Insufficient stock for '{prod.Name}'. Available: {prod.CurrentStock:0.##} {prod.Unit}, requested: {totalRequested:0.##}.");
             }
+        }
 
-            var unitPrice = product.WholesalePrice is > 0 &&
+        var calcInputs = new List<LineCalcInput>(catalogGroups.Count + customLines.Count);
+        foreach (var item in catalogGroups)
+        {
+            var product = products[item.ProductId];
+            if (item.OverrideUnitPrice is <= 0m)
+                throw new DomainException($"Override unit price for '{product.Name}' must be greater than zero.");
+
+            var unitPrice = item.OverrideUnitPrice ?? (product.WholesalePrice is > 0 &&
                             product.WholesaleMinQty is > 0 &&
                             item.Quantity >= product.WholesaleMinQty.Value
                 ? product.WholesalePrice.Value
-                : product.SellingPrice;
+                : product.SellingPrice);
 
             calcInputs.Add(new LineCalcInput(
                 product.Id,
@@ -90,6 +106,46 @@ public sealed class BillingService(
                 unitPrice,
                 item.DiscountAmount,
                 product.TaxRate));
+        }
+
+        foreach (var custom in customLines)
+        {
+            var customName = custom.CustomName?.Trim();
+            if (string.IsNullOrWhiteSpace(customName))
+                throw new DomainException("Custom charge or service line items require a description.");
+
+            if (custom.UnitPrice is null or <= 0m)
+                throw new DomainException($"Unit price for '{customName}' must be greater than zero.");
+
+            calcInputs.Add(new LineCalcInput(
+                null,
+                customName,
+                "9997",
+                custom.Quantity,
+                Math.Round(custom.UnitPrice.Value, 2),
+                custom.DiscountAmount,
+                custom.TaxRate ?? 0m));
+        }
+
+        var tz = TimeZoneHelper.Resolve(settings.TimeZoneId);
+        var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
+        var localToday = DateOnly.FromDateTime(localNow);
+
+        Coupon? appliedCoupon = null;
+        decimal couponDiscount = 0m;
+        if (!string.IsNullOrWhiteSpace(request.CouponCode))
+        {
+            var normalizedCode = request.CouponCode.Trim().ToUpperInvariant();
+            appliedCoupon = await db.Coupons.FirstOrDefaultAsync(c => c.Code == normalizedCode, ct)
+                ?? throw new DomainException($"Coupon code '{normalizedCode}' not found.");
+
+            var preCouponOrderBase = calcInputs.Sum(c => Math.Round(c.Quantity * c.UnitPrice, 2) - c.ItemDiscountAmount);
+            var (valid, discountAmt, message) = CouponService.EvaluateCoupon(appliedCoupon, preCouponOrderBase, localToday);
+            if (!valid)
+                throw new DomainException(message);
+
+            couponDiscount = discountAmt;
+            appliedCoupon.UsedCount += 1;
         }
 
         decimal loyaltyPointsRedeemed = 0m;
@@ -107,19 +163,20 @@ public sealed class BillingService(
             customer.LoyaltyPoints = Math.Max(0m, customer.LoyaltyPoints - loyaltyPointsRedeemed);
         }
 
-        var applyTax = settings.IsGstRegistered || settings.DefaultTaxRate > 0 || products.Values.Any(p => p.TaxRate > 0);
+        var applyTax = settings.IsGstRegistered || settings.DefaultTaxRate > 0 || products.Values.Any(p => p.TaxRate > 0) || calcInputs.Any(c => c.ProductTaxRate > 0);
         var calc = InvoiceCalculator.Calculate(
             calcInputs,
-            request.InvoiceDiscountAmount + loyaltyDiscount,
+            request.InvoiceDiscountAmount + loyaltyDiscount + couponDiscount,
             applyTax,
             settings.DefaultTaxRate,
-            settings.IsTaxInclusive);
+            settings.IsTaxInclusive,
+            settings.EnableAutoRoundOff);
 
-        // Enforce cashier discount limit unless Manager/Owner role or valid Manager PIN is supplied
+        // Enforce cashier discount limit unless Manager/Owner role or valid Manager PIN is supplied (coupon & loyalty excluded)
         var isCashierOnly = !tenantContext.Roles.Contains(RoleNames.BusinessOwner)
             && !tenantContext.Roles.Contains(RoleNames.Manager)
             && !tenantContext.Roles.Contains(RoleNames.SuperAdmin);
-        var manualDiscount = Math.Max(0m, calc.DiscountAmount - loyaltyDiscount);
+        var manualDiscount = Math.Max(0m, calc.DiscountAmount - loyaltyDiscount - couponDiscount);
         var discountPercent = calc.Subtotal > 0m ? (manualDiscount / calc.Subtotal) * 100m : 0m;
         if (isCashierOnly && discountPercent > settings.MaxCashierDiscountPercent)
         {
@@ -177,8 +234,6 @@ public sealed class BillingService(
             customer.LoyaltyPoints += loyaltyPointsEarned;
         }
 
-        var tz = TimeZoneHelper.Resolve(settings.TimeZoneId);
-        var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
         var invoiceNumber = $"{settings.InvoicePrefix}-{localNow:yyyyMM}-{settings.NextInvoiceSequence:D4}";
         settings.NextInvoiceSequence += 1;
 
@@ -200,6 +255,9 @@ public sealed class BillingService(
             LoyaltyPointsEarned = loyaltyPointsEarned,
             LoyaltyPointsRedeemed = loyaltyPointsRedeemed,
             LoyaltyDiscountAmount = loyaltyDiscount,
+            RoundOffAmount = calc.RoundOffAmount,
+            CouponCode = appliedCoupon?.Code,
+            CouponDiscountAmount = couponDiscount,
             Subtotal = calc.Subtotal,
             DiscountAmount = calc.DiscountAmount,
             TaxAmount = calc.TaxAmount,
@@ -210,11 +268,13 @@ public sealed class BillingService(
         };
 
         // Load active batches sorted FEFO (earliest expiry first) for lot-wise stock deduction
-        var activeBatches = await db.ProductBatches
-            .Where(b => productIds.Contains(b.ProductId) && b.RemainingQuantity > 0m)
-            .OrderBy(b => b.ExpiryDate ?? DateOnly.MaxValue)
-            .ThenBy(b => b.CreatedAt)
-            .ToListAsync(ct);
+        var activeBatches = productIds.Count > 0
+            ? await db.ProductBatches
+                .Where(b => productIds.Contains(b.ProductId) && b.RemainingQuantity > 0m)
+                .OrderBy(b => b.ExpiryDate ?? DateOnly.MaxValue)
+                .ThenBy(b => b.CreatedAt)
+                .ToListAsync(ct)
+            : [];
 
         foreach (var line in calc.Lines)
         {
@@ -233,7 +293,12 @@ public sealed class BillingService(
                 LineTotal = line.LineTotal
             });
 
-            var product = products[line.ProductId];
+            if (!line.ProductId.HasValue)
+            {
+                continue;
+            }
+
+            var product = products[line.ProductId.Value];
             var priorStock = product.CurrentStock;
             product.CurrentStock -= line.Quantity;
 
@@ -367,7 +432,10 @@ public sealed class BillingService(
                 i.CustomerId,
                 i.ReturnedAmount,
                 i.BranchId,
-                BranchName = i.Branch != null ? i.Branch.Name : null
+                BranchName = i.Branch != null ? i.Branch.Name : null,
+                i.RoundOffAmount,
+                i.CouponDiscountAmount,
+                i.CouponCode
             })
             .ToListAsync(ct);
 
@@ -388,7 +456,10 @@ public sealed class BillingService(
             i.CustomerId,
             i.ReturnedAmount,
             i.BranchId,
-            i.BranchName))
+            i.BranchName,
+            i.RoundOffAmount,
+            i.CouponDiscountAmount,
+            i.CouponCode))
             .ToList();
     }
 
@@ -486,7 +557,10 @@ public sealed class BillingService(
         invoice.Irn,
         invoice.AckNumber,
         invoice.SignedQrPayload,
-        invoice.EWayBillNumber);
+        invoice.EWayBillNumber,
+        invoice.RoundOffAmount,
+        invoice.CouponCode,
+        invoice.CouponDiscountAmount);
 
     public async Task<InvoiceDetailDto> CancelInvoiceAsync(Guid id, CancelInvoiceRequest request, CancellationToken ct = default)
     {
@@ -507,10 +581,10 @@ public sealed class BillingService(
             throw new DomainException("This invoice is already cancelled.");
         }
 
-        var productIds = invoice.Items.Select(x => x.ProductId).Distinct().ToList();
-        var products = await db.Products
-            .Where(p => productIds.Contains(p.Id))
-            .ToDictionaryAsync(p => p.Id, ct);
+        var productIds = invoice.Items.Where(x => x.ProductId.HasValue).Select(x => x.ProductId!.Value).Distinct().ToList();
+        var products = productIds.Count > 0
+            ? await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct)
+            : new Dictionary<Guid, Product>();
 
         var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, invoice.BranchId, ct);
         var restoredQuantities = new Dictionary<Guid, decimal>();
@@ -518,7 +592,7 @@ public sealed class BillingService(
         foreach (var item in invoice.Items)
         {
             var remainingQty = Math.Max(0m, item.Quantity - item.ReturnedQuantity);
-            if (remainingQty > 0m && products.TryGetValue(item.ProductId, out var product))
+            if (remainingQty > 0m && item.ProductId.HasValue && products.TryGetValue(item.ProductId.Value, out var product))
             {
                 var priorStock = product.CurrentStock;
                 product.CurrentStock += remainingQty;
@@ -553,6 +627,15 @@ public sealed class BillingService(
             {
                 customer.LoyaltyPoints = Math.Max(0m, Math.Round(
                     customer.LoyaltyPoints + invoice.LoyaltyPointsRedeemed - invoice.LoyaltyPointsEarned, 2));
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(invoice.CouponCode))
+        {
+            var usedCoupon = await db.Coupons.FirstOrDefaultAsync(c => c.Code == invoice.CouponCode, ct);
+            if (usedCoupon is not null && usedCoupon.UsedCount > 0)
+            {
+                usedCoupon.UsedCount -= 1;
             }
         }
 
@@ -610,10 +693,10 @@ public sealed class BillingService(
         if (groupedReturns.Count == 0)
             throw new DomainException("Return quantity must be greater than zero.");
 
-        var productIds = invoice.Items.Select(x => x.ProductId).Distinct().ToList();
-        var products = await db.Products
-            .Where(p => productIds.Contains(p.Id))
-            .ToDictionaryAsync(p => p.Id, ct);
+        var productIds = invoice.Items.Where(x => x.ProductId.HasValue).Select(x => x.ProductId!.Value).Distinct().ToList();
+        var products = productIds.Count > 0
+            ? await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct)
+            : new Dictionary<Guid, Product>();
 
         decimal totalRefundValue = 0m;
         var reason = request.Reason.Trim();
@@ -638,7 +721,7 @@ public sealed class BillingService(
             invItem.ReturnedQuantity = Math.Min(invItem.Quantity, Math.Round(invItem.ReturnedQuantity + reqItem.Quantity, 3));
             totalRefundValue += lineRefund;
 
-            if (products.TryGetValue(invItem.ProductId, out var product))
+            if (invItem.ProductId.HasValue && products.TryGetValue(invItem.ProductId.Value, out var product))
             {
                 var priorStock = product.CurrentStock;
                 product.CurrentStock += reqItem.Quantity;
@@ -822,9 +905,10 @@ public sealed class BillingService(
     public async Task<(byte[] Content, string FileName)> GetInvoicePdfAsync(Guid id, CancellationToken ct = default)
     {
         var detail = await GetInvoiceByIdAsync(id, ct);
-        var productUnits = await db.Products
-            .Where(p => detail.Items.Select(i => i.ProductId).Contains(p.Id))
-            .ToDictionaryAsync(p => p.Id, p => p.Unit, ct);
+        var productIds = detail.Items.Where(i => i.ProductId.HasValue).Select(i => i.ProductId!.Value).Distinct().ToList();
+        var productUnits = productIds.Count > 0
+            ? await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Unit, ct)
+            : new Dictionary<Guid, string>();
 
         var pdfData = new InvoicePdfData(
             detail.BusinessName,
@@ -850,7 +934,7 @@ public sealed class BillingService(
                 i.ProductName,
                 i.HsnSac,
                 i.Quantity,
-                productUnits.GetValueOrDefault(i.ProductId, "PCS"),
+                i.ProductId.HasValue ? productUnits.GetValueOrDefault(i.ProductId.Value, "PCS") : "SVC",
                 i.UnitPrice,
                 i.DiscountAmount,
                 i.TaxRate,
@@ -860,10 +944,70 @@ public sealed class BillingService(
             detail.PaidAmount,
             detail.DueAmount,
             detail.ReturnedAmount,
-            detail.IsInterState);
+            detail.IsInterState,
+            detail.RoundOffAmount,
+            detail.CouponDiscountAmount,
+            detail.CouponCode);
 
         var bytes = pdfService.GenerateInvoicePdf(pdfData);
         return (bytes, $"{detail.InvoiceNumber}.pdf");
+    }
+
+    public async Task<EmailInvoicePdfResultDto> EmailInvoicePdfAsync(Guid id, EmailInvoicePdfRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var detail = await GetInvoiceByIdAsync(id, ct);
+
+        var recipientEmail = request.Email?.Trim();
+        if (string.IsNullOrWhiteSpace(recipientEmail) && detail.CustomerId.HasValue)
+        {
+            recipientEmail = await db.Customers
+                .AsNoTracking()
+                .Where(c => c.Id == detail.CustomerId.Value)
+                .Select(c => c.Email)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        if (string.IsNullOrWhiteSpace(recipientEmail))
+            throw new DomainException("Enter a recipient email address or save one on the customer profile.");
+
+        var (pdfBytes, fileName) = await GetInvoicePdfAsync(id, ct);
+
+        var customNote = string.IsNullOrWhiteSpace(request.Message) ? string.Empty : $"\n\nNote from store:\n{request.Message.Trim()}\n";
+        var subject = $"Invoice {detail.InvoiceNumber} from {detail.BusinessName}";
+        var body =
+            $"Hello {detail.CustomerName},\n\n" +
+            $"Please find attached your invoice {detail.InvoiceNumber} dated {detail.InvoiceDate:dd MMM yyyy} for ₹{detail.GrandTotal:N2}.\n" +
+            (detail.DueAmount > 0m ? $"Balance Due: ₹{detail.DueAmount:N2}\n" : $"Status: {detail.Status}\n") +
+            customNote +
+            $"\nRegards,\n{detail.BusinessName}\nPhone: {detail.BusinessPhone}";
+
+        if (emailSender is null)
+            throw new DomainException("Email delivery service is unavailable.");
+
+        await emailSender.SendWithAttachmentAsync(
+            recipientEmail.Trim(),
+            subject,
+            body,
+            pdfBytes,
+            fileName,
+            "application/pdf",
+            ct);
+
+        await auditService.LogAsync(
+            "InvoicePdfEmailed",
+            nameof(Invoice),
+            id.ToString(),
+            null,
+            new { detail.InvoiceNumber, RecipientEmail = recipientEmail.Trim(), SmtpConfigured = emailSender.IsConfigured },
+            businessId,
+            ct);
+
+        var msg = emailSender.IsConfigured
+            ? $"Invoice PDF sent to {recipientEmail.Trim()}."
+            : $"SMTP is not configured on this server; PDF email to {recipientEmail.Trim()} was logged in dev mode.";
+
+        return new EmailInvoicePdfResultDto(emailSender.IsConfigured, recipientEmail.Trim(), msg);
     }
 
     private async Task RestoreProductBatchesAsync(

@@ -823,14 +823,17 @@ public sealed class QuotationService(
                 ?? throw new NotFoundException("Selected customer not found.");
         }
 
-        var productIds = request.Items.Select(i => i.ProductId).Distinct().ToList();
+        if (request.Items.Any(i => !i.ProductId.HasValue))
+            throw new DomainException("Quotations currently support catalog inventory products only.");
+
+        var productIds = request.Items.Where(i => i.ProductId.HasValue).Select(i => i.ProductId!.Value).Distinct().ToList();
         var products = await db.Products.Where(p => productIds.Contains(p.Id) && p.IsActive).ToDictionaryAsync(p => p.Id, ct);
         if (products.Count != productIds.Count)
             throw new DomainException("One or more quotation products were not found.");
 
         var calcInputs = request.Items.Select(reqItem =>
         {
-            var prod = products[reqItem.ProductId];
+            var prod = products[reqItem.ProductId!.Value];
             return new LineCalcInput(prod.Id, prod.Name, prod.HsnSacCode, reqItem.Quantity, prod.SellingPrice, reqItem.DiscountAmount, prod.TaxRate);
         }).ToList();
 
@@ -863,7 +866,7 @@ public sealed class QuotationService(
             {
                 BusinessId = businessId,
                 QuotationId = quote.Id,
-                ProductId = line.ProductId,
+                ProductId = line.ProductId!.Value,
                 ProductNameSnapshot = line.ProductName,
                 Quantity = line.Quantity,
                 UnitPrice = line.UnitPrice,

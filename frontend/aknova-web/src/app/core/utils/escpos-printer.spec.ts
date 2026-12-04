@@ -17,11 +17,14 @@ describe('escpos-printer', () => {
       taxLabel: 'GST',
       invoiceFooterNote: 'Visit again!',
       customerName: 'Asha',
-      subtotal: 100,
-      discountAmount: 0,
+      subtotal: 150.6,
+      discountAmount: 10,
+      couponCode: 'FEST10',
+      couponDiscountAmount: 10,
       taxAmount: 18,
-      grandTotal: 118,
-      paidAmount: 118,
+      roundOffAmount: 0.4,
+      grandTotal: 159,
+      paidAmount: 159,
       dueAmount: 0,
       items: [
         {
@@ -34,9 +37,20 @@ describe('escpos-printer', () => {
           taxRate: 18,
           taxAmount: 18,
           lineTotal: 118
+        },
+        {
+          id: 'i-2',
+          productId: null,
+          productName: 'Home Delivery',
+          quantity: 1,
+          unitPrice: 50.6,
+          discountAmount: 0,
+          taxRate: 0,
+          taxAmount: 0,
+          lineTotal: 50.6
         }
       ],
-      payments: [{ id: 'pay-1', paymentMethod: 'Cash', amount: 118, paidAt: '2026-12-04T10:00:00Z' }]
+      payments: [{ id: 'pay-1', paymentMethod: 'Cash', amount: 159, paidAt: '2026-12-04T10:00:00Z' }]
     };
 
     const bytes = encodeEscPosReceipt(inv, true);
@@ -49,6 +63,9 @@ describe('escpos-printer', () => {
     expect(decoded).toContain('AKNOVA Mart');
     expect(decoded).toContain('INV-2026-0001');
     expect(decoded).toContain('Basmati Rice 1KG');
+    expect(decoded).toContain('Home Delivery');
+    expect(decoded).toContain('Coupon (FEST10):');
+    expect(decoded).toContain('Round Off:');
     expect(decoded).toContain('GRAND TOTAL:');
   });
 });

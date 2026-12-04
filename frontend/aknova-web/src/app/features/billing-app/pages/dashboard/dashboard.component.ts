@@ -1,8 +1,8 @@
-import { Component, OnInit, effect, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { LucideAngularModule, ShoppingCart, AlertTriangle, TrendingUp, Receipt, Package, Users, BarChart3, Boxes, Sparkles } from 'lucide-angular';
+import { LucideAngularModule, ShoppingCart, AlertTriangle, TrendingUp, Receipt, Package, Users, BarChart3, Boxes, Sparkles, Target } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
@@ -153,6 +153,49 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
         </div>
       </div>
 
+      <div class="card target-card">
+        <div class="target-head">
+          <div>
+            <span class="target-title"><lucide-icon [img]="Target" [size]="16" /> Monthly Sales Goal &amp; Outflow</span>
+            @if ((summary()!.monthlySalesTarget ?? 0) > 0) {
+              <small>
+                {{ summary()!.monthSales | inr:true }} achieved of {{ summary()!.monthlySalesTarget! | inr:true }} target
+                ({{ targetProgressPct() }}%)
+              </small>
+            } @else {
+              <small>Set a monthly revenue goal in Store Settings to track counter pace.</small>
+            }
+          </div>
+          <div class="target-stats">
+            <div class="target-stat">
+              <small>This Month Expenses</small>
+              <strong style="color:#b91c1c">{{ (summary()!.currentMonthExpenses ?? 0) | inr:true }}</strong>
+            </div>
+            @if ((summary()!.monthlySalesTarget ?? 0) > 0) {
+              <div class="target-stat">
+                <small>{{ summary()!.monthSales >= summary()!.monthlySalesTarget! ? 'Above Goal' : 'Remaining' }}</small>
+                <strong [style.color]="summary()!.monthSales >= summary()!.monthlySalesTarget! ? '#059669' : '#1e3a8a'">
+                  {{ Math.abs(summary()!.monthlySalesTarget! - summary()!.monthSales) | inr:true }}
+                </strong>
+              </div>
+            }
+            @if (auth.hasPermission('settings.edit')) {
+              <a routerLink="/app/settings" class="btn btn-outline btn-sm">
+                {{ (summary()!.monthlySalesTarget ?? 0) > 0 ? 'Update Goal' : 'Set Target' }}
+              </a>
+            }
+          </div>
+        </div>
+        @if ((summary()!.monthlySalesTarget ?? 0) > 0) {
+          <div class="target-track">
+            <div
+              class="target-fill"
+              [class.done]="targetProgressPct() >= 100"
+              [style.width.%]="Math.min(100, targetProgressPct())"></div>
+          </div>
+        }
+      </div>
+
       @if (aiInsights()) {
         <div class="card ai-dash-card">
           <div class="ai-dash-head">
@@ -299,6 +342,52 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 
       @media (max-width: 1024px) { grid-template-columns: repeat(2, 1fr); }
       @media (max-width: 560px) { grid-template-columns: 1fr; }
+    }
+
+    .target-card {
+      margin-bottom: 1.25rem;
+      padding: 1rem 1.15rem;
+    }
+    .target-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.85rem;
+      small { color: #64748b; font-size: 0.8rem; }
+    }
+    .target-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-weight: 700;
+      color: #0f172a;
+      font-size: 0.96rem;
+      margin-right: 0.5rem;
+    }
+    .target-stats {
+      display: flex;
+      align-items: center;
+      gap: 1.15rem;
+      flex-wrap: wrap;
+    }
+    .target-stat {
+      small { display: block; font-size: 0.72rem; color: #64748b; }
+      strong { font-size: 1rem; }
+    }
+    .target-track {
+      margin-top: 0.75rem;
+      height: 10px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      overflow: hidden;
+    }
+    .target-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #1e3a8a, #7c3aed);
+      border-radius: 999px;
+      transition: width 0.3s ease;
+      &.done { background: linear-gradient(90deg, #059669, #10b981); }
     }
 
     .quick-actions {
@@ -506,6 +595,15 @@ export class DashboardComponent implements OnInit {
   readonly BarChart3 = BarChart3;
   readonly Boxes = Boxes;
   readonly Sparkles = Sparkles;
+  readonly Target = Target;
+  readonly Math = Math;
+
+  readonly targetProgressPct = computed(() => {
+    const s = this.summary();
+    const target = s?.monthlySalesTarget ?? 0;
+    if (!s || target <= 0) return 0;
+    return Math.round((s.monthSales / target) * 100);
+  });
 
   constructor() {
     effect(() => {

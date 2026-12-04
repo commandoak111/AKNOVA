@@ -114,9 +114,12 @@ public sealed record StockTransactionDto(
 );
 
 public sealed record CreateInvoiceItemRequest(
-    [Required] Guid ProductId,
+    Guid? ProductId,
     [Range(0.001, 100000)] decimal Quantity,
-    [Range(0, 10000000)] decimal DiscountAmount = 0
+    [Range(0, 10000000)] decimal DiscountAmount = 0,
+    [MaxLength(160)] string? CustomName = null,
+    [Range(0, 10000000)] decimal? UnitPrice = null,
+    [Range(0, 100)] decimal? TaxRate = null
 );
 
 public sealed record CreateInvoicePaymentRequest(
@@ -133,7 +136,8 @@ public sealed record CreateInvoiceRequest(
     IReadOnlyList<CreateInvoicePaymentRequest> Payments,
     [Range(0, 1000000)] decimal RedeemLoyaltyPoints = 0m,
     [MaxLength(20)] string? ManagerPin = null,
-    Guid? BranchId = null
+    Guid? BranchId = null,
+    [MaxLength(30)] string? CouponCode = null
 );
 
 public sealed record CancelInvoiceRequest(
@@ -152,7 +156,7 @@ public sealed record ReturnInvoiceRequest(
 
 public sealed record InvoiceItemDto(
     Guid Id,
-    Guid ProductId,
+    Guid? ProductId,
     string ProductName,
     string? HsnSac,
     decimal Quantity,
@@ -189,7 +193,10 @@ public sealed record InvoiceSummaryDto(
     Guid? CustomerId = null,
     decimal ReturnedAmount = 0m,
     Guid? BranchId = null,
-    string? BranchName = null
+    string? BranchName = null,
+    decimal RoundOffAmount = 0m,
+    decimal CouponDiscountAmount = 0m,
+    string? CouponCode = null
 );
 
 public sealed record InvoiceDetailDto(
@@ -233,7 +240,21 @@ public sealed record InvoiceDetailDto(
     string? Irn = null,
     string? AckNumber = null,
     string? SignedQrPayload = null,
-    string? EWayBillNumber = null
+    string? EWayBillNumber = null,
+    decimal RoundOffAmount = 0m,
+    string? CouponCode = null,
+    decimal CouponDiscountAmount = 0m
+);
+
+public sealed record EmailInvoicePdfRequest(
+    [EmailAddress, MaxLength(180)] string? Email = null,
+    [MaxLength(300)] string? Message = null
+);
+
+public sealed record EmailInvoicePdfResultDto(
+    bool DeliveredViaSmtp,
+    string RecipientEmail,
+    string Message
 );
 
 public sealed record AttachEWayBillRequest(
@@ -253,7 +274,61 @@ public sealed record DashboardSummaryDto(
     decimal TotalPendingDues = 0m,
     int PendingDueCustomers = 0,
     int ExpiringSoonCount = 0,
-    IReadOnlyList<ProductDto>? ExpiringProducts = null
+    IReadOnlyList<ProductDto>? ExpiringProducts = null,
+    decimal? MonthlySalesTarget = null,
+    decimal CurrentMonthExpenses = 0m
+);
+
+public sealed record DashboardAlertDto(
+    string Id,
+    string Severity,
+    string Category,
+    string Title,
+    string Description,
+    string Route,
+    DateTime? OccurredAtUtc = null
+);
+
+public sealed record CouponDto(
+    Guid Id,
+    string Code,
+    string Title,
+    string DiscountType,
+    decimal DiscountValue,
+    decimal MinOrderAmount,
+    decimal? MaxDiscountAmount,
+    DateOnly? ValidFrom,
+    DateOnly? ValidUntil,
+    int? UsageLimit,
+    int UsedCount,
+    bool IsActive,
+    DateTime CreatedAt
+);
+
+public sealed record SaveCouponRequest(
+    [Required, MaxLength(30)] string Code,
+    [Required, MaxLength(120)] string Title,
+    [Required, MaxLength(16)] string DiscountType,
+    [Range(0.01, 10000000)] decimal DiscountValue,
+    [Range(0, 10000000)] decimal MinOrderAmount = 0m,
+    [Range(0, 10000000)] decimal? MaxDiscountAmount = null,
+    DateOnly? ValidFrom = null,
+    DateOnly? ValidUntil = null,
+    [Range(1, 1000000)] int? UsageLimit = null,
+    bool IsActive = true
+);
+
+public sealed record ValidateCouponRequest(
+    [Required, MaxLength(30)] string Code,
+    [Range(0, 100000000)] decimal OrderAmount
+);
+
+public sealed record ValidateCouponResultDto(
+    bool IsValid,
+    string Code,
+    string Title,
+    decimal DiscountAmount,
+    string Message
 );
 
 public sealed record StarterPackDto(

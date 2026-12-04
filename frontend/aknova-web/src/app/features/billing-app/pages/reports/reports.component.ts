@@ -331,6 +331,27 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
           }
         </div>
 
+        <div class="card">
+          <h2>Expense Breakdown by Category</h2>
+          @if ((report()!.expenseCategoryBreakdown ?? []).length === 0) {
+            <p class="empty">No expenses recorded in this period.</p>
+          } @else {
+            <div class="mix-bars">
+              @for (exp of report()!.expenseCategoryBreakdown!; track exp.category) {
+                <div class="mix-item">
+                  <div class="mix-head">
+                    <strong>{{ exp.category }} <small>({{ exp.count }} entries)</small></strong>
+                    <span>{{ exp.amount | inr:true }} ({{ exp.sharePercent }}%)</span>
+                  </div>
+                  <div class="mix-track">
+                    <div class="mix-fill" [style.width.%]="exp.sharePercent" style="background:linear-gradient(90deg, #b91c1c, #f97316)"></div>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+
         @if (report()!.creditAgeing) {
           <div class="card full-span">
             <h2>Customer Credit Ageing (Total Pending Udhaar across {{ report()!.creditAgeing!.customersWithDue }} customer(s))</h2>

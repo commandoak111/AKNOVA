@@ -83,8 +83,16 @@ export function encodeEscPosReceipt(invoice: InvoiceDetail, openDrawer = false):
   if (invoice.discountAmount > 0) {
     text(padRow('Discount:', `-Rs.${invoice.discountAmount.toFixed(2)}`));
   }
+  if ((invoice.couponDiscountAmount ?? 0) > 0) {
+    text(padRow(`Coupon (${invoice.couponCode || 'PROMO'}):`, `-Rs.${(invoice.couponDiscountAmount ?? 0).toFixed(2)}`));
+  }
   if (invoice.taxAmount > 0) {
     text(padRow(`${invoice.taxLabel}:`, `Rs.${invoice.taxAmount.toFixed(2)}`));
+  }
+  if ((invoice.roundOffAmount ?? 0) !== 0) {
+    const r = invoice.roundOffAmount ?? 0;
+    const sign = r > 0 ? '+' : '-';
+    text(padRow('Round Off:', `${sign}Rs.${Math.abs(r).toFixed(2)}`));
   }
   push(0x1b, 0x45, 0x01);
   push(0x1d, 0x21, 0x01);

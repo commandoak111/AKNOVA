@@ -18,10 +18,13 @@ import {
   Category,
   CheckoutOrder,
   CounterRosterUser,
+  Coupon,
   CurrentShiftSummary,
   Customer,
+  DashboardAlert,
   DashboardSummary,
   DueReminderBatchResult,
+  EmailInvoicePdfResult,
   Expense,
   ExpenseCategory,
   InvoiceDetail,
@@ -46,7 +49,8 @@ import {
   Supplier,
   TenantSubscription,
   TenantUser,
-  UserSeatUsage
+  UserSeatUsage,
+  ValidateCouponResult
 } from '../models/api.models';
 
 interface CacheEntry<T> {
@@ -115,6 +119,12 @@ export class BillingApiService {
       () => this.http.get<DashboardSummary>(`${this.api}/dashboard`, { params }),
       15_000
     );
+  }
+
+  getDashboardAlerts(branchId = ''): Observable<DashboardAlert[]> {
+    let params = new HttpParams();
+    if (branchId) params = params.set('branchId', branchId);
+    return this.http.get<DashboardAlert[]>(`${this.api}/dashboard/alerts`, { params });
   }
 
   getBusinessSettings(): Observable<BusinessSettings> {
@@ -263,11 +273,19 @@ export class BillingApiService {
     customerId?: string | null;
     invoiceDiscountAmount: number;
     notes?: string;
-    items: { productId: string; quantity: number; discountAmount: number }[];
+    items: {
+      productId?: string | null;
+      quantity: number;
+      discountAmount: number;
+      customName?: string | null;
+      unitPrice?: number | null;
+      taxRate?: number | null;
+    }[];
     payments: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[];
     redeemLoyaltyPoints?: number;
     managerPin?: string;
     branchId?: string | null;
+    couponCode?: string | null;
   }): Observable<InvoiceDetail> {
     return this.invalidateOnSuccess(
       this.http.post<InvoiceDetail>(`${this.api}/invoices`, payload),
@@ -275,6 +293,10 @@ export class BillingApiService {
       'customers',
       'dashboard'
     );
+  }
+
+  emailInvoicePdf(id: string, payload: { email?: string | null; message?: string | null }): Observable<EmailInvoicePdfResult> {
+    return this.http.post<EmailInvoicePdfResult>(`${this.api}/invoices/${id}/email-pdf`, payload);
   }
 
   getPublicReceipt(token: string): Observable<InvoiceDetail> {
@@ -773,6 +795,27 @@ export class BillingApiService {
 
   downloadTransferChallanPdf(id: string): Observable<Blob> {
     return this.http.get(`${this.api}/branches/transfers/${id}/challan-pdf`, { responseType: 'blob' });
+  }
+
+  // Coupons & Promo Codes
+  getCoupons(): Observable<Coupon[]> {
+    return this.http.get<Coupon[]>(`${this.api}/coupons`);
+  }
+
+  createCoupon(payload: Record<string, unknown>): Observable<Coupon> {
+    return this.http.post<Coupon>(`${this.api}/coupons`, payload);
+  }
+
+  updateCoupon(id: string, payload: Record<string, unknown>): Observable<Coupon> {
+    return this.http.put<Coupon>(`${this.api}/coupons/${id}`, payload);
+  }
+
+  deleteCoupon(id: string): Observable<void> {
+    return this.http.delete<void>(`${this.api}/coupons/${id}`);
+  }
+
+  validateCoupon(code: string, orderAmount: number): Observable<ValidateCouponResult> {
+    return this.http.post<ValidateCouponResult>(`${this.api}/coupons/validate`, { code, orderAmount });
   }
 }
 

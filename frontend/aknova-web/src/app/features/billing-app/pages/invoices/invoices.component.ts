@@ -1,7 +1,7 @@
 import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, Search, Eye, Printer, FileDown, Ban, X, MessageCircle, CalendarCheck, FileText, ScrollText, RefreshCw, Wallet, RotateCcw } from 'lucide-angular';
+import { LucideAngularModule, Search, Eye, Printer, FileDown, Ban, X, MessageCircle, CalendarCheck, FileText, ScrollText, RefreshCw, Wallet, RotateCcw, Mail } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
@@ -148,6 +148,9 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
                     <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Download PDF" (click)="downloadPdf(inv.id, inv.invoiceNumber)">
                       <lucide-icon [img]="FileDown" [size]="15" />
                     </button>
+                    <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Email Invoice PDF" (click)="openEmailModal(inv.id, inv.invoiceNumber, inv.customerId)">
+                      <lucide-icon [img]="Mail" [size]="15" />
+                    </button>
                     @if (inv.status !== 'Cancelled' && canCancel) {
                       <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Return Items (Partial)" (click)="openReturn(inv)">
                         <lucide-icon [img]="RotateCcw" [size]="15" />
@@ -190,6 +193,9 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
           </button>
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Download PDF" (click)="downloadPdf(selectedInvoice()!.id, selectedInvoice()!.invoiceNumber)">
             <lucide-icon [img]="FileDown" [size]="16" />
+          </button>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Email PDF Receipt" (click)="openEmailModal(selectedInvoice()!.id, selectedInvoice()!.invoiceNumber, selectedInvoice()!.customerId)">
+            <lucide-icon [img]="Mail" [size]="16" />
           </button>
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Share Bill on WhatsApp" (click)="shareOnWhatsApp()">
             <lucide-icon [img]="MessageCircle" [size]="16" />
@@ -383,6 +389,43 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
         }
       </ng-container>
     </app-modal>
+
+    <app-modal
+      [open]="emailModalOpen()"
+      [title]="'Email Invoice PDF — #' + emailTargetInvoiceNo()"
+      subtitle="Sends the PDF tax/retail invoice as an email attachment."
+      maxWidth="460px"
+      (closed)="emailModalOpen.set(false)">
+      <form id="emailPdfForm" (ngSubmit)="submitEmailPdf()">
+        <div class="form-group">
+          <label>Recipient Email *</label>
+          <input
+            type="email"
+            required
+            class="form-control"
+            placeholder="customer@example.com"
+            [ngModel]="emailRecipient()"
+            (ngModelChange)="emailRecipient.set($event)"
+            name="emailRecipient" />
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label>Custom Note (Optional)</label>
+          <textarea
+            rows="2"
+            class="form-control"
+            placeholder="Thank you for your business!"
+            [ngModel]="emailMessage()"
+            (ngModelChange)="emailMessage.set($event)"
+            name="emailMessage"></textarea>
+        </div>
+      </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="emailModalOpen.set(false)">Cancel</button>
+        <button type="submit" form="emailPdfForm" class="btn btn-primary" [disabled]="sendingEmail()">
+          {{ sendingEmail() ? 'Sending...' : 'Send Invoice PDF' }}
+        </button>
+      </ng-container>
+    </app-modal>
   `,
   styles: [`
     .page-head { margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; color: #0f172a; } p { margin: 0; color: #64748b; } }
@@ -516,6 +559,14 @@ export class InvoicesComponent implements OnInit {
   readonly RefreshCw = RefreshCw;
   readonly Wallet = Wallet;
   readonly RotateCcw = RotateCcw;
+  readonly Mail = Mail;
+
+  readonly emailModalOpen = signal(false);
+  readonly emailTargetInvoiceId = signal<string | null>(null);
+  readonly emailTargetInvoiceNo = signal('');
+  readonly emailRecipient = signal('');
+  readonly emailMessage = signal('');
+  readonly sendingEmail = signal(false);
 
   get canCancel(): boolean {
     return this.auth.hasPermission('invoices.edit');
@@ -772,6 +823,48 @@ export class InvoicesComponent implements OnInit {
       a.download = `${invoiceNumber}.pdf`;
       a.click();
       URL.revokeObjectURL(url);
+    });
+  }
+
+  openEmailModal(id: string, invoiceNumber: string, customerId?: string | null): void {
+    this.emailTargetInvoiceId.set(id);
+    this.emailTargetInvoiceNo.set(invoiceNumber);
+    this.emailRecipient.set('');
+    this.emailMessage.set('');
+    this.emailModalOpen.set(true);
+
+    if (customerId) {
+      this.api.getCustomers().subscribe({
+        next: (customers) => {
+          const match = customers.find((c) => c.id === customerId);
+          if (match?.email && !this.emailRecipient()) {
+            this.emailRecipient.set(match.email);
+          }
+        },
+        error: () => {}
+      });
+    }
+  }
+
+  submitEmailPdf(): void {
+    const id = this.emailTargetInvoiceId();
+    const email = this.emailRecipient().trim();
+    if (!id || !email || this.sendingEmail()) {
+      this.toast.error('Email required', 'Enter a valid recipient email address.');
+      return;
+    }
+
+    this.sendingEmail.set(true);
+    this.api.emailInvoicePdf(id, { email, message: this.emailMessage().trim() || undefined }).subscribe({
+      next: (res) => {
+        this.sendingEmail.set(false);
+        this.emailModalOpen.set(false);
+        this.toast.success(res.deliveredViaSmtp ? 'Invoice Emailed' : 'Email Logged (Dev Mode)', res.message);
+      },
+      error: (err) => {
+        this.sendingEmail.set(false);
+        this.toast.error('Email failed', extractApiError(err, 'Could not email invoice PDF.'));
+      }
     });
   }
 }

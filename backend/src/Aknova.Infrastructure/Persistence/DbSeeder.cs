@@ -446,7 +446,7 @@ public static class DbSeeder
                 db.StockTransactions.Add(new StockTransaction
                 {
                     BusinessId = business.Id,
-                    ProductId = line.ProductId,
+                    ProductId = line.ProductId!.Value,
                     CreatedByUserId = bill.Actor.Id,
                     TransactionType = StockTransactionType.Sale,
                     QuantityDelta = -line.Quantity,
@@ -461,7 +461,7 @@ public static class DbSeeder
                     db.StockTransactions.Add(new StockTransaction
                     {
                         BusinessId = business.Id,
-                        ProductId = line.ProductId,
+                        ProductId = line.ProductId!.Value,
                         CreatedByUserId = managerUser.Id,
                         TransactionType = StockTransactionType.SaleCancellation,
                         QuantityDelta = line.Quantity,

@@ -63,6 +63,12 @@ export const BILLING_APP_ROUTES: Routes = [
         title: 'Quotations — AKNOVA'
       },
       {
+        path: 'coupons',
+        canActivate: [permissionGuard('pos.view')],
+        loadComponent: () => import('./pages/coupons/coupons.component').then((m) => m.CouponsComponent),
+        title: 'Coupons & Promo Codes — AKNOVA'
+      },
+      {
         path: 'purchases',
         canActivate: [permissionGuard('purchases.view')],
         loadComponent: () => import('./pages/purchases/purchases.component').then((m) => m.PurchasesComponent),

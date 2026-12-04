@@ -40,6 +40,7 @@ internal static class EntityConfigurations
             b.Property(x => x.LoyaltyPointValue).HasPrecision(10, 2);
             b.Property(x => x.MaxCashierDiscountPercent).HasPrecision(5, 2);
             b.Property(x => x.ManagerOverridePin).HasMaxLength(20);
+            b.Property(x => x.MonthlySalesTarget).HasPrecision(18, 2);
             b.HasIndex(x => x.BusinessId).IsUnique();
             b.HasOne(x => x.Business)
                 .WithOne(x => x.Settings)
@@ -175,6 +176,9 @@ internal static class EntityConfigurations
             b.Property(x => x.LoyaltyPointsEarned).HasPrecision(18, 2);
             b.Property(x => x.LoyaltyPointsRedeemed).HasPrecision(18, 2);
             b.Property(x => x.LoyaltyDiscountAmount).HasPrecision(18, 2);
+            b.Property(x => x.RoundOffAmount).HasPrecision(18, 2);
+            b.Property(x => x.CouponCode).HasMaxLength(30);
+            b.Property(x => x.CouponDiscountAmount).HasPrecision(18, 2);
             b.Property(x => x.Notes).HasMaxLength(500);
             b.Property(x => x.CancellationReason).HasMaxLength(400);
             b.Property(x => x.Irn).HasMaxLength(80);
@@ -575,6 +579,18 @@ internal static class EntityConfigurations
             b.HasIndex(x => new { x.BusinessId, x.OccurredAt });
             b.HasIndex(x => new { x.BusinessId, x.BranchId, x.OccurredAt });
             b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Coupon>(b =>
+        {
+            b.Property(x => x.Code).HasMaxLength(30).IsRequired();
+            b.Property(x => x.Title).HasMaxLength(120).IsRequired();
+            b.Property(x => x.DiscountType).HasMaxLength(16).IsRequired();
+            b.Property(x => x.DiscountValue).HasPrecision(18, 2);
+            b.Property(x => x.MinOrderAmount).HasPrecision(18, 2);
+            b.Property(x => x.MaxDiscountAmount).HasPrecision(18, 2);
+            b.HasIndex(x => new { x.BusinessId, x.Code }).IsUnique();
+            b.HasIndex(x => new { x.BusinessId, x.IsActive });
         });
     }
 }

@@ -16,7 +16,15 @@ export interface OfflineQueuedInvoice {
     notes?: string;
     redeemLoyaltyPoints?: number;
     managerPin?: string;
-    items: { productId: string; quantity: number; discountAmount: number }[];
+    couponCode?: string | null;
+    items: {
+      productId?: string | null;
+      quantity: number;
+      discountAmount: number;
+      customName?: string | null;
+      unitPrice?: number | null;
+      taxRate?: number | null;
+    }[];
     payments: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[];
   };
   previewSummary: {

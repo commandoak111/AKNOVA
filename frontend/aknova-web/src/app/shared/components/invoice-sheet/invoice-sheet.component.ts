@@ -66,11 +66,17 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
             @if (invoice.discountAmount > 0) {
               <div><span>Discount</span><span>-{{ invoice.discountAmount | inr:true }}</span></div>
             }
+            @if ((invoice.couponDiscountAmount ?? 0) > 0) {
+              <div><span>Coupon ({{ invoice.couponCode }})</span><span>-{{ invoice.couponDiscountAmount | inr:true }}</span></div>
+            }
             @if ((invoice.loyaltyDiscountAmount ?? 0) > 0) {
               <div><span>Loyalty ({{ invoice.loyaltyPointsRedeemed ?? 0 }} pts)</span><span>-{{ invoice.loyaltyDiscountAmount | inr:true }}</span></div>
             }
             @if (invoice.taxAmount > 0) {
               <div><span>{{ invoice.isInterState ? 'IGST (Inter-State)' : invoice.taxLabel }}</span><span>{{ invoice.taxAmount | inr:true }}</span></div>
+            }
+            @if ((invoice.roundOffAmount ?? 0) !== 0) {
+              <div><span>Round Off</span><span>{{ (invoice.roundOffAmount ?? 0) > 0 ? '+' : '' }}{{ invoice.roundOffAmount | inr:true }}</span></div>
             }
             <div class="t-grand"><span>TOTAL</span><span>{{ invoice.grandTotal | inr:true }}</span></div>
             @if ((invoice.loyaltyPointsEarned ?? 0) > 0) {
@@ -201,10 +207,16 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
             <div class="totals-box">
               <div><span>Subtotal</span><span>{{ invoice.subtotal | inr:true }}</span></div>
               <div><span>Discount</span><span>-{{ invoice.discountAmount | inr:true }}</span></div>
+              @if ((invoice.couponDiscountAmount ?? 0) > 0) {
+                <div class="paid-row" style="color:#047857"><span>Coupon ({{ invoice.couponCode }})</span><span>-{{ invoice.couponDiscountAmount | inr:true }}</span></div>
+              }
               @if ((invoice.loyaltyDiscountAmount ?? 0) > 0) {
                 <div><span>Loyalty ({{ invoice.loyaltyPointsRedeemed ?? 0 }} pts)</span><span>-{{ invoice.loyaltyDiscountAmount | inr:true }}</span></div>
               }
               <div><span>{{ invoice.isInterState ? 'IGST (Inter-State)' : invoice.taxLabel }}</span><span>{{ invoice.taxAmount | inr:true }}</span></div>
+              @if ((invoice.roundOffAmount ?? 0) !== 0) {
+                <div class="paid-row"><span>Round Off</span><span>{{ (invoice.roundOffAmount ?? 0) > 0 ? '+' : '' }}{{ invoice.roundOffAmount | inr:true }}</span></div>
+              }
               <div class="grand"><span>Grand Total</span><span>{{ invoice.grandTotal | inr:true }}</span></div>
               @if ((invoice.loyaltyPointsEarned ?? 0) > 0) {
                 <div class="paid-row" style="color:#047857"><span>Loyalty Earned</span><span>+{{ invoice.loyaltyPointsEarned }} pts</span></div>

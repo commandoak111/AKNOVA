@@ -78,7 +78,7 @@ public sealed class GstComplianceService(IAppDbContext db, ITenantContext tenant
             .OrderBy(i => i.InvoiceDate)
             .ToListAsync(ct);
 
-        var prodIds = invoices.SelectMany(i => i.Items).Select(x => x.ProductId).Distinct().ToList();
+        var prodIds = invoices.SelectMany(i => i.Items).Where(x => x.ProductId.HasValue).Select(x => x.ProductId!.Value).Distinct().ToList();
         var units = await db.Products.AsNoTracking()
             .Where(p => prodIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.Unit, ct);
@@ -258,7 +258,7 @@ public sealed class GstComplianceService(IAppDbContext db, ITenantContext tenant
                     return new
                     {
                         Hsn = string.IsNullOrWhiteSpace(x.HsnSacSnapshot) ? "UNSPECIFIED" : x.HsnSacSnapshot.Trim(),
-                        Unit = resolved.ProductUnits.GetValueOrDefault(x.ProductId, "PCS"),
+                        Unit = x.ProductId.HasValue ? resolved.ProductUnits.GetValueOrDefault(x.ProductId.Value, "PCS") : "SVC",
                         x.TaxRate,
                         Qty = netQty,
                         Val = netTot,

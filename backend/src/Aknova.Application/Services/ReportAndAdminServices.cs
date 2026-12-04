@@ -356,7 +356,7 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var paid = invoices.Where(i => i.Status != InvoiceStatus.Cancelled).ToList();
         var cancelledCount = invoices.Count(i => i.Status == InvoiceStatus.Cancelled);
 
-        var soldProductIds = paid.SelectMany(i => i.Items).Select(it => it.ProductId).Distinct().ToList();
+        var soldProductIds = paid.SelectMany(i => i.Items).Where(it => it.ProductId.HasValue).Select(it => it.ProductId!.Value).Distinct().ToList();
         var productLookup = await db.Products
             .AsNoTracking()
             .Include(p => p.Category)
@@ -388,7 +388,7 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             .ToList();
 
         var cogs = Math.Round(
-            activeItems.Sum(it => it.NetQty * costLookup.GetValueOrDefault(it.ProductId, 0m)),
+            activeItems.Sum(it => it.NetQty * (it.ProductId.HasValue ? costLookup.GetValueOrDefault(it.ProductId.Value, 0m) : 0m)),
             2,
             MidpointRounding.AwayFromZero);
 
@@ -449,11 +449,21 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var expensesInPeriod = await db.Expenses
             .Where(e => e.ExpenseDate >= startUtc && e.ExpenseDate < endUtc
                 && (!effectiveBranchId.HasValue || e.BranchId == effectiveBranchId.Value || (isDefaultBranch && e.BranchId == null)))
-            .Select(e => new { e.Amount, e.PaymentMethod })
+            .Select(e => new { e.Amount, e.PaymentMethod, e.Category })
             .ToListAsync(ct);
 
         var totalExpenses = Math.Round(expensesInPeriod.Sum(e => e.Amount), 2);
         var cashExpenses = Math.Round(expensesInPeriod.Where(e => e.PaymentMethod == PaymentMethod.Cash).Sum(e => e.Amount), 2);
+        var expenseCategoryBreakdown = expensesInPeriod
+            .GroupBy(e => e.Category.ToString())
+            .Select(g =>
+            {
+                var amt = Math.Round(g.Sum(x => x.Amount), 2);
+                var share = totalExpenses > 0m ? Math.Round(amt * 100m / totalExpenses, 1) : 0m;
+                return new ExpenseCategoryBreakdownDto(g.Key, amt, g.Count(), share);
+            })
+            .OrderByDescending(x => x.Amount)
+            .ToList();
         var netGstPayable = Math.Round(totalTax - purchaseItc, 2);
         var netProfitAfterExpenses = Math.Round(estimatedProfit - totalExpenses, 2);
 
@@ -474,9 +484,9 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             .ToList();
 
         var categoryBreakdown = activeItems
-            .GroupBy(it => productLookup.TryGetValue(it.ProductId, out var meta)
+            .GroupBy(it => it.ProductId.HasValue && productLookup.TryGetValue(it.ProductId.Value, out var meta)
                 ? new { meta.CategoryId, meta.CategoryName }
-                : new { CategoryId = Guid.Empty, CategoryName = "Uncategorized" })
+                : new { CategoryId = Guid.Empty, CategoryName = it.ProductId.HasValue ? "Uncategorized" : "Services & Custom" })
             .Select(g => new CategoryBreakdownDto(
                 g.Key.CategoryId,
                 g.Key.CategoryName,
@@ -550,7 +560,8 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             cashierBreakdown,
             categoryBreakdown,
             ageing,
-            branchBreakdown);
+            branchBreakdown,
+            expenseCategoryBreakdown);
     }
 }
 

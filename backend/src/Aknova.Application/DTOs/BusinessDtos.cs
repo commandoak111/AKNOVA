@@ -27,7 +27,9 @@ public sealed record BusinessSettingsDto(
     decimal LoyaltyPointValue = 1m,
     decimal MaxCashierDiscountPercent = 10m,
     string? ManagerOverridePin = null,
-    bool AutoDueRemindersEnabled = false
+    bool AutoDueRemindersEnabled = false,
+    bool EnableAutoRoundOff = false,
+    decimal? MonthlySalesTarget = null
 );
 
 public sealed record UpdateBusinessSettingsRequest(
@@ -52,6 +54,8 @@ public sealed record UpdateBusinessSettingsRequest(
     [Range(0, 1000)] decimal LoyaltyPointValue = 1m,
     [Range(0, 100)] decimal MaxCashierDiscountPercent = 10m,
     [MaxLength(20)] string? ManagerOverridePin = null,
-    bool AutoDueRemindersEnabled = false
+    bool AutoDueRemindersEnabled = false,
+    bool EnableAutoRoundOff = false,
+    [Range(0, 1000000000)] decimal? MonthlySalesTarget = null
 );
 

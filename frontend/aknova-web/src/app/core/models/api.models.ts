@@ -76,6 +76,8 @@ export interface BusinessSettings {
   maxCashierDiscountPercent?: number;
   managerOverridePin?: string | null;
   autoDueRemindersEnabled?: boolean;
+  enableAutoRoundOff?: boolean;
+  monthlySalesTarget?: number | null;
 }
 
 export interface Category {
@@ -163,11 +165,14 @@ export interface InvoiceSummary {
   returnedAmount?: number;
   branchId?: string | null;
   branchName?: string | null;
+  roundOffAmount?: number;
+  couponDiscountAmount?: number;
+  couponCode?: string | null;
 }
 
 export interface InvoiceItem {
   id: string;
-  productId: string;
+  productId: string | null;
   productName: string;
   hsnSac?: string | null;
   quantity: number;
@@ -229,6 +234,49 @@ export interface InvoiceDetail {
   ackNumber?: string | null;
   signedQrPayload?: string | null;
   eWayBillNumber?: string | null;
+  roundOffAmount?: number;
+  couponCode?: string | null;
+  couponDiscountAmount?: number;
+}
+
+export interface DashboardAlert {
+  id: string;
+  severity: 'danger' | 'warning' | 'info' | string;
+  category: string;
+  title: string;
+  description: string;
+  route: string;
+  occurredAtUtc?: string | null;
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  title: string;
+  discountType: 'Percent' | 'Flat' | string;
+  discountValue: number;
+  minOrderAmount: number;
+  maxDiscountAmount?: number | null;
+  validFrom?: string | null;
+  validUntil?: string | null;
+  usageLimit?: number | null;
+  usedCount: number;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface ValidateCouponResult {
+  isValid: boolean;
+  code: string;
+  title: string;
+  discountAmount: number;
+  message: string;
+}
+
+export interface EmailInvoicePdfResult {
+  deliveredViaSmtp: boolean;
+  recipientEmail: string;
+  message: string;
 }
 
 export interface DashboardSummary {
@@ -245,6 +293,8 @@ export interface DashboardSummary {
   pendingDueCustomers: number;
   expiringSoonCount?: number;
   expiringProducts?: Product[];
+  monthlySalesTarget?: number | null;
+  currentMonthExpenses?: number;
 }
 
 export interface TenantUser {
@@ -401,7 +451,7 @@ export interface SalesReport {
   costOfGoodsSold: number;
   estimatedProfit: number;
   paymentBreakdown: { paymentMethod: string; amount: number; count: number }[];
-  topProducts: { productId: string; productName: string; quantitySold: number; revenue: number }[];
+  topProducts: { productId: string | null; productName: string; quantitySold: number; revenue: number }[];
   dailySeries: { date: string; invoiceCount: number; totalSales: number }[];
   taxBreakdown?: GstSlabBreakdown[];
   inputTaxCredit?: number;
@@ -413,6 +463,7 @@ export interface SalesReport {
   categoryBreakdown?: { categoryId: string; categoryName: string; quantitySold: number; revenue: number }[];
   creditAgeing?: { current0To30Days: number; days31To60: number; days61Plus: number; customersWithDue: number };
   branchBreakdown?: BranchSalesBreakdown[];
+  expenseCategoryBreakdown?: { category: string; amount: number; count: number; sharePercent: number }[];
 }
 
 export interface AuditLog {

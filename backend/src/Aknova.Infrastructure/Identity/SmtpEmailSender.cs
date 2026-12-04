@@ -22,6 +22,26 @@ public sealed class SmtpEmailSender(
         string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Development", StringComparison.OrdinalIgnoreCase);
 
     public async Task SendAsync(string toEmail, string subject, string textBody, CancellationToken ct = default)
+        => await SendInternalAsync(toEmail, subject, textBody, null, null, null, ct);
+
+    public async Task SendWithAttachmentAsync(
+        string toEmail,
+        string subject,
+        string textBody,
+        byte[] attachmentBytes,
+        string attachmentFileName,
+        string contentType = "application/pdf",
+        CancellationToken ct = default)
+        => await SendInternalAsync(toEmail, subject, textBody, attachmentBytes, attachmentFileName, contentType, ct);
+
+    private async Task SendInternalAsync(
+        string toEmail,
+        string subject,
+        string textBody,
+        byte[]? attachmentBytes,
+        string? attachmentFileName,
+        string? contentType,
+        CancellationToken ct)
     {
         if (!IsConfigured)
         {
@@ -45,6 +65,11 @@ public sealed class SmtpEmailSender(
             Subject = subject,
             Body = textBody
         };
+        if (attachmentBytes is { Length: > 0 } && !string.IsNullOrWhiteSpace(attachmentFileName))
+        {
+            var stream = new MemoryStream(attachmentBytes);
+            message.Attachments.Add(new Attachment(stream, attachmentFileName, contentType ?? "application/pdf"));
+        }
         using var client = new SmtpClient(_host, port)
         {
             EnableSsl = enableSsl,

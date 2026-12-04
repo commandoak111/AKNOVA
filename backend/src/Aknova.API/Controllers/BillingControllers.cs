@@ -102,6 +102,14 @@ public sealed class InvoicesController(IBillingService billingService) : Control
         [FromBody] AttachEWayBillRequest request,
         CancellationToken ct)
         => Ok(await billingService.AttachEWayBillAsync(id, request, ct));
+
+    [HttpPost("{id:guid}/email-pdf")]
+    [RequirePermission(RolePermissionCatalog.InvoicesView)]
+    public async Task<ActionResult<EmailInvoicePdfResultDto>> EmailPdf(
+        Guid id,
+        [FromBody] EmailInvoicePdfRequest request,
+        CancellationToken ct)
+        => Ok(await billingService.EmailInvoicePdfAsync(id, request, ct));
 }
 
 [ApiController]
@@ -112,5 +120,43 @@ public sealed class DashboardController(IDashboardService dashboardService) : Co
     [HttpGet]
     public async Task<ActionResult<DashboardSummaryDto>> GetSummary([FromQuery] Guid? branchId, CancellationToken ct)
         => Ok(await dashboardService.GetSummaryAsync(branchId, ct));
+
+    [HttpGet("alerts")]
+    public async Task<ActionResult<IReadOnlyList<DashboardAlertDto>>> GetAlerts([FromQuery] Guid? branchId, CancellationToken ct)
+        => Ok(await dashboardService.GetAlertsAsync(branchId, ct));
+}
+
+[ApiController]
+[Route("api/coupons")]
+[Authorize]
+public sealed class CouponsController(ICouponService couponService) : ControllerBase
+{
+    [HttpGet]
+    [RequirePermission(RolePermissionCatalog.PosView)]
+    public async Task<ActionResult<IReadOnlyList<CouponDto>>> GetAll(CancellationToken ct)
+        => Ok(await couponService.GetAllAsync(ct));
+
+    [HttpPost]
+    [RequirePermission(RolePermissionCatalog.PosEdit)]
+    public async Task<ActionResult<CouponDto>> Create([FromBody] SaveCouponRequest request, CancellationToken ct)
+        => Ok(await couponService.CreateAsync(request, ct));
+
+    [HttpPut("{id:guid}")]
+    [RequirePermission(RolePermissionCatalog.PosEdit)]
+    public async Task<ActionResult<CouponDto>> Update(Guid id, [FromBody] SaveCouponRequest request, CancellationToken ct)
+        => Ok(await couponService.UpdateAsync(id, request, ct));
+
+    [HttpDelete("{id:guid}")]
+    [RequirePermission(RolePermissionCatalog.PosEdit)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        await couponService.DeleteAsync(id, ct);
+        return NoContent();
+    }
+
+    [HttpPost("validate")]
+    [RequirePermission(RolePermissionCatalog.PosView)]
+    public async Task<ActionResult<ValidateCouponResultDto>> Validate([FromBody] ValidateCouponRequest request, CancellationToken ct)
+        => Ok(await couponService.ValidateAsync(request, ct));
 }
 

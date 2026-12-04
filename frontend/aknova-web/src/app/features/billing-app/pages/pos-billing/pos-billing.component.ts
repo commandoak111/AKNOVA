@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild, computed, effect, inject, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
@@ -31,7 +31,9 @@ import {
   Wifi,
   WifiOff,
   Scale,
-  KeyRound
+  KeyRound,
+  Mail,
+  TicketPercent
 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
@@ -49,7 +51,8 @@ import {
   Customer,
   InvoiceDetail,
   PaymentMethod,
-  Product
+  Product,
+  ValidateCouponResult
 } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
@@ -63,6 +66,8 @@ interface CartLine {
   product: Product;
   quantity: number;
   discountAmount: number;
+  isCustom?: boolean;
+  overrideUnitPrice?: number | null;
 }
 
 interface PaymentEntry {
@@ -271,18 +276,29 @@ interface HeldBill {
           </div>
         }
 
+        <div class="cart-toolbar" style="display:flex;justify-content:flex-end;margin-bottom:0.45rem">
+          <button type="button" class="btn btn-outline btn-sm" (click)="openCustomChargeModal()">
+            <lucide-icon [img]="Plus" [size]="14" />
+            <span>Custom Charge / Service</span>
+          </button>
+        </div>
+
         <div class="cart-lines">
           @for (line of cart(); track line.product.id) {
-            @let unitPrice = effectiveUnitPrice(line.product, line.quantity);
+            @let unitPrice = effectiveUnitPrice(line);
             @let lineNet = Math.max(0, line.quantity * unitPrice - line.discountAmount);
             <div class="cart-item">
               <div class="cart-item-info">
                 <strong>
                   {{ line.product.name }}
-                  @if (line.product.variantLabel) {
+                  @if (line.isCustom) {
+                    <span class="badge badge-purple" style="margin-left:0.3rem;font-size:0.65rem">Service</span>
+                  } @else if (line.overrideUnitPrice !== null && line.overrideUnitPrice !== undefined) {
+                    <span class="badge badge-warning" style="margin-left:0.3rem;font-size:0.65rem">Custom Rate</span>
+                  } @else if (line.product.variantLabel) {
                     <span class="badge badge-neutral" style="margin-left:0.3rem;font-size:0.65rem">{{ line.product.variantLabel }}</span>
                   }
-                  @if (unitPrice < line.product.sellingPrice) {
+                  @if (!line.isCustom && line.overrideUnitPrice == null && unitPrice < line.product.sellingPrice) {
                     <span class="badge badge-navy" style="margin-left:0.35rem;font-size:0.65rem">Wholesale</span>
                   }
                 </strong>
@@ -295,16 +311,29 @@ interface HeldBill {
                 <input
                   type="number"
                   min="0.01"
-                  [max]="line.product.currentStock"
+                  [max]="line.isCustom ? 100000 : line.product.currentStock"
                   [ngModel]="line.quantity"
                   (focus)="selectInputText($event)"
                   (ngModelChange)="setQty(line.product.id, $event)" />
                 <button type="button" appTooltip="Increase Quantity" (click)="changeQty(line.product.id, 1)">
                   <lucide-icon [img]="Plus" [size]="14" />
                 </button>
-                <button type="button" appTooltip="Read Weight from Serial Scale" (click)="readScaleQty(line.product.id)">
-                  <lucide-icon [img]="Scale" [size]="14" />
-                </button>
+                @if (!line.isCustom) {
+                  <button type="button" appTooltip="Read Weight from Serial Scale" (click)="readScaleQty(line.product.id)">
+                    <lucide-icon [img]="Scale" [size]="14" />
+                  </button>
+                }
+              </div>
+              <div class="disc-col" title="Custom unit rate override">
+                <small>Rate ₹</small>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  style="width:48px"
+                  [ngModel]="unitPrice"
+                  (focus)="selectInputText($event)"
+                  (ngModelChange)="setLineUnitPrice(line.product.id, $event)" />
               </div>
               <div class="disc-col">
                 <small>Disc ₹</small>
@@ -320,7 +349,7 @@ interface HeldBill {
               </button>
             </div>
           } @empty {
-            <div class="empty-cart">Click products on the left or scan a barcode (<kbd>F2</kbd>) to start billing.</div>
+            <div class="empty-cart">Click products on the left, scan barcode (<kbd>F2</kbd>), or add a Custom Charge.</div>
           }
         </div>
 
@@ -364,6 +393,38 @@ interface HeldBill {
               [ngModel]="invoiceNotes()"
               (ngModelChange)="invoiceNotes.set($event)" />
           </div>
+        </div>
+
+        <div class="coupon-bar">
+          @if (appliedCoupon()) {
+            <div class="coupon-applied">
+              <span>
+                <lucide-icon [img]="TicketPercent" [size]="14" />
+                <strong>{{ appliedCoupon()!.code }}</strong> — -{{ totals().couponDiscount | inr:true }} ({{ appliedCoupon()!.title }})
+              </span>
+              <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Remove Coupon" (click)="removeCoupon()">
+                <lucide-icon [img]="X" [size]="13" />
+              </button>
+            </div>
+          } @else {
+            <div class="coupon-entry">
+              <input
+                type="text"
+                class="form-control"
+                placeholder="Promo / Coupon code (e.g. FEST10)"
+                style="text-transform:uppercase"
+                [ngModel]="couponInput()"
+                (ngModelChange)="couponInput.set($event)"
+                (keydown.enter)="$event.preventDefault(); applyCouponCode()" />
+              <button
+                type="button"
+                class="btn btn-outline btn-sm"
+                [disabled]="validatingCoupon() || cart().length === 0 || !couponInput().trim()"
+                (click)="applyCouponCode()">
+                {{ validatingCoupon() ? 'Checking...' : 'Apply' }}
+              </button>
+            </div>
+          }
         </div>
 
         @if (cashierDiscountExceeded()) {
@@ -541,6 +602,9 @@ interface HeldBill {
         <div class="totals-summary">
           <div><span>Subtotal</span><span>{{ totals().subtotal | inr:true }}</span></div>
           <div><span>Discount</span><span>-{{ totals().manualDiscount | inr:true }}</span></div>
+          @if (totals().couponDiscount > 0) {
+            <div style="color:#047857"><span>Coupon ({{ appliedCoupon()?.code }})</span><span>-{{ totals().couponDiscount | inr:true }}</span></div>
+          }
           @if (totals().loyaltyDiscount > 0) {
             <div><span>Loyalty Redeemed ({{ redeemPoints() }} pts)</span><span>-{{ totals().loyaltyDiscount | inr:true }}</span></div>
           }
@@ -548,6 +612,9 @@ interface HeldBill {
             <span>{{ settings()?.taxLabel || 'Tax' }} {{ settings()?.isTaxInclusive ? '(Included)' : '' }}</span>
             <span>{{ totals().taxAmount | inr:true }}</span>
           </div>
+          @if (totals().roundOffAmount !== 0) {
+            <div><span>Round Off</span><span>{{ totals().roundOffAmount > 0 ? '+' : '' }}{{ totals().roundOffAmount | inr:true }}</span></div>
+          }
           <div class="grand"><span>Grand Total</span><span>{{ totals().grandTotal | inr:true }}</span></div>
         </div>
 
@@ -586,7 +653,7 @@ interface HeldBill {
       <div class="confirm-sale-box">
         <div class="confirm-items-list">
           @for (line of cart(); track line.product.id) {
-            @let unitPrice = effectiveUnitPrice(line.product, line.quantity);
+            @let unitPrice = effectiveUnitPrice(line);
             <div class="confirm-item-row">
               <span>{{ line.quantity }} × {{ line.product.name }}</span>
               <strong>{{ Math.max(0, (line.quantity * unitPrice) - line.discountAmount) | inr:true }}</strong>
@@ -808,6 +875,9 @@ interface HeldBill {
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Download PDF" (click)="downloadPdf()">
             <lucide-icon [img]="FileDown" [size]="16" />
           </button>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Email Invoice PDF" (click)="openPosEmailModal()">
+            <lucide-icon [img]="Mail" [size]="16" />
+          </button>
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Share Bill on WhatsApp" (click)="shareOnWhatsApp()">
             <lucide-icon [img]="MessageCircle" [size]="16" />
           </button>
@@ -817,6 +887,83 @@ interface HeldBill {
         </div>
         <app-invoice-sheet [invoice]="createdInvoice()" [thermalMode]="thermalPreview()" />
       }
+    </app-modal>
+
+    <!-- Custom Charge / Non-Inventory Service Modal -->
+    <app-modal
+      [open]="customChargeModalOpen()"
+      title="Add Custom Charge / Service Line"
+      subtitle="Adds delivery, installation, repair, or misc charge to the bill without affecting stock."
+      maxWidth="440px"
+      (closed)="customChargeModalOpen.set(false)">
+      <form id="customChargeForm" (ngSubmit)="addCustomChargeLine()">
+        <div class="form-group">
+          <label>Service / Charge Description *</label>
+          <input
+            type="text"
+            required
+            class="form-control"
+            placeholder="e.g. Home Delivery Fee / Alteration"
+            [ngModel]="customName()"
+            (ngModelChange)="customName.set($event)"
+            name="customName" />
+        </div>
+        <div class="bill-adjustments">
+          <div class="form-group">
+            <label>Quantity</label>
+            <input type="number" min="0.01" step="0.01" class="form-control" [ngModel]="customQty()" (ngModelChange)="customQty.set(+$event || 1)" name="customQty" />
+          </div>
+          <div class="form-group">
+            <label>Unit Rate (₹) *</label>
+            <input type="number" min="0.01" step="0.01" class="form-control" [ngModel]="customRate()" (ngModelChange)="customRate.set(+$event || 0)" name="customRate" />
+          </div>
+        </div>
+        <div class="form-group" style="margin-top:0.65rem;margin-bottom:0">
+          <label>Tax Rate (%)</label>
+          <input type="number" min="0" max="100" step="0.01" class="form-control" [ngModel]="customTaxRate()" (ngModelChange)="customTaxRate.set(+$event || 0)" name="customTaxRate" />
+        </div>
+      </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="customChargeModalOpen.set(false)">Cancel</button>
+        <button type="submit" form="customChargeForm" class="btn btn-primary">Add to Bill</button>
+      </ng-container>
+    </app-modal>
+
+    <!-- Email Invoice PDF Modal -->
+    <app-modal
+      [open]="posEmailModalOpen()"
+      [title]="'Email Invoice PDF — #' + (createdInvoice()?.invoiceNumber || '')"
+      maxWidth="440px"
+      (closed)="posEmailModalOpen.set(false)">
+      <form id="posEmailPdfForm" (ngSubmit)="submitPosEmailPdf()">
+        <div class="form-group">
+          <label>Recipient Email *</label>
+          <input
+            type="email"
+            required
+            class="form-control"
+            placeholder="customer@example.com"
+            [ngModel]="posEmailRecipient()"
+            (ngModelChange)="posEmailRecipient.set($event)"
+            name="posEmailRecipient" />
+        </div>
+        <div class="form-group" style="margin-bottom:0">
+          <label>Note (Optional)</label>
+          <input
+            type="text"
+            class="form-control"
+            placeholder="Thank you for visiting!"
+            [ngModel]="posEmailNote()"
+            (ngModelChange)="posEmailNote.set($event)"
+            name="posEmailNote" />
+        </div>
+      </form>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="posEmailModalOpen.set(false)">Cancel</button>
+        <button type="submit" form="posEmailPdfForm" class="btn btn-primary" [disabled]="posSendingEmail()">
+          {{ posSendingEmail() ? 'Sending...' : 'Send Invoice PDF' }}
+        </button>
+      </ng-container>
     </app-modal>
   `,
   styles: [`
@@ -1083,6 +1230,29 @@ interface HeldBill {
       margin-bottom: 0.6rem;
       .form-group { margin-bottom: 0; }
       @media (max-width: 480px) { grid-template-columns: 1fr; }
+    }
+
+    .coupon-bar {
+      margin-bottom: 0.6rem;
+    }
+    .coupon-entry {
+      display: flex;
+      gap: 0.45rem;
+      align-items: center;
+      input { flex: 1; font-size: 0.84rem; min-height: 32px; padding: 0.3rem 0.55rem; }
+    }
+    .coupon-applied {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.38rem 0.65rem;
+      border-radius: 8px;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+      font-size: 0.82rem;
+      span { display: inline-flex; align-items: center; gap: 0.35rem; }
     }
 
     .payments-section {
@@ -1509,7 +1679,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     effect(() => {
       this.branchCtx.selectedBranchId();
       if (this.branchWatchReady) {
-        this.loadData();
+        untracked(() => this.loadData());
       }
     }, { allowSignalWrites: true });
   }
@@ -1531,6 +1701,25 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   readonly selectedCustomerId = signal('');
   readonly invoiceDiscount = signal(0);
   readonly redeemPoints = signal(0);
+  readonly couponInput = signal('');
+  readonly appliedCoupon = signal<ValidateCouponResult | null>(null);
+  readonly validatingCoupon = signal(false);
+  private couponCheckSeq = 0;
+  private lastCouponOrderBase: number | null = null;
+
+  readonly customChargeModalOpen = signal(false);
+  readonly customName = signal('');
+  readonly customQty = signal(1);
+  readonly customRate = signal(0);
+  readonly customTaxRate = signal(0);
+
+  readonly posEmailModalOpen = signal(false);
+  readonly posEmailRecipient = signal('');
+  readonly posEmailNote = signal('');
+  readonly posSendingEmail = signal(false);
+
+  readonly Mail = Mail;
+  readonly TicketPercent = TicketPercent;
   readonly managerPin = signal('');
   readonly invoiceNotes = signal('');
   readonly payments = signal<PaymentEntry[]>([{ method: 'Cash', amount: 0, referenceNumber: '' }]);
@@ -1670,8 +1859,13 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     });
   });
 
-  effectiveUnitPrice(product: Product, qty: number): number {
-    if ((product.wholesalePrice ?? 0) > 0 && (product.wholesaleMinQty ?? 0) > 0 && qty >= product.wholesaleMinQty!) {
+  effectiveUnitPrice(line: CartLine): number {
+    if (line.overrideUnitPrice !== null && line.overrideUnitPrice !== undefined && line.overrideUnitPrice > 0) {
+      return line.overrideUnitPrice;
+    }
+    const product = line.product;
+    const qty = line.quantity;
+    if (!line.isCustom && (product.wholesalePrice ?? 0) > 0 && (product.wholesaleMinQty ?? 0) > 0 && qty >= product.wholesaleMinQty!) {
       return product.wholesalePrice!;
     }
     return product.sellingPrice;
@@ -1687,9 +1881,9 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     let subtotal = 0;
     let itemDisc = 0;
     const pre = lines.map((l) => {
-      const gross = l.quantity * this.effectiveUnitPrice(l.product, l.quantity);
+      const gross = l.quantity * this.effectiveUnitPrice(l);
       const net = Math.max(0, gross - l.discountAmount);
-      const rate = applyTax ? (l.product.taxRate > 0 ? l.product.taxRate : cfg?.defaultTaxRate ?? 0) : 0;
+      const rate = applyTax ? (l.product.taxRate > 0 ? l.product.taxRate : (l.isCustom ? 0 : cfg?.defaultTaxRate ?? 0)) : 0;
       subtotal += gross;
       itemDisc += l.discountAmount;
       return { net, rate };
@@ -1700,7 +1894,11 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     const eligiblePts = cfg?.enableLoyaltyPoints && cust ? Math.min(Math.max(0, this.redeemPoints()), cust.loyaltyPoints ?? 0) : 0;
     const rawLoyaltyDisc = Number((eligiblePts * (cfg?.loyaltyPointValue ?? 1)).toFixed(2));
     const loyaltyDiscount = Math.min(Math.max(0, netBeforeInv - manualInvDisc), rawLoyaltyDisc);
-    const invDisc = manualInvDisc + loyaltyDiscount;
+    const couponDiscount = Math.min(
+      Math.max(0, netBeforeInv - manualInvDisc - loyaltyDiscount),
+      Math.max(0, this.appliedCoupon()?.discountAmount ?? 0)
+    );
+    const invDisc = manualInvDisc + loyaltyDiscount + couponDiscount;
 
     let taxAmount = 0;
     for (const row of pre) {
@@ -1713,11 +1911,25 @@ export class PosBillingComponent implements OnInit, OnDestroy {
 
     const manualDiscount = itemDisc + manualInvDisc;
     const totalDiscount = itemDisc + invDisc;
-    const grandTotal = inclusive
+    const rawGrand = inclusive
       ? Math.max(0, subtotal - totalDiscount)
       : Math.max(0, subtotal - totalDiscount + taxAmount);
+    const roundOffAmount = cfg?.enableAutoRoundOff
+      ? Number((Math.round(rawGrand) - rawGrand).toFixed(2))
+      : 0;
+    const grandTotal = cfg?.enableAutoRoundOff ? Math.round(rawGrand) : rawGrand;
 
-    return { subtotal, manualDiscount, loyaltyDiscount, totalDiscount, taxAmount, grandTotal };
+    return {
+      subtotal: Number(subtotal.toFixed(2)),
+      netBeforeInv: Number(netBeforeInv.toFixed(2)),
+      manualDiscount: Number(manualDiscount.toFixed(2)),
+      loyaltyDiscount: Number(loyaltyDiscount.toFixed(2)),
+      couponDiscount: Number(couponDiscount.toFixed(2)),
+      totalDiscount: Number(totalDiscount.toFixed(2)),
+      taxAmount: Number(taxAmount.toFixed(2)),
+      roundOffAmount,
+      grandTotal: Number(grandTotal.toFixed(2))
+    };
   });
 
   readonly cashierDiscountExceeded = computed(() => {
@@ -1901,6 +2113,10 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     this.cart.set([]);
     this.invoiceDiscount.set(0);
     this.redeemPoints.set(0);
+    this.couponCheckSeq += 1;
+    this.lastCouponOrderBase = null;
+    this.appliedCoupon.set(null);
+    this.couponInput.set('');
     this.managerPin.set('');
     this.invoiceNotes.set('');
     this.cashReceived.set(null);
@@ -1973,9 +2189,167 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     const qty = Number(rawQty);
     if (!qty || qty <= 0) return;
     this.cart.update((lines) =>
-      lines.map((l) => (l.product.id === productId ? { ...l, quantity: Math.min(qty, l.product.currentStock) } : l))
+      lines.map((l) => (l.product.id === productId ? { ...l, quantity: l.isCustom ? qty : Math.min(qty, l.product.currentStock) } : l))
     );
     this.syncSinglePaymentAmount();
+  }
+
+  setLineUnitPrice(productId: string, rawPrice: number): void {
+    const price = Number(rawPrice);
+    if (!price || price <= 0) return;
+    this.cart.update((lines) =>
+      lines.map((l) => (l.product.id === productId ? { ...l, overrideUnitPrice: Number(price.toFixed(2)) } : l))
+    );
+    this.syncSinglePaymentAmount();
+  }
+
+  openCustomChargeModal(): void {
+    this.customName.set('');
+    this.customQty.set(1);
+    this.customRate.set(0);
+    this.customTaxRate.set(0);
+    this.customChargeModalOpen.set(true);
+  }
+
+  addCustomChargeLine(): void {
+    const name = this.customName().trim();
+    const qty = Number(this.customQty()) || 0;
+    const rate = Number(this.customRate()) || 0;
+    const taxRate = Math.max(0, Number(this.customTaxRate()) || 0);
+    if (!name || qty <= 0 || rate <= 0) {
+      this.toast.error('Invalid custom charge', 'Enter description, quantity > 0, and unit rate > 0.');
+      return;
+    }
+
+    const customId = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const virtualProd: Product = {
+      id: customId,
+      categoryId: '',
+      categoryName: 'Service / Custom',
+      name,
+      sku: 'SVC',
+      barcode: null,
+      hsnSacCode: '9997',
+      unit: 'SVC',
+      costPrice: 0,
+      sellingPrice: rate,
+      taxRate,
+      currentStock: 999999,
+      reorderLevel: 0,
+      isLowStock: false,
+      isActive: true
+    };
+
+    this.cart.update((lines) => [
+      ...lines,
+      { product: virtualProd, quantity: qty, discountAmount: 0, isCustom: true, overrideUnitPrice: rate }
+    ]);
+    this.customChargeModalOpen.set(false);
+    this.syncSinglePaymentAmount();
+  }
+
+  applyCouponCode(): void {
+    const code = this.couponInput().trim().toUpperCase();
+    const orderBase = this.totals().netBeforeInv;
+    if (!code || orderBase <= 0 || this.validatingCoupon()) return;
+
+    const seq = ++this.couponCheckSeq;
+    this.validatingCoupon.set(true);
+    this.api.validateCoupon(code, orderBase).subscribe({
+      next: (res) => {
+        if (seq !== this.couponCheckSeq) return;
+        this.validatingCoupon.set(false);
+        if (!res.isValid) {
+          this.toast.error('Coupon not applicable', res.message);
+          return;
+        }
+        this.lastCouponOrderBase = orderBase;
+        this.appliedCoupon.set(res);
+        this.couponInput.set(res.code);
+        this.syncSinglePaymentOnly();
+        this.toast.success('Coupon Applied', res.message);
+      },
+      error: (err) => {
+        if (seq !== this.couponCheckSeq) return;
+        this.validatingCoupon.set(false);
+        this.toast.error('Validation failed', extractApiError(err, 'Could not validate coupon code.'));
+      }
+    });
+  }
+
+  removeCoupon(): void {
+    this.couponCheckSeq += 1;
+    this.lastCouponOrderBase = null;
+    this.appliedCoupon.set(null);
+    this.couponInput.set('');
+    this.syncSinglePaymentOnly();
+  }
+
+  private revalidateAppliedCoupon(): void {
+    const current = this.appliedCoupon();
+    if (!current) return;
+
+    const orderBase = this.totals().netBeforeInv;
+    if (this.cart().length === 0 || orderBase <= 0) {
+      this.couponCheckSeq += 1;
+      this.lastCouponOrderBase = null;
+      this.appliedCoupon.set(null);
+      this.syncSinglePaymentOnly();
+      return;
+    }
+
+    if (this.lastCouponOrderBase === orderBase) return;
+    this.lastCouponOrderBase = orderBase;
+    const seq = ++this.couponCheckSeq;
+
+    this.api.validateCoupon(current.code, orderBase).subscribe({
+      next: (res) => {
+        if (seq !== this.couponCheckSeq) return;
+        if (!res.isValid) {
+          this.lastCouponOrderBase = null;
+          this.appliedCoupon.set(null);
+          this.couponInput.set(current.code);
+          this.syncSinglePaymentOnly();
+          this.toast.info('Coupon Removed', res.message);
+          return;
+        }
+        this.appliedCoupon.set(res);
+        this.syncSinglePaymentOnly();
+      },
+      error: () => {
+        // Keep existing coupon state on transient offline/network error; backend still enforces rules at submit
+      }
+    });
+  }
+
+  openPosEmailModal(): void {
+    const inv = this.createdInvoice();
+    if (!inv) return;
+    const cust = inv.customerId ? this.customers().find((c) => c.id === inv.customerId) : undefined;
+    this.posEmailRecipient.set(cust?.email || '');
+    this.posEmailNote.set('');
+    this.posEmailModalOpen.set(true);
+  }
+
+  submitPosEmailPdf(): void {
+    const inv = this.createdInvoice();
+    const email = this.posEmailRecipient().trim();
+    if (!inv || !email || this.posSendingEmail()) {
+      this.toast.error('Email required', 'Enter a valid recipient email address.');
+      return;
+    }
+    this.posSendingEmail.set(true);
+    this.api.emailInvoicePdf(inv.id, { email, message: this.posEmailNote().trim() || undefined }).subscribe({
+      next: (res) => {
+        this.posSendingEmail.set(false);
+        this.posEmailModalOpen.set(false);
+        this.toast.success(res.deliveredViaSmtp ? 'Invoice Emailed' : 'Email Logged (Dev Mode)', res.message);
+      },
+      error: (err) => {
+        this.posSendingEmail.set(false);
+        this.toast.error('Email failed', extractApiError(err, 'Could not email invoice PDF.'));
+      }
+    });
   }
 
   setItemDiscount(productId: string, rawDisc: number): void {
@@ -1997,6 +2371,11 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   }
 
   private syncSinglePaymentAmount(): void {
+    this.syncSinglePaymentOnly();
+    this.revalidateAppliedCoupon();
+  }
+
+  private syncSinglePaymentOnly(): void {
     if (this.payments().length === 1) {
       const grand = Number(this.totals().grandTotal.toFixed(2));
       this.payments.update((list) => [{ ...list[0], amount: grand }]);
@@ -2186,10 +2565,14 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       notes: this.invoiceNotes().trim() || undefined,
       redeemLoyaltyPoints: this.redeemPoints() > 0 ? this.redeemPoints() : undefined,
       managerPin: this.managerPin().trim() || undefined,
+      couponCode: this.appliedCoupon()?.code || undefined,
       items: items.map((l) => ({
-        productId: l.product.id,
+        productId: l.isCustom ? null : l.product.id,
         quantity: l.quantity,
-        discountAmount: l.discountAmount
+        discountAmount: l.discountAmount,
+        customName: l.isCustom ? l.product.name : undefined,
+        unitPrice: l.isCustom || l.overrideUnitPrice != null ? this.effectiveUnitPrice(l) : undefined,
+        taxRate: l.isCustom ? l.product.taxRate : undefined
       })),
       payments: validPayments.map((p) => ({
         paymentMethod: p.method,
@@ -2228,7 +2611,15 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       notes?: string;
       redeemLoyaltyPoints?: number;
       managerPin?: string;
-      items: { productId: string; quantity: number; discountAmount: number }[];
+      couponCode?: string | null;
+      items: {
+        productId?: string | null;
+        quantity: number;
+        discountAmount: number;
+        customName?: string | null;
+        unitPrice?: number | null;
+        taxRate?: number | null;
+      }[];
       payments: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[];
     },
     items: CartLine[],
@@ -2265,11 +2656,14 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       taxAmount: t.taxAmount,
       grandTotal: t.grandTotal,
       notes: payload.notes,
+      couponCode: this.appliedCoupon()?.code || null,
+      couponDiscountAmount: t.couponDiscount,
+      roundOffAmount: t.roundOffAmount,
       items: items.map((l, idx) => {
-        const unitPrice = this.effectiveUnitPrice(l.product, l.quantity);
+        const unitPrice = this.effectiveUnitPrice(l);
         return {
           id: `off-it-${idx}`,
-          productId: l.product.id,
+          productId: l.isCustom ? null : l.product.id,
           productName: l.product.name,
           hsnSac: l.product.hsnSacCode,
           quantity: l.quantity,
@@ -2307,7 +2701,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     // Deduct cached product stock locally until synced
     this.products.update((prods) =>
       prods.map((p) => {
-        const used = items.find((i) => i.product.id === p.id)?.quantity ?? 0;
+        const used = items.find((i) => !i.isCustom && i.product.id === p.id)?.quantity ?? 0;
         return used > 0 ? { ...p, currentStock: Math.max(0, p.currentStock - used) } : p;
       })
     );
@@ -2325,6 +2719,10 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     this.selectedCustomerId.set('');
     this.invoiceDiscount.set(0);
     this.redeemPoints.set(0);
+    this.couponCheckSeq += 1;
+    this.lastCouponOrderBase = null;
+    this.appliedCoupon.set(null);
+    this.couponInput.set('');
     this.managerPin.set('');
     this.invoiceNotes.set('');
     this.cashReceived.set(null);
@@ -2409,7 +2807,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       this.aiSuggestions.set([]);
       return;
     }
-    const ids = this.cart().map((l) => l.product.id).sort();
+    const ids = this.cart().filter((l) => !l.isCustom).map((l) => l.product.id).sort();
     const signature = ids.join(',');
     if (!force && signature === this.lastCartSignature) return;
     this.lastCartSignature = signature;

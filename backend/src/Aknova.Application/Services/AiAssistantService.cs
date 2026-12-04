@@ -249,7 +249,7 @@ public sealed partial class AiAssistantService(
 
         foreach (var inv in recentPaidInvoices)
         {
-            var itemIds = inv.Items.Select(x => x.ProductId).Distinct().ToList();
+            var itemIds = inv.Items.Where(x => x.ProductId.HasValue).Select(x => x.ProductId!.Value).Distinct().ToList();
             foreach (var id in itemIds)
             {
                 totalFreq[id] = totalFreq.GetValueOrDefault(id) + 1;
@@ -257,7 +257,7 @@ public sealed partial class AiAssistantService(
 
             if (cartSet.Count == 0) continue;
 
-            var matchedCartItem = inv.Items.FirstOrDefault(x => cartSet.Contains(x.ProductId));
+            var matchedCartItem = inv.Items.FirstOrDefault(x => x.ProductId.HasValue && cartSet.Contains(x.ProductId.Value));
             if (matchedCartItem is null) continue;
 
             var overlapCount = itemIds.Count(id => cartSet.Contains(id));
@@ -468,7 +468,8 @@ public sealed partial class AiAssistantService(
         var soldByProduct = paidInvoices
             .Where(i => i.InvoiceDate >= cutoff30)
             .SelectMany(i => i.Items)
-            .GroupBy(it => it.ProductId)
+            .Where(it => it.ProductId.HasValue)
+            .GroupBy(it => it.ProductId!.Value)
             .ToDictionary(g => g.Key, g => g.Sum(x => Math.Max(0m, x.Quantity - x.ReturnedQuantity)));
 
         var list = new List<AiReorderPredictionDto>();
@@ -528,7 +529,8 @@ public sealed partial class AiAssistantService(
         var soldSet = paidInvoices
             .Where(i => i.InvoiceDate >= cutoff30)
             .SelectMany(i => i.Items)
-            .Select(it => it.ProductId)
+            .Where(it => it.ProductId.HasValue)
+            .Select(it => it.ProductId!.Value)
             .ToHashSet();
 
         var slow = new List<AiSlowMovingItemDto>();

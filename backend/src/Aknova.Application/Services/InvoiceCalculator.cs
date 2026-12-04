@@ -3,7 +3,7 @@ using Aknova.Domain.Exceptions;
 namespace Aknova.Application.Services;
 
 public sealed record LineCalcInput(
-    Guid ProductId,
+    Guid? ProductId,
     string ProductName,
     string? HsnSac,
     decimal Quantity,
@@ -12,7 +12,7 @@ public sealed record LineCalcInput(
     decimal ProductTaxRate);
 
 public sealed record LineCalcResult(
-    Guid ProductId,
+    Guid? ProductId,
     string ProductName,
     string? HsnSac,
     decimal Quantity,
@@ -27,7 +27,8 @@ public sealed record InvoiceCalcResult(
     decimal DiscountAmount,
     decimal TaxAmount,
     decimal GrandTotal,
-    IReadOnlyList<LineCalcResult> Lines);
+    IReadOnlyList<LineCalcResult> Lines,
+    decimal RoundOffAmount = 0m);
 
 public static class InvoiceCalculator
 {
@@ -36,7 +37,8 @@ public static class InvoiceCalculator
         decimal invoiceDiscountAmount,
         bool applyTax,
         decimal defaultTaxRate,
-        bool isTaxInclusive = false)
+        bool isTaxInclusive = false,
+        bool enableAutoRoundOff = false)
     {
         if (lines.Count == 0)
             throw new DomainException("An invoice must contain at least one item.");
@@ -123,16 +125,25 @@ public static class InvoiceCalculator
         }
 
         var totalDiscount = RoundMoney(itemDiscountsTotal + invoiceDiscountAmount);
-        var grandTotal = isTaxInclusive
+        var rawGrandTotal = isTaxInclusive
             ? RoundMoney(subtotal - totalDiscount)
             : RoundMoney(subtotal - totalDiscount + totalTax);
+
+        var grandTotal = rawGrandTotal;
+        var roundOffAmount = 0m;
+        if (enableAutoRoundOff)
+        {
+            grandTotal = Math.Round(rawGrandTotal, 0, MidpointRounding.AwayFromZero);
+            roundOffAmount = RoundMoney(grandTotal - rawGrandTotal);
+        }
 
         return new InvoiceCalcResult(
             RoundMoney(subtotal),
             totalDiscount,
             RoundMoney(totalTax),
             grandTotal,
-            results);
+            results,
+            roundOffAmount);
     }
 
     private static decimal RoundMoney(decimal value)

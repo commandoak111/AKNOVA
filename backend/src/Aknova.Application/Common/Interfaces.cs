@@ -57,6 +57,7 @@ public interface IAppDbContext
     DbSet<PurchaseReturn> PurchaseReturns { get; }
     DbSet<PurchaseReturnItem> PurchaseReturnItems { get; }
     DbSet<CashDrawerMovement> CashDrawerMovements { get; }
+    DbSet<Coupon> Coupons { get; }
 
     DatabaseFacade Database { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
@@ -123,7 +124,10 @@ public record InvoicePdfData(
     decimal PaidAmount = 0m,
     decimal DueAmount = 0m,
     decimal ReturnedAmount = 0m,
-    bool IsInterState = false);
+    bool IsInterState = false,
+    decimal RoundOffAmount = 0m,
+    decimal CouponDiscountAmount = 0m,
+    string? CouponCode = null);
 
 public record QuotationPdfData(
     string BusinessName,
@@ -192,6 +196,15 @@ public interface IEmailSender
     bool IsConfigured { get; }
     bool ExposeDevResetCode { get; }
     Task SendAsync(string toEmail, string subject, string textBody, CancellationToken ct = default);
+    Task SendWithAttachmentAsync(
+        string toEmail,
+        string subject,
+        string textBody,
+        byte[] attachmentBytes,
+        string attachmentFileName,
+        string contentType = "application/pdf",
+        CancellationToken ct = default)
+        => SendAsync(toEmail, subject, textBody, ct);
 }
 
 public interface IPaymentGatewaySettings

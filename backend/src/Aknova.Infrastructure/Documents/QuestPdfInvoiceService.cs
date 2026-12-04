@@ -135,6 +135,15 @@ public sealed class QuestPdfInvoiceService : IInvoicePdfService, ITransferChalla
                                 r.RelativeItem().Text("Discount:");
                                 r.ConstantItem(90).AlignRight().Text($"-₹{data.DiscountAmount:N2}");
                             });
+                            if (data.CouponDiscountAmount > 0m)
+                            {
+                                var codeLabel = string.IsNullOrWhiteSpace(data.CouponCode) ? "Coupon" : $"Coupon ({data.CouponCode})";
+                                totals.Item().Row(r =>
+                                {
+                                    r.RelativeItem().Text($"  • {codeLabel}:").FontSize(8).FontColor("#059669");
+                                    r.ConstantItem(90).AlignRight().Text($"-₹{data.CouponDiscountAmount:N2}").FontSize(8).FontColor("#059669");
+                                });
+                            }
                             totals.Item().Row(r =>
                             {
                                 r.RelativeItem().Text(data.IsGstRegistered ? (data.IsInterState ? "IGST:" : "CGST + SGST:") : $"{data.TaxLabel}:");
@@ -160,6 +169,15 @@ public sealed class QuestPdfInvoiceService : IInvoicePdfService, ITransferChalla
                                         r.ConstantItem(90).AlignRight().Text($"₹{sgst:N2}").FontSize(8).FontColor("#64748B");
                                     });
                                 }
+                            }
+                            if (data.RoundOffAmount != 0m)
+                            {
+                                totals.Item().Row(r =>
+                                {
+                                    r.RelativeItem().Text("Round Off:").FontSize(9).FontColor("#64748B");
+                                    var sign = data.RoundOffAmount > 0m ? "+" : "-";
+                                    r.ConstantItem(90).AlignRight().Text($"{sign}₹{Math.Abs(data.RoundOffAmount):N2}").FontSize(9).FontColor("#64748B");
+                                });
                             }
                             totals.Item().PaddingTop(4).BorderTop(1).BorderColor("#CBD5E1").PaddingTop(4).Row(r =>
                             {

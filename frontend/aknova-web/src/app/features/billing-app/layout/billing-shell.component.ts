@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -29,17 +29,19 @@ import {
   LockKeyhole,
   ChevronDown,
   ArrowLeftRight,
+  Bell,
   Building2,
+  TicketPercent,
   AlertTriangle
 } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
 import { BillingApiService } from '../../../core/services/billing-api.service';
 import { BranchContextService } from '../../../core/services/branch-context.service';
 import { PwaInstallService } from '../../../core/services/pwa-install.service';
+import { DashboardAlert, UserRole } from '../../../core/models/api.models';
 import { RealtimeSyncService } from '../../../core/services/realtime-sync.service';
 import { ServerStatusService } from '../../../core/services/server-status.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
-import { UserRole } from '../../../core/models/api.models';
 import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 import { AiCopilotDrawerComponent } from '../../../shared/components/ai-copilot-drawer/ai-copilot-drawer.component';
 import { AccountSwitchModalComponent } from '../../../shared/components/account-switch-modal/account-switch-modal.component';
@@ -160,6 +162,47 @@ interface NavGroup {
                   <span style="font-size:0.7rem;color:#64748b" title="Locked to assigned branch">(Locked)</span>
                 }
               </label>
+            }
+          </div>
+
+          <div class="topbar-alerts">
+            <button
+              type="button"
+              class="bell-btn"
+              appTooltip="Store Notifications & Alerts"
+              tooltipPosition="bottom"
+              (click)="toggleAlerts()">
+              <lucide-icon [img]="Bell" [size]="18" />
+              @if (alerts().length > 0) {
+                <span class="bell-count" [class.has-danger]="hasDangerAlert()">{{ alerts().length }}</span>
+              }
+            </button>
+
+            @if (alertsOpen()) {
+              <div class="alerts-popover card" role="region" aria-label="Notifications">
+                <div class="alerts-head">
+                  <strong>Actionable Alerts ({{ alerts().length }})</strong>
+                  <button type="button" class="link-btn" (click)="refreshAlerts()">Refresh</button>
+                </div>
+                @if (alerts().length === 0) {
+                  <div class="alerts-empty">All clear! No pending stock, expiry, due, or transfer alerts.</div>
+                } @else {
+                  <div class="alerts-list">
+                    @for (a of alerts(); track a.id) {
+                      <a [routerLink]="a.route" class="alert-row" [class]="'alert-row sev-' + a.severity" (click)="alertsOpen.set(false)">
+                        <div class="alert-top">
+                          <span class="alert-cat">{{ a.category }}</span>
+                          <span class="badge" [class.badge-danger]="a.severity === 'danger'" [class.badge-warning]="a.severity === 'warning'" [class.badge-info]="a.severity === 'info'">
+                            {{ a.severity === 'danger' ? 'Urgent' : a.severity === 'warning' ? 'Attention' : 'Info' }}
+                          </span>
+                        </div>
+                        <strong>{{ a.title }}</strong>
+                        <small>{{ a.description }}</small>
+                      </a>
+                    }
+                  </div>
+                }
+              </div>
             }
           </div>
           <div class="topbar-actions">
@@ -488,6 +531,106 @@ interface NavGroup {
       }
     }
 
+    .topbar-alerts {
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .bell-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+      cursor: pointer;
+      &:hover { background: #f8fafc; color: #0f172a; }
+    }
+
+    .bell-count {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: #d97706;
+      color: #fff;
+      font-size: 0.68rem;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      &.has-danger { background: #dc2626; }
+    }
+
+    .alerts-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 330px;
+      max-width: 90vw;
+      z-index: 60;
+      padding: 0.85rem;
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+      border: 1px solid #cbd5e1;
+    }
+
+    .alerts-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 0.55rem;
+      margin-bottom: 0.55rem;
+      border-bottom: 1px solid #e2e8f0;
+      strong { font-size: 0.9rem; color: #0f172a; }
+      .link-btn { background: none; border: none; color: #1d4ed8; font-weight: 700; font-size: 0.78rem; cursor: pointer; }
+    }
+
+    .alerts-empty {
+      padding: 1rem 0.4rem;
+      text-align: center;
+      color: #64748b;
+      font-size: 0.84rem;
+    }
+
+    .alerts-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+
+    .alert-row {
+      display: flex;
+      flex-direction: column;
+      gap: 0.18rem;
+      padding: 0.6rem 0.7rem;
+      border-radius: 9px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      text-decoration: none;
+      color: #0f172a;
+      strong { font-size: 0.84rem; }
+      small { font-size: 0.75rem; color: #475569; }
+      &:hover { border-color: #93c5fd; background: #eff6ff; }
+      &.sev-danger { border-color: #fecaca; background: #fef2f2; }
+      &.sev-warning { border-color: #fde68a; background: #fffbeb; }
+    }
+
+    .alert-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      .alert-cat { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; }
+    }
+
     .topbar-actions {
       display: flex;
       align-items: center;
@@ -564,11 +707,32 @@ export class BillingShellComponent {
   readonly branchCtx = inject(BranchContextService);
   readonly pwa = inject(PwaInstallService);
   readonly realtime = inject(RealtimeSyncService);
+  readonly Bell = Bell;
+  readonly AlertTriangle = AlertTriangle;
+  readonly alerts = signal<DashboardAlert[]>([]);
+  readonly alertsOpen = signal(false);
+
+  hasDangerAlert(): boolean {
+    return this.alerts().some((a) => a.severity === 'danger');
+  }
+
+  toggleAlerts(): void {
+    const next = !this.alertsOpen();
+    this.alertsOpen.set(next);
+    if (next) this.refreshAlerts();
+  }
+
+  refreshAlerts(): void {
+    if (!this.auth.user()?.businessId) return;
+    const bid = this.branchCtx.selectedBranchId() || '';
+    this.api.getDashboardAlerts(bid).subscribe({
+      next: (res) => this.alerts.set(res),
+      error: () => {}
+    });
+  }
   readonly serverStatus = inject(ServerStatusService);
   readonly brand = inject(SiteConfigService).brand;
   private readonly router = inject(Router);
-
-  readonly AlertTriangle = AlertTriangle;
 
   readonly sidebarOpen = signal(false);
   readonly copilotOpen = signal(false);
@@ -601,6 +765,7 @@ export class BillingShellComponent {
         { label: 'POS Billing', route: '/app/pos', icon: ShoppingCart, permission: 'pos.view' },
         { label: 'Invoices', route: '/app/invoices', icon: Receipt, permission: 'invoices.view' },
         { label: 'Quotations', route: '/app/quotations', icon: ClipboardList, permission: 'pos.view' },
+        { label: 'Promo Coupons', route: '/app/coupons', icon: TicketPercent, permission: 'pos.view' },
         { label: 'Customers', route: '/app/customers', icon: Users, permission: 'customers.view' }
       ]
     },
@@ -654,6 +819,19 @@ export class BillingShellComponent {
     effect(() => {
       this.branchCtx.ensureLoaded(this.auth.user()?.businessId);
     }, { allowSignalWrites: true });
+    effect(() => {
+      const bid = this.branchCtx.selectedBranchId();
+      this.realtime.lastEvent();
+      const bizId = this.auth.user()?.businessId;
+      if (bizId) {
+        untracked(() => {
+          this.api.getDashboardAlerts(bid || '').subscribe({
+            next: (res) => this.alerts.set(res),
+            error: () => {}
+          });
+        });
+      }
+    });
     this.router.events
       .pipe(
         filter((e): e is NavigationEnd => e instanceof NavigationEnd),

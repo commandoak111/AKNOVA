@@ -183,7 +183,7 @@ public sealed record SubscriptionPaymentDto(
 
 public sealed record PaymentBreakdownDto(string PaymentMethod, decimal Amount, int Count);
 
-public sealed record TopProductSalesDto(Guid ProductId, string ProductName, decimal QuantitySold, decimal Revenue);
+public sealed record TopProductSalesDto(Guid? ProductId, string ProductName, decimal QuantitySold, decimal Revenue);
 
 public sealed record DailySalesBucketDto(DateOnly Date, int InvoiceCount, decimal TotalSales);
 
@@ -223,6 +223,12 @@ public sealed record BranchSalesBreakdownDto(
     decimal UpiCollected,
     decimal CardCollected);
 
+public sealed record ExpenseCategoryBreakdownDto(
+    string Category,
+    decimal Amount,
+    int Count,
+    decimal SharePercent);
+
 public sealed record SalesReportDto(
     string PeriodLabel,
     int PaidInvoiceCount,
@@ -245,7 +251,8 @@ public sealed record SalesReportDto(
     IReadOnlyList<CashierBreakdownDto>? CashierBreakdown = null,
     IReadOnlyList<CategoryBreakdownDto>? CategoryBreakdown = null,
     CreditAgeingSummaryDto? CreditAgeing = null,
-    IReadOnlyList<BranchSalesBreakdownDto>? BranchBreakdown = null
+    IReadOnlyList<BranchSalesBreakdownDto>? BranchBreakdown = null,
+    IReadOnlyList<ExpenseCategoryBreakdownDto>? ExpenseCategoryBreakdown = null
 );
 
 public sealed record AuditLogDto(

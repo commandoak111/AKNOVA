@@ -29,6 +29,7 @@ public static class DependencyInjection
         services.AddScoped<IShiftService, ShiftService>();
         services.AddScoped<IBranchService, BranchService>();
         services.AddScoped<IGstComplianceService, GstComplianceService>();
+        services.AddScoped<ICouponService, CouponService>();
         services.AddSingleton<InMemoryRealtimeEventBus>();
         services.AddSingleton<Aknova.Application.Common.IRealtimeEventBus>(sp => sp.GetRequiredService<InMemoryRealtimeEventBus>());
         return services;

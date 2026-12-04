@@ -79,6 +79,8 @@ public sealed class BusinessSettingsService(
         settings.MaxCashierDiscountPercent = request.MaxCashierDiscountPercent;
         settings.ManagerOverridePin = string.IsNullOrWhiteSpace(request.ManagerOverridePin) ? null : request.ManagerOverridePin.Trim();
         settings.AutoDueRemindersEnabled = request.AutoDueRemindersEnabled;
+        settings.EnableAutoRoundOff = request.EnableAutoRoundOff;
+        settings.MonthlySalesTarget = request.MonthlySalesTarget;
 
         settings.Business.Name = settings.BusinessDisplayName;
         settings.Business.City = request.City.Trim();
@@ -133,6 +135,8 @@ public sealed class BusinessSettingsService(
         s.LoyaltyPointValue,
         s.MaxCashierDiscountPercent,
         s.ManagerOverridePin,
-        s.AutoDueRemindersEnabled);
+        s.AutoDueRemindersEnabled,
+        s.EnableAutoRoundOff,
+        s.MonthlySalesTarget);
 }
 

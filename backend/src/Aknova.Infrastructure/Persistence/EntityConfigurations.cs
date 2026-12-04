@@ -38,9 +38,7 @@ internal static class EntityConfigurations
             b.Property(x => x.LoyaltyPointValue).HasPrecision(10, 2);
             b.Property(x => x.MaxCashierDiscountPercent).HasPrecision(5, 2);
             b.Property(x => x.ManagerOverridePin).HasMaxLength(20);
-            b.Property(x => x.StorefrontSlug).HasMaxLength(80);
             b.HasIndex(x => x.BusinessId).IsUnique();
-            b.HasIndex(x => x.StorefrontSlug).IsUnique().HasFilter("\"StorefrontSlug\" IS NOT NULL");
             b.HasOne(x => x.Business)
                 .WithOne(x => x.Settings)
                 .HasForeignKey<BusinessSettings>(x => x.BusinessId)
@@ -559,31 +557,6 @@ internal static class EntityConfigurations
             b.HasIndex(x => new { x.BusinessId, x.OccurredAt });
             b.HasIndex(x => new { x.BusinessId, x.BranchId, x.OccurredAt });
             b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
-        });
-
-        modelBuilder.Entity<StorefrontOrder>(b =>
-        {
-            b.Property(x => x.OrderNumber).HasMaxLength(30).IsRequired();
-            b.Property(x => x.CustomerName).HasMaxLength(140).IsRequired();
-            b.Property(x => x.CustomerPhone).HasMaxLength(25).IsRequired();
-            b.Property(x => x.CustomerEmail).HasMaxLength(180);
-            b.Property(x => x.DeliveryAddress).HasMaxLength(350);
-            b.Property(x => x.Notes).HasMaxLength(400);
-            b.Property(x => x.Status).HasMaxLength(20).IsRequired();
-            b.Property(x => x.TotalAmount).HasPrecision(18, 2);
-            b.HasIndex(x => new { x.BusinessId, x.OrderNumber }).IsUnique();
-            b.HasOne(x => x.Branch).WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.SetNull);
-        });
-
-        modelBuilder.Entity<StorefrontOrderItem>(b =>
-        {
-            b.Property(x => x.ProductNameSnapshot).HasMaxLength(160).IsRequired();
-            b.Property(x => x.Quantity).HasPrecision(18, 3);
-            b.Property(x => x.UnitPrice).HasPrecision(18, 2);
-            b.Property(x => x.TaxRate).HasPrecision(5, 2);
-            b.Property(x => x.LineTotal).HasPrecision(18, 2);
-            b.HasOne(x => x.StorefrontOrder).WithMany(x => x.Items).HasForeignKey(x => x.StorefrontOrderId).OnDelete(DeleteBehavior.Cascade);
-            b.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

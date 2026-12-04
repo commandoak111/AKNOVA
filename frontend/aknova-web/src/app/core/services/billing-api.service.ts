@@ -29,7 +29,6 @@ import {
   PaymentMethod,
   Product,
   ProductBatch,
-  PublicStoreCatalog,
   PurchaseBill,
   PurchaseOrder,
   PurchaseReturn,
@@ -42,7 +41,6 @@ import {
   StarterPack,
   StockTransaction,
   StockTransfer,
-  StorefrontOrder,
   SubscriptionPayment,
   SubscriptionPlan,
   Supplier,
@@ -775,49 +773,6 @@ export class BillingApiService {
 
   downloadTransferChallanPdf(id: string): Observable<Blob> {
     return this.http.get(`${this.api}/branches/transfers/${id}/challan-pdf`, { responseType: 'blob' });
-  }
-
-  // Online Mini-Storefront & Live Orders
-  getPublicShopCatalog(slug: string, branchId = ''): Observable<PublicStoreCatalog> {
-    let params = new HttpParams();
-    if (branchId) params = params.set('branchId', branchId);
-    return this.http.get<PublicStoreCatalog>(`${this.api}/public/shop/${encodeURIComponent(slug)}`, { params });
-  }
-
-  placePublicShopOrder(
-    slug: string,
-    payload: {
-      customerName: string;
-      customerPhone: string;
-      customerEmail?: string;
-      deliveryAddress?: string;
-      notes?: string;
-      branchId?: string | null;
-      items: { productId: string; quantity: number }[];
-    }
-  ): Observable<StorefrontOrder> {
-    return this.http.post<StorefrontOrder>(`${this.api}/public/shop/${encodeURIComponent(slug)}/orders`, payload);
-  }
-
-  getStorefrontOrders(status = ''): Observable<StorefrontOrder[]> {
-    let params = new HttpParams();
-    if (status) params = params.set('status', status);
-    return this.http.get<StorefrontOrder[]>(`${this.api}/storefront/orders`, { params });
-  }
-
-  updateStorefrontOrderStatus(id: string, status: string): Observable<StorefrontOrder> {
-    return this.http.post<StorefrontOrder>(`${this.api}/storefront/orders/${id}/status`, { status });
-  }
-
-  convertStorefrontOrderToInvoice(
-    id: string,
-    payments?: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[]
-  ): Observable<InvoiceDetail> {
-    return this.invalidateOnSuccess(
-      this.http.post<InvoiceDetail>(`${this.api}/storefront/orders/${id}/convert`, { payments }),
-      'products',
-      'dashboard'
-    );
   }
 }
 

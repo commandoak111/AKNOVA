@@ -253,9 +253,6 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Property<bool>("EnableLoyaltyPoints")
                         .HasColumnType("boolean");
 
-                    b.Property<bool>("EnablePublicStorefront")
-                        .HasColumnType("boolean");
-
                     b.Property<string>("Gstin")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
@@ -304,10 +301,6 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                         .HasMaxLength(25)
                         .HasColumnType("character varying(25)");
 
-                    b.Property<string>("StorefrontSlug")
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)");
-
                     b.Property<string>("TaxLabel")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -329,10 +322,6 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BusinessId")
                         .IsUnique();
-
-                    b.HasIndex("StorefrontSlug")
-                        .IsUnique()
-                        .HasFilter("\"StorefrontSlug\" IS NOT NULL");
 
                     b.ToTable("BusinessSettings");
                 });
@@ -1843,124 +1832,6 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.ToTable("StockTransferItems");
                 });
 
-            modelBuilder.Entity("Aknova.Domain.Entities.StorefrontOrder", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("BranchId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("BusinessId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("ConvertedInvoiceId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("CustomerEmail")
-                        .HasMaxLength(180)
-                        .HasColumnType("character varying(180)");
-
-                    b.Property<string>("CustomerName")
-                        .IsRequired()
-                        .HasMaxLength(140)
-                        .HasColumnType("character varying(140)");
-
-                    b.Property<string>("CustomerPhone")
-                        .IsRequired()
-                        .HasMaxLength(25)
-                        .HasColumnType("character varying(25)");
-
-                    b.Property<string>("DeliveryAddress")
-                        .HasMaxLength(350)
-                        .HasColumnType("character varying(350)");
-
-                    b.Property<string>("Notes")
-                        .HasMaxLength(400)
-                        .HasColumnType("character varying(400)");
-
-                    b.Property<string>("OrderNumber")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<decimal>("TotalAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("BranchId");
-
-                    b.HasIndex("BusinessId", "OrderNumber")
-                        .IsUnique();
-
-                    b.ToTable("StorefrontOrders");
-                });
-
-            modelBuilder.Entity("Aknova.Domain.Entities.StorefrontOrderItem", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("BusinessId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<decimal>("LineTotal")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<Guid>("ProductId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("ProductNameSnapshot")
-                        .IsRequired()
-                        .HasMaxLength(160)
-                        .HasColumnType("character varying(160)");
-
-                    b.Property<decimal>("Quantity")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
-
-                    b.Property<Guid>("StorefrontOrderId")
-                        .HasColumnType("uuid");
-
-                    b.Property<decimal>("TaxRate")
-                        .HasPrecision(5, 2)
-                        .HasColumnType("numeric(5,2)");
-
-                    b.Property<decimal>("UnitPrice")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ProductId");
-
-                    b.HasIndex("StorefrontOrderId");
-
-                    b.ToTable("StorefrontOrderItems");
-                });
-
             modelBuilder.Entity("Aknova.Domain.Entities.Subscription", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2750,35 +2621,6 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Navigation("StockTransfer");
                 });
 
-            modelBuilder.Entity("Aknova.Domain.Entities.StorefrontOrder", b =>
-                {
-                    b.HasOne("Aknova.Domain.Entities.Branch", "Branch")
-                        .WithMany()
-                        .HasForeignKey("BranchId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("Branch");
-                });
-
-            modelBuilder.Entity("Aknova.Domain.Entities.StorefrontOrderItem", b =>
-                {
-                    b.HasOne("Aknova.Domain.Entities.Product", "Product")
-                        .WithMany()
-                        .HasForeignKey("ProductId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Aknova.Domain.Entities.StorefrontOrder", "StorefrontOrder")
-                        .WithMany("Items")
-                        .HasForeignKey("StorefrontOrderId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Product");
-
-                    b.Navigation("StorefrontOrder");
-                });
-
             modelBuilder.Entity("Aknova.Domain.Entities.Subscription", b =>
                 {
                     b.HasOne("Aknova.Domain.Entities.Business", "Business")
@@ -2904,11 +2746,6 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Aknova.Domain.Entities.StockTransfer", b =>
-                {
-                    b.Navigation("Items");
-                });
-
-            modelBuilder.Entity("Aknova.Domain.Entities.StorefrontOrder", b =>
                 {
                     b.Navigation("Items");
                 });

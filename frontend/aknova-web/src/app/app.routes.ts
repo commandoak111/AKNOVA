@@ -23,12 +23,6 @@ export const routes: Routes = [
     title: 'Digital Receipt — AKNOVA'
   },
   {
-    path: 'shop/:slug',
-    loadComponent: () =>
-      import('./features/public/shop/shop.component').then((m) => m.ShopComponent),
-    title: 'Online Store — AKNOVA'
-  },
-  {
     path: 'app',
     loadChildren: () => import('./features/billing-app/billing-app.routes').then((m) => m.BILLING_APP_ROUTES)
   },

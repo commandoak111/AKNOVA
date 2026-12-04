@@ -78,18 +78,6 @@ public sealed class BusinessSettingsService(
         settings.LoyaltyPointValue = request.LoyaltyPointValue;
         settings.MaxCashierDiscountPercent = request.MaxCashierDiscountPercent;
         settings.ManagerOverridePin = string.IsNullOrWhiteSpace(request.ManagerOverridePin) ? null : request.ManagerOverridePin.Trim();
-        var normalizedSlug = string.IsNullOrWhiteSpace(request.StorefrontSlug)
-            ? null
-            : System.Text.RegularExpressions.Regex.Replace(request.StorefrontSlug.Trim().ToLowerInvariant(), @"[^a-z0-9\-]+", "-").Trim('-');
-        if (!string.IsNullOrEmpty(normalizedSlug))
-        {
-            var slugExists = await db.BusinessSettings
-                .AnyAsync(s => s.BusinessId != businessId && s.StorefrontSlug == normalizedSlug, ct);
-            if (slugExists)
-                throw new ConflictException($"Storefront slug '{normalizedSlug}' is already claimed by another store.");
-        }
-        settings.StorefrontSlug = string.IsNullOrEmpty(normalizedSlug) ? null : normalizedSlug;
-        settings.EnablePublicStorefront = request.EnablePublicStorefront;
         settings.AutoDueRemindersEnabled = request.AutoDueRemindersEnabled;
 
         settings.Business.Name = settings.BusinessDisplayName;
@@ -145,8 +133,6 @@ public sealed class BusinessSettingsService(
         s.LoyaltyPointValue,
         s.MaxCashierDiscountPercent,
         s.ManagerOverridePin,
-        s.StorefrontSlug,
-        s.EnablePublicStorefront,
         s.AutoDueRemindersEnabled);
 }
 

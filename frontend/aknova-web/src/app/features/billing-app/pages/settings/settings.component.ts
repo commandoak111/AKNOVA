@@ -249,28 +249,8 @@ type SettingsTab = 'profile' | 'tax' | 'invoicing' | 'pos';
 
               <div class="tax-box">
                 <div class="sub-head">
-                  <strong>Online Mini-Storefront &amp; Automated Operations</strong>
-                  <small>Let customers browse live catalog &amp; place pickup/delivery orders at <code>/shop/{{ form.controls.storefrontSlug.value || 'your-store' }}</code>.</small>
-                </div>
-                <label class="check-row">
-                  <input type="checkbox" formControlName="enablePublicStorefront" />
-                  <span>Enable Public Online Mini-Storefront Catalog</span>
-                </label>
-                <div class="grid-2 tax-fields" style="margin-bottom:0.85rem">
-                  <div class="form-group">
-                    <label>Public Storefront URL Slug</label>
-                    <input type="text" class="form-control" formControlName="storefrontSlug" placeholder="e.g. sri-lakshmi-mart" />
-                  </div>
-                  <div class="form-group">
-                    <label>Shareable Store Link</label>
-                    @if (form.controls.enablePublicStorefront.value && form.controls.storefrontSlug.value) {
-                      <a class="btn btn-outline btn-sm" [href]="'/shop/' + form.controls.storefrontSlug.value" target="_blank" rel="noopener">
-                        Open /shop/{{ form.controls.storefrontSlug.value }}
-                      </a>
-                    } @else {
-                      <span class="hint">Save a slug &amp; enable storefront to activate link.</span>
-                    }
-                  </div>
+                  <strong>Automated Operations</strong>
+                  <small>Automate overdue credit reminders and near-expiry alerts across your store.</small>
                 </div>
                 <label class="check-row" style="margin-bottom:0">
                   <input type="checkbox" formControlName="autoDueRemindersEnabled" />
@@ -334,7 +314,7 @@ export class BusinessSettingsComponent implements OnInit {
     profile: ['businessDisplayName', 'email', 'phone', 'timeZoneId', 'logoUrl', 'address', 'city', 'state'],
     tax: ['isGstRegistered', 'isTaxInclusive', 'gstin', 'taxLabel', 'defaultTaxRate'],
     invoicing: ['invoicePrefix', 'upiId', 'invoiceFooterNote'],
-    pos: ['enableLoyaltyPoints', 'loyaltyEarnPer100', 'loyaltyPointValue', 'maxCashierDiscountPercent', 'managerOverridePin', 'storefrontSlug', 'enablePublicStorefront', 'autoDueRemindersEnabled']
+    pos: ['enableLoyaltyPoints', 'loyaltyEarnPer100', 'loyaltyPointValue', 'maxCashierDiscountPercent', 'managerOverridePin', 'autoDueRemindersEnabled']
   };
 
   get canEdit(): boolean {
@@ -387,8 +367,6 @@ export class BusinessSettingsComponent implements OnInit {
     loyaltyPointValue: [1, [Validators.min(0), Validators.max(1000)]],
     maxCashierDiscountPercent: [10, [Validators.min(0), Validators.max(100)]],
     managerOverridePin: ['1234', [Validators.maxLength(20)]],
-    storefrontSlug: ['', [Validators.maxLength(80)]],
-    enablePublicStorefront: [false],
     autoDueRemindersEnabled: [false]
   });
 
@@ -418,8 +396,6 @@ export class BusinessSettingsComponent implements OnInit {
           loyaltyPointValue: s.loyaltyPointValue ?? 1,
           maxCashierDiscountPercent: s.maxCashierDiscountPercent ?? 10,
           managerOverridePin: s.managerOverridePin || '1234',
-          storefrontSlug: s.storefrontSlug || '',
-          enablePublicStorefront: s.enablePublicStorefront ?? false,
           autoDueRemindersEnabled: s.autoDueRemindersEnabled ?? false
         });
         this.loading.set(false);

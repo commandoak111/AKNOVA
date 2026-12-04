@@ -482,14 +482,14 @@ public sealed class UserAndRoleSuiteTests : IDisposable
 
         var (subId, reader) = eventBus.Subscribe(bizId);
 
-        // Configure Storefront & Automated Ops settings
+        // Configure POS & Automated Ops settings
         var settingsSvc = new BusinessSettingsService(_db, _tenantContext, audit);
         var settings = await settingsSvc.GetSettingsAsync();
         await settingsSvc.UpdateSettingsAsync(new UpdateBusinessSettingsRequest(
             settings.BusinessDisplayName, settings.Address, settings.Phone, settings.Email,
             null, true, false, "33ABCDE1234F1Z5", "GST", 18m, "NXT", "Thank you",
             "Asia/Kolkata", "Chennai", "Tamil Nadu", "nextlevel@okaxis",
-            true, 1m, 1m, 10m, "1234", "nextlevel-mart", true, true));
+            true, 1m, 1m, 10m, "1234", true));
 
         // 1. Branches & Two-Step In-Transit Transfer + Challan PDF + Cancel/Receive
         var branchSvc = new BranchService(_db, _tenantContext, audit, pdfSvc, eventBus);
@@ -610,24 +610,11 @@ public sealed class UserAndRoleSuiteTests : IDisposable
         Assert.Contains("<ENVELOPE>", tallyXml);
         Assert.Contains("VCHTYPE=\"Sales\"", tallyXml);
 
-        // 6. Public Mini-Storefront Catalog -> Online Order -> SSE Event -> POS Invoice Conversion
-        var storefrontSvc = new StorefrontService(_db, _tenantContext, billingSvc, audit, eventBus);
-        var catalog = await storefrontSvc.GetPublicCatalogAsync("nextlevel-mart", hubBranch.Id);
-        Assert.Equal("NextLevel Retail LLP", catalog.BusinessName);
-        Assert.Single(catalog.Products);
-
-        var webOrder = await storefrontSvc.PlacePublicOrderAsync("nextlevel-mart", new PlaceStorefrontOrderRequest(
-            "Online Buyer", "9899990000", null, "Velachery Main Rd", "Pack fast", hubBranch.Id,
-            [new PlaceStorefrontOrderItemRequest(packProd.Id, 2m)]));
-        Assert.Equal("Pending", webOrder.Status);
-
+        // 6. SSE real-time events capture transfer & billing actions cleanly
         var receivedEvents = new List<RealtimeStoreEvent>();
         while (reader.TryRead(out var ev)) receivedEvents.Add(ev);
-        Assert.Contains(receivedEvents, e => e.EventType == "storefront.order");
-
-        var convertedInv = await storefrontSvc.ConvertToInvoiceAsync(webOrder.Id, new ConvertStorefrontOrderRequest());
-        Assert.Equal(hubBranch.Id, convertedInv.BranchId);
-        Assert.Equal("Online Buyer", convertedInv.CustomerName);
+        Assert.Contains(receivedEvents, e => e.EventType == "stock.transfer");
+        Assert.Contains(receivedEvents, e => e.EventType == "invoice.created");
         eventBus.Unsubscribe(bizId, subId);
     }
 

@@ -1,7 +1,6 @@
 import { Injectable, OnDestroy, effect, inject, signal } from '@angular/core';
 import { environment } from '../../../environments/environment';
 import { AuthService } from './auth.service';
-import { ToastService } from './toast.service';
 
 export interface RealtimeStoreEvent {
   eventType: string;
@@ -12,7 +11,6 @@ export interface RealtimeStoreEvent {
 @Injectable({ providedIn: 'root' })
 export class RealtimeSyncService implements OnDestroy {
   private readonly auth = inject(AuthService);
-  private readonly toast = inject(ToastService);
 
   private controller: AbortController | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -110,12 +108,6 @@ export class RealtimeSyncService implements OnDestroy {
         occurredAtUtc: parsed.occurredAtUtc ?? parsed.OccurredAtUtc ?? new Date().toISOString()
       };
       this.lastEvent.set(evt);
-
-      if (evt.eventType === 'storefront.order' && evt.payload?.['status'] === 'Pending') {
-        const num = String(evt.payload['orderNumber'] ?? evt.payload['OrderNumber'] ?? '');
-        const cust = String(evt.payload['customerName'] ?? evt.payload['CustomerName'] ?? 'Customer');
-        this.toast.info('New Online Storefront Order', `${num} from ${cust}`);
-      }
     } catch {
       // Ignore malformed chunk
     }

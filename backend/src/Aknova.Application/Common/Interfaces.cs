@@ -57,8 +57,6 @@ public interface IAppDbContext
     DbSet<PurchaseReturn> PurchaseReturns { get; }
     DbSet<PurchaseReturnItem> PurchaseReturnItems { get; }
     DbSet<CashDrawerMovement> CashDrawerMovements { get; }
-    DbSet<StorefrontOrder> StorefrontOrders { get; }
-    DbSet<StorefrontOrderItem> StorefrontOrderItems { get; }
 
     DatabaseFacade Database { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);

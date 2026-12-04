@@ -31,13 +31,11 @@ import {
   Wifi,
   WifiOff,
   Scale,
-  ShoppingBag,
   KeyRound
 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
-import { RealtimeSyncService } from '../../../../core/services/realtime-sync.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { OfflinePosService } from '../../../../core/services/offline-pos.service';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
@@ -51,8 +49,7 @@ import {
   Customer,
   InvoiceDetail,
   PaymentMethod,
-  Product,
-  StorefrontOrder
+  Product
 } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
@@ -125,19 +122,6 @@ interface HeldBill {
           tooltipPosition="bottom"
           (click)="kickDrawer()">
           <lucide-icon [img]="KeyRound" [size]="16" />
-        </button>
-        <button
-          type="button"
-          class="btn btn-outline"
-          style="position:relative"
-          appTooltip="Incoming Online Storefront Orders"
-          tooltipPosition="bottom"
-          (click)="openStorefrontDrawer()">
-          <lucide-icon [img]="ShoppingBag" [size]="16" />
-          <span>Online Orders</span>
-          @if (pendingStorefrontCount() > 0) {
-            <span class="mini-count">{{ pendingStorefrontCount() }}</span>
-          }
         </button>
         <button
           type="button"
@@ -717,48 +701,6 @@ interface HeldBill {
       } @empty {
         <p class="empty-cart">No held bills.</p>
       }
-    </app-modal>
-
-    <!-- Incoming Online Storefront Orders Modal -->
-    <app-modal [open]="storefrontModalOpen()" title="Online Mini-Storefront Orders" subtitle="Accept, pack, or convert online orders directly into GST POS invoices." maxWidth="680px" (closed)="storefrontModalOpen.set(false)">
-      <div style="display:flex;flex-direction:column;gap:0.75rem;max-height:60vh;overflow:auto">
-        @for (ord of storefrontOrders(); track ord.id) {
-          <div style="border:1px solid #e2e8f0;border-radius:10px;padding:0.75rem 0.9rem;background:#f8fafc">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;flex-wrap:wrap">
-              <div>
-                <strong>{{ ord.orderNumber }}</strong> — {{ ord.customerName }} ({{ ord.customerPhone }})
-                <div style="font-size:0.78rem;color:#64748b">
-                  {{ ord.items.length }} item(s) • <strong>{{ ord.totalAmount | inr:true }}</strong>
-                  @if (ord.branchName) { • Branch: {{ ord.branchName }} }
-                  @if (ord.deliveryAddress) { • {{ ord.deliveryAddress }} }
-                </div>
-              </div>
-              <span class="badge" [class.badge-warning]="ord.status === 'Pending'" [class.badge-success]="ord.status === 'Completed'" [class.badge-navy]="ord.status === 'Accepted' || ord.status === 'Ready'" [class.badge-danger]="ord.status === 'Cancelled'">
-                {{ ord.status }}
-              </span>
-            </div>
-            <div style="font-size:0.78rem;color:#334155;margin:0.45rem 0">
-              @for (it of ord.items; track it.id) {
-                <span style="margin-right:0.65rem">{{ it.quantity }}× {{ it.productName }} ({{ it.lineTotal | inr:true }})</span>
-              }
-            </div>
-            @if (ord.status !== 'Completed' && ord.status !== 'Cancelled') {
-              <div style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.5rem">
-                @if (ord.status === 'Pending') {
-                  <button type="button" class="btn btn-outline btn-sm" (click)="setStorefrontOrderStatus(ord.id, 'Accepted')">Accept</button>
-                }
-                @if (ord.status !== 'Ready') {
-                  <button type="button" class="btn btn-outline btn-sm" (click)="setStorefrontOrderStatus(ord.id, 'Ready')">Mark Ready</button>
-                }
-                <button type="button" class="btn btn-primary btn-sm" (click)="billStorefrontOrder(ord)">Convert to POS Bill</button>
-                <button type="button" class="btn btn-outline btn-sm" (click)="loadStorefrontOrderIntoCart(ord)">Load in Cart</button>
-              </div>
-            }
-          </div>
-        } @empty {
-          <p class="empty-cart">No incoming storefront orders yet. Enable your public shop link in Store Settings.</p>
-        }
-      </div>
     </app-modal>
 
     <!-- AI Quick-Paste Order Modal -->
@@ -1552,22 +1494,12 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   readonly offline = inject(OfflinePosService);
 
   private branchWatchReady = false;
-  private readonly realtime = inject(RealtimeSyncService);
-  private lastRealtimeAt = '';
 
   constructor() {
     effect(() => {
       this.branchCtx.selectedBranchId();
       if (this.branchWatchReady) {
         this.loadData();
-      }
-    }, { allowSignalWrites: true });
-    effect(() => {
-      const evt = this.realtime.lastEvent();
-      if (!evt || evt.occurredAtUtc === this.lastRealtimeAt) return;
-      this.lastRealtimeAt = evt.occurredAtUtc;
-      if (evt.eventType === 'storefront.order') {
-        this.loadStorefrontOrders();
       }
     }, { allowSignalWrites: true });
   }
@@ -1604,11 +1536,6 @@ export class PosBillingComponent implements OnInit, OnDestroy {
 
   readonly heldBills = signal<HeldBill[]>([]);
   readonly heldModalOpen = signal(false);
-  readonly storefrontOrders = signal<StorefrontOrder[]>([]);
-  readonly storefrontModalOpen = signal(false);
-  readonly pendingStorefrontCount = computed(() =>
-    this.storefrontOrders().filter((o) => o.status === 'Pending' || o.status === 'Accepted' || o.status === 'Ready').length
-  );
 
   readonly quickCustOpen = signal(false);
   readonly savingCust = signal(false);
@@ -1661,7 +1588,6 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   readonly Wifi = Wifi;
   readonly WifiOff = WifiOff;
   readonly Scale = Scale;
-  readonly ShoppingBag = ShoppingBag;
   readonly KeyRound = KeyRound;
 
   readonly custForm = this.fb.nonNullable.group({
@@ -1843,7 +1769,6 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     }
     this.loadData();
     this.loadHeldBills();
-    this.loadStorefrontOrders();
   }
 
   private get heldStorageKey(): string {
@@ -2441,59 +2366,6 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     } catch (err) {
       this.toast.error('Scale read failed', err instanceof Error ? err.message : 'Could not read serial scale.');
     }
-  }
-
-  openStorefrontDrawer(): void {
-    this.loadStorefrontOrders();
-    this.storefrontModalOpen.set(true);
-  }
-
-  loadStorefrontOrders(): void {
-    this.api.getStorefrontOrders().subscribe({
-      next: (list) => this.storefrontOrders.set(list),
-      error: () => {}
-    });
-  }
-
-  setStorefrontOrderStatus(id: string, status: string): void {
-    this.api.updateStorefrontOrderStatus(id, status).subscribe({
-      next: () => this.loadStorefrontOrders(),
-      error: (err) => this.toast.error('Update failed', extractApiError(err, 'Could not update order status.'))
-    });
-  }
-
-  billStorefrontOrder(ord: StorefrontOrder): void {
-    this.api.convertStorefrontOrderToInvoice(ord.id).subscribe({
-      next: (invoice) => {
-        this.storefrontModalOpen.set(false);
-        this.createdInvoice.set(invoice);
-        this.invoiceModalOpen.set(true);
-        this.toast.success('Order Converted to Bill', `#${invoice.invoiceNumber}`);
-        this.loadData();
-        this.loadStorefrontOrders();
-      },
-      error: (err) => this.toast.error('Billing failed', extractApiError(err, 'Could not convert online order.'))
-    });
-  }
-
-  loadStorefrontOrderIntoCart(ord: StorefrontOrder): void {
-    const productMap = new Map(this.products().map((p) => [p.id, p]));
-    const loaded: CartLine[] = [];
-    for (const item of ord.items) {
-      const prod = productMap.get(item.productId);
-      if (prod && prod.currentStock > 0) {
-        loaded.push({ product: prod, quantity: Math.min(item.quantity, prod.currentStock), discountAmount: 0 });
-      }
-    }
-    if (loaded.length === 0) {
-      this.toast.error('No stock available', 'None of the ordered items are in stock at the selected branch.');
-      return;
-    }
-    this.cart.set(loaded);
-    this.invoiceNotes.set(`Storefront Order ${ord.orderNumber} (${ord.customerName})`);
-    this.syncSinglePaymentAmount();
-    this.storefrontModalOpen.set(false);
-    this.toast.success('Loaded to POS Cart', `${ord.orderNumber} ready for tender/editing.`);
   }
 
   shareOnWhatsApp(): void {

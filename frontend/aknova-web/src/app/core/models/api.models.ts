@@ -74,8 +74,6 @@ export interface BusinessSettings {
   loyaltyPointValue?: number;
   maxCashierDiscountPercent?: number;
   managerOverridePin?: string | null;
-  storefrontSlug?: string | null;
-  enablePublicStorefront?: boolean;
   autoDueRemindersEnabled?: boolean;
 }
 
@@ -841,46 +839,6 @@ export interface ProductBatch {
   remainingQuantity: number;
   isExpired: boolean;
   isExpiringSoon: boolean;
-}
-
-export interface PublicStoreCatalog {
-  slug: string;
-  businessName: string;
-  phone: string;
-  city: string;
-  state: string;
-  currencyCode: string;
-  upiId?: string | null;
-  branches: Branch[];
-  categories: Category[];
-  products: Product[];
-}
-
-export interface StorefrontOrderItem {
-  id: string;
-  productId: string;
-  productName: string;
-  quantity: number;
-  unitPrice: number;
-  taxRate: number;
-  lineTotal: number;
-}
-
-export interface StorefrontOrder {
-  id: string;
-  orderNumber: string;
-  customerName: string;
-  customerPhone: string;
-  customerEmail?: string | null;
-  deliveryAddress?: string | null;
-  notes?: string | null;
-  status: string;
-  totalAmount: number;
-  createdAt: string;
-  branchId?: string | null;
-  branchName?: string | null;
-  convertedInvoiceId?: string | null;
-  items: StorefrontOrderItem[];
 }
 
 

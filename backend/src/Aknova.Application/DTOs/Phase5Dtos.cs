@@ -11,7 +11,9 @@ public sealed record TenantUserDto(
     bool IsActive,
     DateTime? LastLoginAt,
     DateTime CreatedAt,
-    bool HasCounterPin = false
+    bool HasCounterPin = false,
+    Guid? AssignedBranchId = null,
+    string? AssignedBranchName = null
 );
 
 public sealed record CreateTenantUserRequest(
@@ -20,14 +22,16 @@ public sealed record CreateTenantUserRequest(
     [Required, MaxLength(25)] string Phone,
     [Required] string Role,
     [Required, MinLength(8), MaxLength(100)] string Password,
-    [RegularExpression(@"^\d{4,6}$", ErrorMessage = "Counter PIN must be 4 to 6 digits.")] string? CounterPin = null
+    [RegularExpression(@"^\d{4,6}$", ErrorMessage = "Counter PIN must be 4 to 6 digits.")] string? CounterPin = null,
+    Guid? AssignedBranchId = null
 );
 
 public sealed record UpdateTenantUserRequest(
     [Required, MaxLength(120)] string FullName,
     [Required, MaxLength(25)] string Phone,
     [Required] string Role,
-    [RegularExpression(@"^\d{4,6}$", ErrorMessage = "Counter PIN must be 4 to 6 digits.")] string? CounterPin = null
+    [RegularExpression(@"^\d{4,6}$", ErrorMessage = "Counter PIN must be 4 to 6 digits.")] string? CounterPin = null,
+    Guid? AssignedBranchId = null
 );
 
 public sealed record ResetUserPasswordRequest(
@@ -206,6 +210,16 @@ public sealed record CreditAgeingSummaryDto(
     decimal Days61Plus,
     int CustomersWithDue);
 
+public sealed record BranchSalesBreakdownDto(
+    Guid? BranchId,
+    string BranchName,
+    int InvoiceCount,
+    decimal NetRevenue,
+    decimal TaxAmount,
+    decimal CashCollected,
+    decimal UpiCollected,
+    decimal CardCollected);
+
 public sealed record SalesReportDto(
     string PeriodLabel,
     int PaidInvoiceCount,
@@ -227,7 +241,8 @@ public sealed record SalesReportDto(
     decimal NetProfitAfterExpenses = 0m,
     IReadOnlyList<CashierBreakdownDto>? CashierBreakdown = null,
     IReadOnlyList<CategoryBreakdownDto>? CategoryBreakdown = null,
-    CreditAgeingSummaryDto? CreditAgeing = null
+    CreditAgeingSummaryDto? CreditAgeing = null,
+    IReadOnlyList<BranchSalesBreakdownDto>? BranchBreakdown = null
 );
 
 public sealed record AuditLogDto(

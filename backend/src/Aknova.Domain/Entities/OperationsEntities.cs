@@ -60,6 +60,7 @@ public class PurchaseBillItem : BaseEntity, ITenantEntity
 public class Expense : BaseEntity, ITenantEntity
 {
     public Guid BusinessId { get; set; }
+    public Guid? BranchId { get; set; }
     public Guid CreatedByUserId { get; set; }
     public ExpenseCategory Category { get; set; } = ExpenseCategory.Other;
     public string Description { get; set; } = string.Empty;
@@ -68,6 +69,7 @@ public class Expense : BaseEntity, ITenantEntity
     public DateTime ExpenseDate { get; set; } = DateTime.UtcNow;
     public string? Notes { get; set; }
 
+    public Branch? Branch { get; set; }
     public User CreatedByUser { get; set; } = null!;
 }
 
@@ -112,6 +114,7 @@ public class QuotationItem : BaseEntity, ITenantEntity
 public class ShiftClose : BaseEntity, ITenantEntity
 {
     public Guid BusinessId { get; set; }
+    public Guid? BranchId { get; set; }
     public Guid ClosedByUserId { get; set; }
     public DateTime OpenedAt { get; set; }
     public DateTime ClosedAt { get; set; } = DateTime.UtcNow;
@@ -129,6 +132,7 @@ public class ShiftClose : BaseEntity, ITenantEntity
     public decimal Variance { get; set; }
     public string? Notes { get; set; }
 
+    public Branch? Branch { get; set; }
     public User ClosedByUser { get; set; } = null!;
 }
 

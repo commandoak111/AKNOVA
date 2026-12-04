@@ -57,6 +57,8 @@ public interface IAppDbContext
     DbSet<PurchaseReturn> PurchaseReturns { get; }
     DbSet<PurchaseReturnItem> PurchaseReturnItems { get; }
     DbSet<CashDrawerMovement> CashDrawerMovements { get; }
+    DbSet<StorefrontOrder> StorefrontOrders { get; }
+    DbSet<StorefrontOrderItem> StorefrontOrderItems { get; }
 
     DatabaseFacade Database { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
@@ -198,5 +200,45 @@ public interface IPaymentGatewaySettings
 {
     string? RazorpayKeyId { get; }
     string? RazorpayKeySecret { get; }
+    string? RazorpayWebhookSecret => null;
+}
+
+public sealed record RealtimeStoreEvent(string EventType, object? Payload, DateTime OccurredAtUtc);
+
+public interface IRealtimeEventBus
+{
+    void Publish(Guid businessId, string eventType, object? payload = null);
+}
+
+public sealed record TransferChallanItemPdfData(
+    string ProductName,
+    string? Sku,
+    string Unit,
+    decimal Quantity
+);
+
+public sealed record TransferChallanPdfData(
+    string BusinessName,
+    string BusinessAddress,
+    string BusinessPhone,
+    string? Gstin,
+    string TransferNumber,
+    DateTime TransferDate,
+    string Status,
+    DateTime? ReceivedAt,
+    string FromBranchName,
+    string FromBranchCode,
+    string? FromBranchAddress,
+    string ToBranchName,
+    string ToBranchCode,
+    string? ToBranchAddress,
+    string? Notes,
+    string CreatedByName,
+    IReadOnlyList<TransferChallanItemPdfData> Items
+);
+
+public interface ITransferChallanPdfService
+{
+    byte[] GenerateTransferChallanPdf(TransferChallanPdfData data);
 }
 

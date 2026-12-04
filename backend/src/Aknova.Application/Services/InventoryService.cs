@@ -9,19 +9,42 @@ namespace Aknova.Application.Services;
 
 public interface IInventoryService
 {
-    Task<IReadOnlyList<ProductDto>> GetLowStockAsync(CancellationToken ct = default);
-    Task<IReadOnlyList<StockTransactionDto>> GetTransactionsAsync(Guid? productId, CancellationToken ct = default);
+    Task<IReadOnlyList<ProductDto>> GetLowStockAsync(Guid? branchId = null, CancellationToken ct = default);
+    Task<IReadOnlyList<StockTransactionDto>> GetTransactionsAsync(Guid? productId, Guid? branchId = null, CancellationToken ct = default);
     Task<ProductDto> AdjustStockAsync(StockAdjustmentRequest request, CancellationToken ct = default);
 }
 
 public sealed class InventoryService(
     IAppDbContext db,
     ITenantContext tenantContext,
-    IAuditService auditService) : IInventoryService
+    IAuditService auditService,
+    IRealtimeEventBus? eventBus = null) : IInventoryService
 {
-    public async Task<IReadOnlyList<ProductDto>> GetLowStockAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<ProductDto>> GetLowStockAsync(Guid? branchId = null, CancellationToken ct = default)
     {
-        tenantContext.RequireBusinessId();
+        var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
+
+        if (effectiveBranchId.HasValue)
+        {
+            var targetBranch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, effectiveBranchId, ct);
+            var branchStockMap = await db.BranchProductStocks
+                .AsNoTracking()
+                .Where(s => s.BranchId == targetBranch.Id)
+                .ToDictionaryAsync(s => s.ProductId, s => s.Quantity, ct);
+
+            var activeProducts = await db.Products
+                .Include(p => p.Category)
+                .Where(p => p.IsActive)
+                .ToListAsync(ct);
+
+            return activeProducts
+                .Select(p => ProductService.MapForBranch(p, branchStockMap.GetValueOrDefault(p.Id, targetBranch.IsDefault ? p.CurrentStock : 0m)))
+                .Where(p => p.CurrentStock <= p.ReorderLevel)
+                .OrderBy(p => p.CurrentStock)
+                .ToList();
+        }
+
         var items = await db.Products
             .Include(p => p.Category)
             .Where(p => p.IsActive && p.CurrentStock <= p.ReorderLevel)
@@ -31,9 +54,11 @@ public sealed class InventoryService(
         return items.Select(ProductService.Map).ToList();
     }
 
-    public async Task<IReadOnlyList<StockTransactionDto>> GetTransactionsAsync(Guid? productId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<StockTransactionDto>> GetTransactionsAsync(Guid? productId, Guid? branchId = null, CancellationToken ct = default)
     {
-        tenantContext.RequireBusinessId();
+        var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
+
         var query = db.StockTransactions
             .Include(t => t.Product)
             .Include(t => t.CreatedByUser)
@@ -42,6 +67,11 @@ public sealed class InventoryService(
         if (productId.HasValue)
         {
             query = query.Where(t => t.ProductId == productId.Value);
+        }
+
+        if (effectiveBranchId.HasValue)
+        {
+            query = query.Where(t => t.BranchId == effectiveBranchId.Value);
         }
 
         var branchLookup = await db.Branches
@@ -99,7 +129,7 @@ public sealed class InventoryService(
             _ => throw new DomainException("Unsupported manual stock transaction type.")
         };
 
-        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, request.BranchId, ct);
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
         await BranchStockSync.AdjustBranchStockAsync(
             db, businessId, branch, product.Id, product.Name, delta, product.CurrentStock,
             enforceBranchStockCheck: request.BranchId.HasValue, ct);
@@ -130,6 +160,7 @@ public sealed class InventoryService(
         await auditService.LogAsync("StockAdjusted", nameof(Product), product.Id.ToString(),
             new { Stock = oldStock }, new { Stock = newStock, Type = request.TransactionType.ToString() }, businessId, ct);
 
+        eventBus?.Publish(businessId, "stock.adjusted", new { product.Id, product.Name, BranchId = branch.Id, NewStock = newStock });
         return ProductService.Map(product);
     }
 }

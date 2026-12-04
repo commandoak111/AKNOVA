@@ -26,6 +26,9 @@ public class BusinessSettings : BaseEntity, ITenantEntity
     public decimal LoyaltyPointValue { get; set; } = 1m;
     public decimal MaxCashierDiscountPercent { get; set; } = 10m;
     public string? ManagerOverridePin { get; set; }
+    public string? StorefrontSlug { get; set; }
+    public bool EnablePublicStorefront { get; set; }
+    public bool AutoDueRemindersEnabled { get; set; }
 
     public Business Business { get; set; } = null!;
 }

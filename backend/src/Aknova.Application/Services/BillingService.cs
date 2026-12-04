@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Aknova.Application.Common;
 using Aknova.Application.DTOs;
 using Aknova.Domain.Entities;
@@ -11,11 +13,13 @@ namespace Aknova.Application.Services;
 public interface IBillingService
 {
     Task<InvoiceDetailDto> CreateInvoiceAsync(CreateInvoiceRequest request, CancellationToken ct = default);
-    Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(DateTime? fromDate, DateTime? toDate, string? search, Guid? customerId = null, CancellationToken ct = default);
+    Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(DateTime? fromDate, DateTime? toDate, string? search, Guid? customerId = null, Guid? branchId = null, CancellationToken ct = default);
     Task<InvoiceDetailDto> GetInvoiceByIdAsync(Guid id, CancellationToken ct = default);
     Task<InvoiceDetailDto> GetInvoiceByPublicTokenAsync(string token, CancellationToken ct = default);
     Task<InvoiceDetailDto> CancelInvoiceAsync(Guid id, CancelInvoiceRequest request, CancellationToken ct = default);
     Task<InvoiceDetailDto> ReturnItemsAsync(Guid id, ReturnInvoiceRequest request, CancellationToken ct = default);
+    Task<InvoiceDetailDto> GenerateIrnAsync(Guid id, CancellationToken ct = default);
+    Task<InvoiceDetailDto> AttachEWayBillAsync(Guid id, AttachEWayBillRequest request, CancellationToken ct = default);
     Task<(byte[] Content, string FileName)> GetInvoicePdfAsync(Guid id, CancellationToken ct = default);
 }
 
@@ -23,7 +27,8 @@ public sealed class BillingService(
     IAppDbContext db,
     ITenantContext tenantContext,
     IAuditService auditService,
-    IInvoicePdfService pdfService) : IBillingService
+    IInvoicePdfService pdfService,
+    IRealtimeEventBus? eventBus = null) : IBillingService
 {
     public async Task<InvoiceDetailDto> CreateInvoiceAsync(CreateInvoiceRequest request, CancellationToken ct = default)
     {
@@ -177,7 +182,7 @@ public sealed class BillingService(
         var invoiceNumber = $"{settings.InvoicePrefix}-{localNow:yyyyMM}-{settings.NextInvoiceSequence:D4}";
         settings.NextInvoiceSequence += 1;
 
-        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, request.BranchId, ct);
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
 
         var invoice = new Invoice
         {
@@ -287,6 +292,7 @@ public sealed class BillingService(
 
         await tx.CommitAsync(ct);
 
+        eventBus?.Publish(businessId, "invoice.created", new { invoice.Id, invoice.InvoiceNumber, invoice.GrandTotal, invoice.BranchId });
         return await GetInvoiceByIdAsync(invoice.Id, ct);
     }
 
@@ -295,15 +301,25 @@ public sealed class BillingService(
         DateTime? toDate,
         string? search,
         Guid? customerId = null,
+        Guid? branchId = null,
         CancellationToken ct = default)
     {
-        tenantContext.RequireBusinessId();
+        var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
+
         var query = db.Invoices
             .AsNoTracking()
             .Include(i => i.Branch)
             .Include(i => i.Customer)
             .Include(i => i.Payments)
             .AsQueryable();
+
+        if (effectiveBranchId.HasValue)
+        {
+            var isDefaultBranch = await db.Branches.AsNoTracking()
+                .AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
+            query = query.Where(i => i.BranchId == effectiveBranchId.Value || (isDefaultBranch && i.BranchId == null));
+        }
 
         if (customerId.HasValue)
         {
@@ -367,6 +383,8 @@ public sealed class BillingService(
             .Include(i => i.Payments)
             .FirstOrDefaultAsync(i => i.Id == id, ct)
             ?? throw new NotFoundException("Invoice not found.");
+
+        await BranchStockSync.EnsureEntityBranchAccessAsync(db, tenantContext, businessId, invoice.BranchId, ct);
 
         if (string.IsNullOrWhiteSpace(invoice.PublicToken))
         {
@@ -444,7 +462,11 @@ public sealed class BillingService(
         invoice.LoyaltyPointsRedeemed,
         invoice.LoyaltyDiscountAmount,
         invoice.BranchId,
-        invoice.Branch?.Name);
+        invoice.Branch?.Name,
+        invoice.Irn,
+        invoice.AckNumber,
+        invoice.SignedQrPayload,
+        invoice.EWayBillNumber);
 
     public async Task<InvoiceDetailDto> CancelInvoiceAsync(Guid id, CancelInvoiceRequest request, CancellationToken ct = default)
     {
@@ -457,6 +479,8 @@ public sealed class BillingService(
             .Include(i => i.Items)
             .FirstOrDefaultAsync(i => i.Id == id, ct)
             ?? throw new NotFoundException("Invoice not found.");
+
+        await BranchStockSync.EnsureEntityBranchAccessAsync(db, tenantContext, businessId, invoice.BranchId, ct);
 
         if (invoice.Status == InvoiceStatus.Cancelled)
         {
@@ -518,6 +542,7 @@ public sealed class BillingService(
 
         await tx.CommitAsync(ct);
 
+        eventBus?.Publish(businessId, "invoice.cancelled", new { invoice.Id, invoice.InvoiceNumber, invoice.BranchId });
         return await GetInvoiceByIdAsync(invoice.Id, ct);
     }
 
@@ -535,6 +560,8 @@ public sealed class BillingService(
             .Include(i => i.Items)
             .FirstOrDefaultAsync(i => i.Id == id, ct)
             ?? throw new NotFoundException("Invoice not found.");
+
+        await BranchStockSync.EnsureEntityBranchAccessAsync(db, tenantContext, businessId, invoice.BranchId, ct);
 
         if (invoice.Status == InvoiceStatus.Cancelled)
             throw new DomainException("Cannot process partial return on a cancelled invoice.");
@@ -648,6 +675,90 @@ public sealed class BillingService(
             ct);
 
         await tx.CommitAsync(ct);
+
+        eventBus?.Publish(businessId, "invoice.returned", new { invoice.Id, invoice.InvoiceNumber, ReturnValue = totalRefundValue, invoice.BranchId });
+        return await GetInvoiceByIdAsync(invoice.Id, ct);
+    }
+
+    public async Task<InvoiceDetailDto> GenerateIrnAsync(Guid id, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var invoice = await db.Invoices
+            .Include(i => i.Customer)
+            .Include(i => i.Items)
+            .FirstOrDefaultAsync(i => i.Id == id, ct)
+            ?? throw new NotFoundException("Invoice not found.");
+
+        await BranchStockSync.EnsureEntityBranchAccessAsync(db, tenantContext, businessId, invoice.BranchId, ct);
+
+        if (invoice.Status == InvoiceStatus.Cancelled)
+            throw new DomainException("Cannot generate E-Invoice IRN for a cancelled invoice.");
+
+        var settings = await db.BusinessSettings
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.BusinessId == businessId, ct)
+            ?? throw new NotFoundException("Business settings not found.");
+
+        if (!settings.IsGstRegistered || string.IsNullOrWhiteSpace(settings.Gstin))
+            throw new DomainException("Enable GST registration and configure your GSTIN in Store Settings before generating an IRN.");
+
+        if (string.IsNullOrWhiteSpace(invoice.Irn))
+        {
+            var sellerGstin = settings.Gstin.Trim().ToUpperInvariant();
+            var fyStart = invoice.InvoiceDate.Month >= 4 ? invoice.InvoiceDate.Year : invoice.InvoiceDate.Year - 1;
+            var fy = $"{fyStart}-{(fyStart + 1) % 100:D2}";
+            var irnSeed = $"{sellerGstin}|{fy}|INV|{invoice.InvoiceNumber.ToUpperInvariant()}";
+            var irnHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(irnSeed))).ToLowerInvariant();
+            var ackNo = $"{DateTime.UtcNow:yyMMdd}{Random.Shared.Next(100000000, 999999999)}";
+            var mainHsn = invoice.Items.FirstOrDefault()?.HsnSacSnapshot ?? "UNSPECIFIED";
+            var ackDate = DateTime.UtcNow;
+
+            var qrPayload = JsonSerializer.Serialize(new
+            {
+                SellerGstin = sellerGstin,
+                BuyerGstin = invoice.Customer?.Gstin ?? "URP",
+                DocNo = invoice.InvoiceNumber,
+                DocTyp = "INV",
+                DocDt = invoice.InvoiceDate.ToString("dd/MM/yyyy"),
+                TotInvVal = invoice.GrandTotal,
+                ItemCnt = invoice.Items.Count,
+                MainHsnCode = mainHsn,
+                Irn = irnHash,
+                IrnDt = ackDate.ToString("yyyy-MM-dd HH:mm:ss")
+            });
+
+            invoice.Irn = irnHash;
+            invoice.AckNumber = ackNo;
+            invoice.AckDate = ackDate;
+            invoice.SignedQrPayload = qrPayload;
+
+            await db.SaveChangesAsync(ct);
+            await auditService.LogAsync("EInvoiceIrnGenerated", nameof(Invoice), invoice.Id.ToString(), null,
+                new { invoice.InvoiceNumber, invoice.Irn, invoice.AckNumber }, businessId, ct);
+        }
+
+        return await GetInvoiceByIdAsync(invoice.Id, ct);
+    }
+
+    public async Task<InvoiceDetailDto> AttachEWayBillAsync(Guid id, AttachEWayBillRequest request, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var invoice = await db.Invoices.FirstOrDefaultAsync(i => i.Id == id, ct)
+            ?? throw new NotFoundException("Invoice not found.");
+
+        await BranchStockSync.EnsureEntityBranchAccessAsync(db, tenantContext, businessId, invoice.BranchId, ct);
+
+        if (invoice.Status == InvoiceStatus.Cancelled)
+            throw new DomainException("Cannot attach an E-Waybill to a cancelled invoice.");
+
+        var ewb = request.EWayBillNumber.Trim().ToUpperInvariant();
+        if (ewb.Length < 6)
+            throw new DomainException("Enter a valid E-Waybill number (minimum 6 characters).");
+
+        invoice.EWayBillNumber = ewb;
+        await db.SaveChangesAsync(ct);
+        await auditService.LogAsync("EWayBillAttached", nameof(Invoice), invoice.Id.ToString(), null,
+            new { invoice.InvoiceNumber, invoice.EWayBillNumber }, businessId, ct);
 
         return await GetInvoiceByIdAsync(invoice.Id, ct);
     }

@@ -36,7 +36,9 @@ public sealed record UserProfileDto(
     string Phone,
     IReadOnlyList<string> Roles,
     IReadOnlyList<string>? Permissions = null,
-    bool EmailVerified = true
+    bool EmailVerified = true,
+    Guid? AssignedBranchId = null,
+    string? AssignedBranchName = null
 );
 
 public sealed record ChangeOwnPasswordRequest(

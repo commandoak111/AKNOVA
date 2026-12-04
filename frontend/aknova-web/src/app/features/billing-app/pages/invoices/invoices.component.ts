@@ -1,12 +1,14 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Search, Eye, Printer, FileDown, Ban, X, MessageCircle, CalendarCheck, FileText, ScrollText, RefreshCw, Wallet, RotateCcw } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
+import { BranchContextService } from '../../../../core/services/branch-context.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
 import { extractApiError } from '../../../../core/utils/api-error';
+import { printEscPosReceipt, isWebSerialSupported } from '../../../../core/utils/escpos-printer';
 import { InvoiceDetail, InvoiceSummary, PaymentMethod } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
@@ -105,7 +107,12 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
           } @else {
             @for (inv of visibleInvoices(); track inv.id) {
               <tr>
-                <td><strong>{{ inv.invoiceNumber }}</strong></td>
+                <td>
+                  <strong>{{ inv.invoiceNumber }}</strong>
+                  @if (inv.branchName) {
+                    <div class="ret-sub" style="color:#1e40af">{{ inv.branchName }}</div>
+                  }
+                </td>
                 <td>{{ inv.invoiceDate | date:'dd MMM yyyy, h:mm a' }}</td>
                 <td>{{ inv.customerName }}</td>
                 <td>{{ inv.paymentMethodsSummary }}</td>
@@ -177,13 +184,49 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
           <button type="button" class="btn btn-primary btn-icon" appTooltip="Print Invoice" (click)="printSheet()">
             <lucide-icon [img]="Printer" [size]="16" />
           </button>
+          <button type="button" class="btn btn-outline btn-sm" appTooltip="Direct USB/Serial 80mm ESC/POS Print" (click)="printEscPos()">
+            ESC/POS 80mm
+          </button>
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Download PDF" (click)="downloadPdf(selectedInvoice()!.id, selectedInvoice()!.invoiceNumber)">
             <lucide-icon [img]="FileDown" [size]="16" />
           </button>
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Share Bill on WhatsApp" (click)="shareOnWhatsApp()">
             <lucide-icon [img]="MessageCircle" [size]="16" />
           </button>
+          @if (selectedInvoice()!.isGstInvoice && !selectedInvoice()!.irn && canCancel && selectedInvoice()!.status !== 'Cancelled') {
+            <button type="button" class="btn btn-outline btn-sm" [disabled]="generatingIrn()" (click)="generateIrn()">
+              {{ generatingIrn() ? 'Generating IRN...' : 'Generate E-Invoice IRN' }}
+            </button>
+          }
         </div>
+        @if (selectedInvoice()!.irn || selectedInvoice()!.eWayBillNumber || (selectedInvoice()!.isGstInvoice && canCancel && selectedInvoice()!.status !== 'Cancelled')) {
+          <div class="no-print" style="margin-bottom:0.8rem;padding:0.65rem 0.85rem;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;font-size:0.82rem">
+            <div>
+              @if (selectedInvoice()!.irn) {
+                <div><strong>E-Invoice IRN:</strong> <code style="word-break:break-all">{{ selectedInvoice()!.irn }}</code></div>
+                <div><strong>Ack #:</strong> {{ selectedInvoice()!.ackNumber }}</div>
+              }
+              @if (selectedInvoice()!.eWayBillNumber) {
+                <div><strong>E-Waybill #:</strong> {{ selectedInvoice()!.eWayBillNumber }}</div>
+              }
+            </div>
+            @if (selectedInvoice()!.isGstInvoice && canCancel && selectedInvoice()!.status !== 'Cancelled') {
+              <div style="display:flex;gap:0.4rem;align-items:center">
+                <input
+                  type="text"
+                  class="form-control"
+                  style="width:170px"
+                  aria-label="E-Waybill Number"
+                  placeholder="E-Waybill # (12-digit)"
+                  [ngModel]="ewayInput()"
+                  (ngModelChange)="ewayInput.set($event)" />
+                <button type="button" class="btn btn-outline btn-sm" [disabled]="savingEway()" (click)="saveEWayBill()">
+                  {{ savingEway() ? 'Saving...' : 'Save E-Waybill' }}
+                </button>
+              </div>
+            }
+          </div>
+        }
         <app-invoice-sheet [invoice]="selectedInvoice()" [thermalMode]="thermalPreview()" />
       }
     </app-modal>
@@ -375,7 +418,18 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
 export class InvoicesComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  readonly branchCtx = inject(BranchContextService);
   private readonly toast = inject(ToastService);
+  private initialized = false;
+
+  constructor() {
+    effect(() => {
+      this.branchCtx.selectedBranchId();
+      if (this.initialized) {
+        this.load();
+      }
+    }, { allowSignalWrites: true });
+  }
 
   readonly invoices = signal<InvoiceSummary[]>([]);
   readonly loading = signal(true);
@@ -439,6 +493,9 @@ export class InvoicesComponent implements OnInit {
   readonly collecting = signal(false);
   readonly businessUpiId = signal<string | null>(null);
   readonly businessName = signal('AKNOVA Store');
+  readonly generatingIrn = signal(false);
+  readonly savingEway = signal(false);
+  readonly ewayInput = signal('');
 
   readonly Search = Search;
   readonly Eye = Eye;
@@ -459,6 +516,7 @@ export class InvoicesComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.initialized = true;
     this.load();
     this.api.getBusinessSettings().subscribe({
       next: (s) => {
@@ -496,7 +554,8 @@ export class InvoicesComponent implements OnInit {
   load(): void {
     this.loading.set(true);
     this.loadError.set(false);
-    this.api.getInvoices(this.search(), this.fromDate(), this.toDate()).subscribe({
+    const branchId = this.branchCtx.selectedBranchId() ?? '';
+    this.api.getInvoices(this.search(), this.fromDate(), this.toDate(), '', branchId).subscribe({
       next: (res) => {
         this.invoices.set(res);
         this.loading.set(false);
@@ -636,6 +695,57 @@ export class InvoicesComponent implements OnInit {
         this.toast.error('Cancellation failed', extractApiError(err, 'Could not cancel invoice.'));
       }
     });
+  }
+
+  generateIrn(): void {
+    const inv = this.selectedInvoice();
+    if (!inv || this.generatingIrn()) return;
+    this.generatingIrn.set(true);
+    this.api.generateInvoiceIrn(inv.id).subscribe({
+      next: (updated) => {
+        this.generatingIrn.set(false);
+        this.selectedInvoice.set(updated);
+        this.toast.success('E-Invoice IRN Generated', `Ack # ${updated.ackNumber}`);
+      },
+      error: (err) => {
+        this.generatingIrn.set(false);
+        this.toast.error('IRN failed', extractApiError(err, 'Could not generate E-Invoice IRN.'));
+      }
+    });
+  }
+
+  saveEWayBill(): void {
+    const inv = this.selectedInvoice();
+    const num = this.ewayInput().trim();
+    if (!inv || !num || this.savingEway()) return;
+    this.savingEway.set(true);
+    this.api.attachInvoiceEWayBill(inv.id, num).subscribe({
+      next: (updated) => {
+        this.savingEway.set(false);
+        this.selectedInvoice.set(updated);
+        this.ewayInput.set('');
+        this.toast.success('E-Waybill Saved', updated.eWayBillNumber ?? num);
+      },
+      error: (err) => {
+        this.savingEway.set(false);
+        this.toast.error('Save failed', extractApiError(err, 'Could not attach E-Waybill.'));
+      }
+    });
+  }
+
+  async printEscPos(): Promise<void> {
+    const inv = this.selectedInvoice();
+    if (!inv) return;
+    if (!isWebSerialSupported()) {
+      this.toast.info('WebSerial Unavailable', 'Open in Chrome or Edge on desktop for USB/Serial thermal printing.');
+      return;
+    }
+    try {
+      await printEscPosReceipt(inv, false);
+      this.toast.success('Printed via ESC/POS', `${inv.invoiceNumber} sent to 80mm thermal printer.`);
+    } catch (err) {
+      this.toast.error('Printer error', err instanceof Error ? err.message : 'Could not write to thermal printer.');
+    }
   }
 
   printSheet(): void {

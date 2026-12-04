@@ -21,6 +21,7 @@ interface PurchaseLineDraft {
   taxRate: number;
   batchNumber: string;
   expiryDate: string;
+  purchaseInBulk?: boolean;
 }
 
 @Component({
@@ -301,6 +302,13 @@ interface PurchaseLineDraft {
                     <option [value]="p.id">{{ p.name }} ({{ p.unit }})</option>
                   }
                 </select>
+                @let pickedProd = productForLine(line.productId);
+                @if (pickedProd?.bulkUnitName && pickedProd?.unitsPerBulk) {
+                  <label style="display:inline-flex;align-items:center;gap:0.35rem;font-size:0.72rem;font-weight:600;color:#1e3a8a;margin-top:0.2rem">
+                    <input type="checkbox" [ngModel]="!!line.purchaseInBulk" (ngModelChange)="updateLine(i, 'purchaseInBulk', $event)" />
+                    <span>Buy in {{ pickedProd!.bulkUnitName }} (1 = {{ pickedProd!.unitsPerBulk }} {{ pickedProd!.unit }})</span>
+                  </label>
+                }
               </div>
               <div class="field-col">
                 <label class="line-lbl">Qty *</label>
@@ -839,8 +847,12 @@ export class PurchasesComponent implements OnInit {
     this.billLines.update((list) => list.map((l, i) => (i === idx ? { ...l, [key]: val } : l)));
   }
 
+  productForLine(productId: string): Product | undefined {
+    return this.products().find((p) => p.id === productId);
+  }
+
   addBillLine(): void {
-    this.billLines.update((list) => [...list, { productId: '', quantity: 1, unitCost: 0, taxRate: 0, batchNumber: '', expiryDate: '' }]);
+    this.billLines.update((list) => [...list, { productId: '', quantity: 1, unitCost: 0, taxRate: 0, batchNumber: '', expiryDate: '', purchaseInBulk: false }]);
   }
 
   removeBillLine(idx: number): void {
@@ -865,7 +877,8 @@ export class PurchasesComponent implements OnInit {
         unitCost: l.unitCost,
         taxRate: l.taxRate,
         batchNumber: l.batchNumber.trim() || undefined,
-        expiryDate: l.expiryDate || null
+        expiryDate: l.expiryDate || null,
+        purchaseInBulk: Boolean(l.purchaseInBulk)
       }))
     }).subscribe({
       next: (created) => {

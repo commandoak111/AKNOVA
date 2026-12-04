@@ -262,6 +262,14 @@ public sealed class AuthService(
         var token = jwtService.GenerateToken(user, roles);
         var refreshToken = issuedRefreshToken ?? await IssueRefreshTokenAsync(user.Id, ct);
         var permissions = await RolePermissionService.ResolveEffectivePermissionsAsync(db, user.BusinessId, roles, ct);
+        string? assignedBranchName = user.AssignedBranch?.Name;
+        if (user.AssignedBranchId.HasValue && assignedBranchName is null)
+        {
+            assignedBranchName = await db.Branches.IgnoreQueryFilters().AsNoTracking()
+                .Where(b => b.Id == user.AssignedBranchId.Value)
+                .Select(b => b.Name)
+                .FirstOrDefaultAsync(ct);
+        }
 
         return new AuthResponse(
             token,
@@ -274,7 +282,9 @@ public sealed class AuthService(
                 user.Phone,
                 roles,
                 permissions,
-                user.EmailVerified),
+                user.EmailVerified,
+                user.AssignedBranchId,
+                assignedBranchName),
             refreshToken
         );
     }
@@ -298,6 +308,7 @@ public sealed class AuthService(
         var user = await db.Users
             .IgnoreQueryFilters()
             .Include(u => u.Business)
+            .Include(u => u.AssignedBranch)
             .Include(u => u.UserRoles)
                 .ThenInclude(ur => ur.Role)
             .FirstOrDefaultAsync(u => u.Id == userId, ct)
@@ -314,7 +325,9 @@ public sealed class AuthService(
             user.Phone,
             roles,
             permissions,
-            user.EmailVerified);
+            user.EmailVerified,
+            user.AssignedBranchId,
+            user.AssignedBranch?.Name);
     }
 
     public async Task<AuthResponse> ChangeOwnPasswordAsync(ChangeOwnPasswordRequest request, CancellationToken ct = default)

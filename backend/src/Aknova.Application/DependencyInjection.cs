@@ -28,6 +28,10 @@ public static class DependencyInjection
         services.AddScoped<IQuotationService, QuotationService>();
         services.AddScoped<IShiftService, ShiftService>();
         services.AddScoped<IBranchService, BranchService>();
+        services.AddScoped<IGstComplianceService, GstComplianceService>();
+        services.AddScoped<IStorefrontService, StorefrontService>();
+        services.AddSingleton<InMemoryRealtimeEventBus>();
+        services.AddSingleton<Aknova.Application.Common.IRealtimeEventBus>(sp => sp.GetRequiredService<InMemoryRealtimeEventBus>());
         return services;
     }
 }

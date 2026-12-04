@@ -38,7 +38,9 @@ internal static class EntityConfigurations
             b.Property(x => x.LoyaltyPointValue).HasPrecision(10, 2);
             b.Property(x => x.MaxCashierDiscountPercent).HasPrecision(5, 2);
             b.Property(x => x.ManagerOverridePin).HasMaxLength(20);
+            b.Property(x => x.StorefrontSlug).HasMaxLength(80);
             b.HasIndex(x => x.BusinessId).IsUnique();
+            b.HasIndex(x => x.StorefrontSlug).IsUnique().HasFilter("\"StorefrontSlug\" IS NOT NULL");
             b.HasOne(x => x.Business)
                 .WithOne(x => x.Settings)
                 .HasForeignKey<BusinessSettings>(x => x.BusinessId)
@@ -60,6 +62,10 @@ internal static class EntityConfigurations
                 .WithMany(x => x.Users)
                 .HasForeignKey(x => x.BusinessId)
                 .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.AssignedBranch)
+                .WithMany()
+                .HasForeignKey(x => x.AssignedBranchId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<Role>(b =>
@@ -126,6 +132,9 @@ internal static class EntityConfigurations
             b.Property(x => x.ReorderLevel).HasPrecision(18, 3);
             b.Property(x => x.WholesalePrice).HasPrecision(18, 2);
             b.Property(x => x.WholesaleMinQty).HasPrecision(18, 3);
+            b.Property(x => x.VariantLabel).HasMaxLength(80);
+            b.Property(x => x.BulkUnitName).HasMaxLength(20);
+            b.Property(x => x.UnitsPerBulk).HasPrecision(18, 3);
             b.HasIndex(x => new { x.BusinessId, x.Sku }).IsUnique().HasFilter("\"Sku\" IS NOT NULL");
             b.HasIndex(x => new { x.BusinessId, x.CurrentStock });
             b.HasOne(x => x.Category)
@@ -161,6 +170,10 @@ internal static class EntityConfigurations
             b.Property(x => x.LoyaltyDiscountAmount).HasPrecision(18, 2);
             b.Property(x => x.Notes).HasMaxLength(500);
             b.Property(x => x.CancellationReason).HasMaxLength(400);
+            b.Property(x => x.Irn).HasMaxLength(80);
+            b.Property(x => x.AckNumber).HasMaxLength(40);
+            b.Property(x => x.SignedQrPayload).HasMaxLength(1200);
+            b.Property(x => x.EWayBillNumber).HasMaxLength(40);
             b.HasIndex(x => new { x.BusinessId, x.InvoiceNumber }).IsUnique();
             b.HasIndex(x => new { x.BusinessId, x.InvoiceDate });
             b.HasIndex(x => x.PublicToken).IsUnique().HasFilter("\"PublicToken\" IS NOT NULL");
@@ -336,6 +349,11 @@ internal static class EntityConfigurations
             b.Property(x => x.Amount).HasPrecision(18, 2);
             b.Property(x => x.Notes).HasMaxLength(400);
             b.HasIndex(x => new { x.BusinessId, x.ExpenseDate });
+            b.HasIndex(x => new { x.BusinessId, x.BranchId, x.ExpenseDate });
+            b.HasOne(x => x.Branch)
+                .WithMany()
+                .HasForeignKey(x => x.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
             b.HasOne(x => x.CreatedByUser)
                 .WithMany()
                 .HasForeignKey(x => x.CreatedByUserId)
@@ -397,6 +415,11 @@ internal static class EntityConfigurations
             b.Property(x => x.Variance).HasPrecision(18, 2);
             b.Property(x => x.Notes).HasMaxLength(400);
             b.HasIndex(x => new { x.BusinessId, x.ClosedAt });
+            b.HasIndex(x => new { x.BusinessId, x.BranchId, x.ClosedAt });
+            b.HasOne(x => x.Branch)
+                .WithMany()
+                .HasForeignKey(x => x.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
             b.HasOne(x => x.ClosedByUser)
                 .WithMany()
                 .HasForeignKey(x => x.ClosedByUserId)
@@ -468,6 +491,7 @@ internal static class EntityConfigurations
         {
             b.Property(x => x.TransferNumber).HasMaxLength(30).IsRequired();
             b.Property(x => x.Notes).HasMaxLength(400);
+            b.Property(x => x.Status).HasMaxLength(20).IsRequired();
             b.HasIndex(x => new { x.BusinessId, x.TransferNumber }).IsUnique();
             b.HasOne(x => x.FromBranch).WithMany().HasForeignKey(x => x.FromBranchId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.ToBranch).WithMany().HasForeignKey(x => x.ToBranchId).OnDelete(DeleteBehavior.Restrict);
@@ -533,7 +557,33 @@ internal static class EntityConfigurations
             b.Property(x => x.Amount).HasPrecision(18, 2);
             b.Property(x => x.Notes).HasMaxLength(300);
             b.HasIndex(x => new { x.BusinessId, x.OccurredAt });
+            b.HasIndex(x => new { x.BusinessId, x.BranchId, x.OccurredAt });
             b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<StorefrontOrder>(b =>
+        {
+            b.Property(x => x.OrderNumber).HasMaxLength(30).IsRequired();
+            b.Property(x => x.CustomerName).HasMaxLength(140).IsRequired();
+            b.Property(x => x.CustomerPhone).HasMaxLength(25).IsRequired();
+            b.Property(x => x.CustomerEmail).HasMaxLength(180);
+            b.Property(x => x.DeliveryAddress).HasMaxLength(350);
+            b.Property(x => x.Notes).HasMaxLength(400);
+            b.Property(x => x.Status).HasMaxLength(20).IsRequired();
+            b.Property(x => x.TotalAmount).HasPrecision(18, 2);
+            b.HasIndex(x => new { x.BusinessId, x.OrderNumber }).IsUnique();
+            b.HasOne(x => x.Branch).WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<StorefrontOrderItem>(b =>
+        {
+            b.Property(x => x.ProductNameSnapshot).HasMaxLength(160).IsRequired();
+            b.Property(x => x.Quantity).HasPrecision(18, 3);
+            b.Property(x => x.UnitPrice).HasPrecision(18, 2);
+            b.Property(x => x.TaxRate).HasPrecision(5, 2);
+            b.Property(x => x.LineTotal).HasPrecision(18, 2);
+            b.HasOne(x => x.StorefrontOrder).WithMany(x => x.Items).HasForeignKey(x => x.StorefrontOrderId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

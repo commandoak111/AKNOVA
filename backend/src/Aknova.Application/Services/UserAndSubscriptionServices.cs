@@ -34,6 +34,7 @@ public sealed class TenantUserService(
         var users = await db.Users
             .AsNoTracking()
             .Where(u => u.BusinessId == businessId)
+            .Include(u => u.AssignedBranch)
             .Include(u => u.UserRoles)
                 .ThenInclude(ur => ur.Role)
             .OrderBy(u => u.FullName)
@@ -132,9 +133,12 @@ public sealed class TenantUserService(
             throw new ConflictException("An account with this email already exists.");
         }
 
+        var branchName = await ResolveAssignedBranchNameAsync(request.AssignedBranchId, ct);
+
         var user = new User
         {
             BusinessId = businessId,
+            AssignedBranchId = request.AssignedBranchId,
             FullName = request.FullName.Trim(),
             Email = email,
             Phone = request.Phone.Trim(),
@@ -153,9 +157,9 @@ public sealed class TenantUserService(
         await db.SaveChangesAsync(ct);
 
         await auditService.LogAsync("StaffUserCreated", nameof(User), user.Id.ToString(), null,
-            new { user.FullName, user.Email, Role = role.Name }, businessId, ct);
+            new { user.FullName, user.Email, Role = role.Name, AssignedBranch = branchName }, businessId, ct);
 
-        return Map(user);
+        return MapWithBranchName(user, branchName);
     }
 
     public async Task<TenantUserDto> UpdateAsync(Guid id, UpdateTenantUserRequest request, CancellationToken ct = default)
@@ -192,8 +196,11 @@ public sealed class TenantUserService(
             user.TokenVersion += 1;
         }
 
+        var branchName = await ResolveAssignedBranchNameAsync(request.AssignedBranchId, ct);
+
         user.FullName = request.FullName.Trim();
         user.Phone = request.Phone.Trim();
+        user.AssignedBranchId = request.AssignedBranchId;
         if (!string.IsNullOrWhiteSpace(request.CounterPin))
         {
             user.CounterPinHash = passwordService.HashPassword(user, request.CounterPin.Trim());
@@ -205,9 +212,9 @@ public sealed class TenantUserService(
             sessionCache?.Invalidate(user.Id);
         }
         await auditService.LogAsync("StaffUserUpdated", nameof(User), user.Id.ToString(), null,
-            new { user.FullName, user.Phone, OldRole = existingRole, NewRole = nextRole.Name }, businessId, ct);
+            new { user.FullName, user.Phone, OldRole = existingRole, NewRole = nextRole.Name, AssignedBranch = branchName }, businessId, ct);
 
-        return Map(user);
+        return MapWithBranchName(user, branchName);
     }
 
     public async Task<TenantUserDto> ResetPasswordAsync(Guid id, ResetUserPasswordRequest request, CancellationToken ct = default)
@@ -299,7 +306,19 @@ public sealed class TenantUserService(
         }
     }
 
-    private static TenantUserDto Map(User u) => new(
+    private async Task<string?> ResolveAssignedBranchNameAsync(Guid? branchId, CancellationToken ct)
+    {
+        if (!branchId.HasValue) return null;
+        return await db.Branches.AsNoTracking()
+            .Where(b => b.Id == branchId.Value && b.IsActive)
+            .Select(b => b.Name)
+            .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException("Assigned store branch was not found or is inactive.");
+    }
+
+    private static TenantUserDto Map(User u) => MapWithBranchName(u, u.AssignedBranch?.Name);
+
+    private static TenantUserDto MapWithBranchName(User u, string? assignedBranchName) => new(
         u.Id,
         u.FullName,
         u.Email,
@@ -308,7 +327,9 @@ public sealed class TenantUserService(
         u.IsActive,
         u.LastLoginAt,
         u.CreatedAt,
-        HasCounterPin: !string.IsNullOrEmpty(u.CounterPinHash));
+        HasCounterPin: !string.IsNullOrEmpty(u.CounterPinHash),
+        AssignedBranchId: u.AssignedBranchId,
+        AssignedBranchName: assignedBranchName);
 }
 
 public interface ITenantSubscriptionService

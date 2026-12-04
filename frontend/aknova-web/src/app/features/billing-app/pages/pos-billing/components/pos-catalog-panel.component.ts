@@ -107,6 +107,9 @@ import { TooltipDirective } from '../../../../../shared/directives/tooltip.direc
                 }
               </div>
               <strong>{{ p.name }}</strong>
+              @if (p.variantLabel) {
+                <small style="display:inline-block;padding:0.1rem 0.4rem;border-radius:5px;background:#f1f5f9;color:#475569;font-size:0.68rem;font-weight:700">{{ p.variantLabel }}</small>
+              }
               <div class="tile-meta">
                 <span>{{ p.sku || p.barcode || 'Standard' }}</span>
                 @if (inCartQty > 0) {

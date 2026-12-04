@@ -126,14 +126,16 @@ public sealed class ProductService(
             query = query.Where(p => p.CategoryId == categoryId.Value);
         }
 
-        if (lowStockOnly && !branchId.HasValue)
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
+
+        if (lowStockOnly && !effectiveBranchId.HasValue)
         {
             query = query.Where(p => p.IsActive && p.CurrentStock <= p.ReorderLevel);
         }
 
-        if (branchId.HasValue)
+        if (effectiveBranchId.HasValue)
         {
-            var targetBranch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, branchId, ct);
+            var targetBranch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, effectiveBranchId, ct);
             var branchStockMap = await db.BranchProductStocks
                 .AsNoTracking()
                 .Where(s => s.BranchId == targetBranch.Id)
@@ -190,6 +192,10 @@ public sealed class ProductService(
         if (sku is not null && await db.Products.AnyAsync(p => p.Sku == sku, ct))
             throw new ConflictException($"SKU '{sku}' already exists.");
 
+        var bulkUnitName = string.IsNullOrWhiteSpace(request.BulkUnitName) ? null : request.BulkUnitName.Trim().ToUpperInvariant();
+        if (bulkUnitName is not null && (!request.UnitsPerBulk.HasValue || request.UnitsPerBulk.Value <= 0m))
+            throw new DomainException("Units per bulk pack must be greater than zero when a bulk pack unit is specified.");
+
         var product = new Product
         {
             BusinessId = businessId,
@@ -206,6 +212,9 @@ public sealed class ProductService(
             ReorderLevel = request.ReorderLevel,
             WholesalePrice = request.WholesalePrice,
             WholesaleMinQty = request.WholesaleMinQty,
+            VariantLabel = string.IsNullOrWhiteSpace(request.VariantLabel) ? null : request.VariantLabel.Trim(),
+            BulkUnitName = bulkUnitName,
+            UnitsPerBulk = bulkUnitName is not null ? request.UnitsPerBulk : request.UnitsPerBulk,
             IsActive = request.IsActive
         };
 
@@ -213,7 +222,7 @@ public sealed class ProductService(
 
         if (request.InitialStock > 0)
         {
-            var defaultBranch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, null, ct);
+            var defaultBranch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, null, ct);
             await BranchStockSync.AdjustBranchStockAsync(
                 db, businessId, defaultBranch, product.Id, product.Name, request.InitialStock, 0m,
                 enforceBranchStockCheck: false, ct);
@@ -268,6 +277,10 @@ public sealed class ProductService(
         if (sku is not null && await db.Products.AnyAsync(p => p.Id != id && p.Sku == sku, ct))
             throw new ConflictException($"SKU '{sku}' already exists.");
 
+        var bulkUnitName = string.IsNullOrWhiteSpace(request.BulkUnitName) ? null : request.BulkUnitName.Trim().ToUpperInvariant();
+        if (bulkUnitName is not null && (!request.UnitsPerBulk.HasValue || request.UnitsPerBulk.Value <= 0m))
+            throw new DomainException("Units per bulk pack must be greater than zero when a bulk pack unit is specified.");
+
         product.CategoryId = category.Id;
         product.Name = request.Name.Trim();
         product.Sku = sku;
@@ -280,6 +293,9 @@ public sealed class ProductService(
         product.ReorderLevel = request.ReorderLevel;
         product.WholesalePrice = request.WholesalePrice;
         product.WholesaleMinQty = request.WholesaleMinQty;
+        product.VariantLabel = string.IsNullOrWhiteSpace(request.VariantLabel) ? null : request.VariantLabel.Trim();
+        product.BulkUnitName = bulkUnitName;
+        product.UnitsPerBulk = request.UnitsPerBulk;
         product.IsActive = request.IsActive;
 
         await db.SaveChangesAsync(ct);
@@ -401,7 +417,10 @@ public sealed class ProductService(
             isExpiringSoon,
             isExpired,
             p.WholesalePrice,
-            p.WholesaleMinQty);
+            p.WholesaleMinQty,
+            p.VariantLabel,
+            p.BulkUnitName,
+            p.UnitsPerBulk);
     }
 }
 

@@ -20,6 +20,7 @@ import {
 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
+import { BranchContextService } from '../../../../core/services/branch-context.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { RolePermissionConfig, RolePermissionMatrix, StaffActivitySummary, TenantUser, UserRole, UserSeatUsage } from '../../../../core/models/api.models';
 import { extractApiError } from '../../../../core/utils/api-error';
@@ -125,7 +126,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 </td>
                 <td>{{ u.email }}</td>
                 <td>{{ u.phone }}</td>
-                <td><span class="badge badge-purple">{{ u.role }}</span></td>
+                <td>
+                  <span class="badge badge-purple">{{ u.role }}</span>
+                  @if (u.assignedBranchName) {
+                    <span class="badge badge-navy" style="margin-left:0.3rem">{{ u.assignedBranchName }}</span>
+                  }
+                </td>
                 <td>{{ u.lastLoginAt ? (u.lastLoginAt | date:'dd MMM, h:mm a') : 'Never' }}</td>
                 <td>
                   <span class="badge" [class.badge-success]="u.isActive" [class.badge-danger]="!u.isActive">
@@ -321,6 +327,15 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           <select class="form-control" formControlName="role">
             @for (rc of permissionMatrix()?.roles ?? []; track rc.roleName) {
               <option [value]="rc.roleName">{{ rc.roleName }}{{ rc.isCustom ? ' (Custom)' : '' }}</option>
+            }
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Assigned Store Branch Lock (Optional)</label>
+          <select class="form-control" formControlName="assignedBranchId">
+            <option value="">All Branches (Unrestricted)</option>
+            @for (b of branchCtx.branches(); track b.id) {
+              <option [value]="b.id">Lock to {{ b.name }} ({{ b.code }})</option>
             }
           </select>
         </div>
@@ -567,11 +582,14 @@ export class UsersComponent implements OnInit {
     return this.permissionsDirty() && this.canEditUsers;
   }
 
+  readonly branchCtx = inject(BranchContextService);
+
   readonly form = this.fb.nonNullable.group({
     fullName: ['', [Validators.required]],
     email: ['', [Validators.required, Validators.email]],
     phone: ['', [Validators.required]],
     role: ['Cashier' as UserRole, [Validators.required]],
+    assignedBranchId: [''],
     password: [''],
     counterPin: ['', [Validators.pattern(/^(\d{4,6})?$/)]]
   });
@@ -603,7 +621,7 @@ export class UsersComponent implements OnInit {
     this.editingUser.set(null);
     this.form.controls.email.setValidators([Validators.required, Validators.email]);
     this.form.controls.password.setValidators([Validators.required, Validators.minLength(8)]);
-    this.form.reset({ fullName: '', email: '', phone: '', role: 'Cashier', password: '', counterPin: '' });
+    this.form.reset({ fullName: '', email: '', phone: '', role: 'Cashier', assignedBranchId: '', password: '', counterPin: '' });
     this.modalOpen.set(true);
   }
 
@@ -616,6 +634,7 @@ export class UsersComponent implements OnInit {
       email: u.email,
       phone: u.phone,
       role: u.role,
+      assignedBranchId: u.assignedBranchId || '',
       password: '',
       counterPin: ''
     });
@@ -630,17 +649,19 @@ export class UsersComponent implements OnInit {
     this.saving.set(true);
     const val = this.form.getRawValue();
     const pin = val.counterPin.trim() || undefined;
+    const assignedBranchId = val.assignedBranchId || null;
     const editing = this.editingUser();
 
     const req$ = editing
-      ? this.api.updateUser(editing.id, { fullName: val.fullName, phone: val.phone, role: val.role, counterPin: pin })
+      ? this.api.updateUser(editing.id, { fullName: val.fullName, phone: val.phone, role: val.role, counterPin: pin, assignedBranchId })
       : this.api.createUser({
           fullName: val.fullName,
           email: val.email,
           phone: val.phone,
           role: val.role,
           password: val.password,
-          counterPin: pin
+          counterPin: pin,
+          assignedBranchId
         });
 
     req$.subscribe({

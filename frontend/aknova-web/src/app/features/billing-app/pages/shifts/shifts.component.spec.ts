@@ -47,13 +47,15 @@ describe('ShiftsComponent', () => {
             getShiftHistory: () => of([]),
             openShift: openShiftSpy,
             recordCashMovement: cashMoveSpy,
-            closeShift: () => of({})
+            closeShift: () => of({}),
+            getBranches: () => of([{ id: 'br-1', name: 'Main Store', code: 'MAIN', isDefault: true, isActive: true }])
           }
         },
         {
           provide: AuthService,
           useValue: {
-            hasPermission: () => true
+            hasPermission: () => true,
+            user: () => ({ businessId: 'biz-1' })
           }
         },
         {
@@ -79,11 +81,11 @@ describe('ShiftsComponent', () => {
     comp.openRegisterModal();
     comp.modalFloat.set(600);
     comp.submitOpenShift();
-    expect(openShiftSpy).toHaveBeenCalledWith(600, undefined);
+    expect(openShiftSpy).toHaveBeenCalledWith(600, undefined, comp.branchCtx.selectedBranchId());
 
     comp.openMovementModal('CashIn');
     comp.modalFloat.set(200);
     comp.submitMovement();
-    expect(cashMoveSpy).toHaveBeenCalledWith('CashIn', 200, undefined);
+    expect(cashMoveSpy).toHaveBeenCalledWith('CashIn', 200, undefined, comp.branchCtx.selectedBranchId());
   });
 });

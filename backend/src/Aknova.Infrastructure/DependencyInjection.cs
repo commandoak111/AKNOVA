@@ -29,14 +29,21 @@ public static class DependencyInjection
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<IInvoicePdfService, QuestPdfInvoiceService>();
+        services.AddScoped<ITransferChallanPdfService, QuestPdfInvoiceService>();
         services.AddScoped<IAiLlmClient, GeminiAiLlmClient>();
         services.AddScoped<IEmailSender, SmtpEmailSender>();
         services.AddSingleton<IPaymentGatewaySettings>(
-            new ConfigPaymentGatewaySettings(configuration["Razorpay:KeyId"], configuration["Razorpay:KeySecret"]));
+            new ConfigPaymentGatewaySettings(
+                configuration["Razorpay:KeyId"],
+                configuration["Razorpay:KeySecret"],
+                configuration["Razorpay:WebhookSecret"]));
 
         return services;
     }
 
-    private sealed record ConfigPaymentGatewaySettings(string? RazorpayKeyId, string? RazorpayKeySecret) : IPaymentGatewaySettings;
+    private sealed record ConfigPaymentGatewaySettings(
+        string? RazorpayKeyId,
+        string? RazorpayKeySecret,
+        string? RazorpayWebhookSecret) : IPaymentGatewaySettings;
 }
 

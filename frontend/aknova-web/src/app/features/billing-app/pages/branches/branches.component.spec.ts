@@ -59,13 +59,17 @@ describe('BranchesComponent', () => {
             ]),
             createBranch: () => of(sampleBranches[1]),
             updateBranch: () => of(sampleBranches[1]),
-            transferBranchStock: transferSpy
+            transferBranchStock: transferSpy,
+            receiveBranchTransfer: () => of({}),
+            cancelBranchTransfer: () => of({}),
+            downloadTransferChallanPdf: () => of(new Blob(['%PDF']))
           }
         },
         {
           provide: AuthService,
           useValue: {
-            hasPermission: (key: string) => key === 'settings.edit' || key === 'inventory.edit'
+            hasPermission: (key: string) => key === 'settings.edit' || key === 'inventory.edit',
+            user: () => ({ businessId: 'biz-1' })
           }
         },
         {
@@ -101,6 +105,7 @@ describe('BranchesComponent', () => {
       fromBranchId: 'br-1',
       toBranchId: 'br-2',
       notes: undefined,
+      twoStep: true,
       items: [{ productId: 'p-1', quantity: 5 }]
     });
 

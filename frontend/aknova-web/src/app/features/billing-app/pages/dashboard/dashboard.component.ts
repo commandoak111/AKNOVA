@@ -1,25 +1,48 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, ShoppingCart, AlertTriangle, TrendingUp, Receipt, Package, Users, BarChart3, Boxes, Sparkles } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
+import { BranchContextService } from '../../../../core/services/branch-context.service';
+import { RealtimeSyncService } from '../../../../core/services/realtime-sync.service';
 import { AiInsights, DashboardSummary } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [RouterLink, DatePipe, LucideAngularModule, InrCurrencyPipe],
+  imports: [RouterLink, DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe],
   template: `
     <div class="page-head">
       <div>
         <h1>Business Dashboard</h1>
         <p>Live overview of today's billing, monthly revenue, and stock health.</p>
       </div>
-      <a routerLink="/app/pos" class="btn btn-primary">
-        <lucide-icon [img]="ShoppingCart" [size]="16" />
-        <span>Create New Bill</span>
-      </a>
+      <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap">
+        @if (branchCtx.branches().length > 0) {
+          <label style="display:inline-flex;align-items:center;gap:0.4rem;font-size:0.84rem;font-weight:600;color:#475569">
+            <span>Outlet</span>
+            <select
+              class="form-control"
+              style="width:auto;min-width:170px"
+              [disabled]="branchCtx.isBranchLocked()"
+              [ngModel]="branchFilter()"
+              (ngModelChange)="branchFilter.set($event); loadDashboard()">
+              @if (!branchCtx.isBranchLocked()) {
+                <option value="">All Branches</option>
+              }
+              @for (b of branchCtx.branches(); track b.id) {
+                <option [value]="b.id">{{ b.name }} ({{ b.code }})</option>
+              }
+            </select>
+          </label>
+        }
+        <a routerLink="/app/pos" class="btn btn-primary">
+          <lucide-icon [img]="ShoppingCart" [size]="16" />
+          <span>Create New Bill</span>
+        </a>
+      </div>
     </div>
 
     @if (loading()) {
@@ -452,11 +475,15 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 })
 export class DashboardComponent implements OnInit {
   private readonly api = inject(BillingApiService);
+  readonly branchCtx = inject(BranchContextService);
+  private readonly realtime = inject(RealtimeSyncService);
 
   readonly loading = signal(true);
   readonly loadError = signal(false);
   readonly summary = signal<DashboardSummary | null>(null);
   readonly aiInsights = signal<AiInsights | null>(null);
+  readonly branchFilter = signal('');
+  private lastSyncedAt = '';
 
   readonly ShoppingCart = ShoppingCart;
   readonly AlertTriangle = AlertTriangle;
@@ -468,7 +495,20 @@ export class DashboardComponent implements OnInit {
   readonly Boxes = Boxes;
   readonly Sparkles = Sparkles;
 
+  constructor() {
+    effect(() => {
+      const evt = this.realtime.lastEvent();
+      if (evt && evt.occurredAtUtc !== this.lastSyncedAt && (evt.eventType.startsWith('invoice.') || evt.eventType.startsWith('stock.'))) {
+        this.lastSyncedAt = evt.occurredAtUtc;
+        this.api.clearCache();
+        this.loadDashboard();
+      }
+    }, { allowSignalWrites: true });
+  }
+
   ngOnInit(): void {
+    const lockedId = this.branchCtx.isBranchLocked() ? this.branchCtx.selectedBranchId() : null;
+    if (lockedId) this.branchFilter.set(lockedId);
     this.loadDashboard();
   }
 
@@ -479,7 +519,7 @@ export class DashboardComponent implements OnInit {
       next: (ai) => this.aiInsights.set(ai),
       error: () => this.aiInsights.set(null)
     });
-    this.api.getDashboard().subscribe({
+    this.api.getDashboard(this.branchFilter()).subscribe({
       next: (res) => {
         this.summary.set(res);
         this.loading.set(false);

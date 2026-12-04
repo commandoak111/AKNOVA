@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { LucideAngularModule, ArrowUpDown, AlertTriangle, PackagePlus, Search, X, RefreshCw, Sparkles, ClipboardList } from 'lucide-angular';
@@ -320,6 +320,16 @@ export class InventoryComponent implements OnInit {
   private readonly branchCtx = inject(BranchContextService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
+  private initialized = false;
+
+  constructor() {
+    effect(() => {
+      this.branchCtx.selectedBranchId();
+      if (this.initialized) {
+        this.load();
+      }
+    }, { allowSignalWrites: true });
+  }
 
   get canEdit(): boolean {
     return this.auth.hasPermission('inventory.edit');
@@ -369,19 +379,21 @@ export class InventoryComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.initialized = true;
     this.load();
   }
 
   load(): void {
     this.loading.set(true);
     this.loadError.set(false);
-    this.api.getLowStock().subscribe((res) => this.lowStock.set(res));
-    this.api.getProducts().subscribe((res) => this.products.set(res));
+    const branchId = this.branchCtx.selectedBranchId() ?? '';
+    this.api.getLowStock(branchId).subscribe((res) => this.lowStock.set(res));
+    this.api.getProducts('', '', false, undefined, undefined, branchId).subscribe((res) => this.products.set(res));
     this.api.getAiInsights().subscribe({
       next: (ai) => this.aiInsights.set(ai),
       error: () => this.aiInsights.set(null)
     });
-    this.api.getStockTransactions().subscribe({
+    this.api.getStockTransactions('', branchId).subscribe({
       next: (res) => {
         this.transactions.set(res);
         this.loading.set(false);

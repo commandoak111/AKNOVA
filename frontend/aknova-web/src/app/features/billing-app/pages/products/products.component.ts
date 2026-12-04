@@ -133,8 +133,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
               <tr>
                 <td>
                   <strong>{{ p.name }}</strong>
+                  @if (p.variantLabel) {
+                    <span class="badge badge-neutral" style="margin-left:0.35rem;font-size:0.68rem">{{ p.variantLabel }}</span>
+                  }
                   <div class="sub">
-                    {{ p.sku || 'No SKU' }}{{ p.hsnSacCode ? ' • HSN: ' + p.hsnSacCode : '' }}{{ p.batchNumber ? ' • Batch: ' + p.batchNumber : '' }}
+                    {{ p.sku || 'No SKU' }}{{ p.hsnSacCode ? ' • HSN: ' + p.hsnSacCode : '' }}{{ p.bulkUnitName && p.unitsPerBulk ? ' • 1 ' + p.bulkUnitName + ' = ' + p.unitsPerBulk + ' ' + p.unit : '' }}{{ p.batchNumber ? ' • Batch: ' + p.batchNumber : '' }}
                   </div>
                   @if (p.expiryDate) {
                     <div class="sub" [style.color]="p.isExpired ? '#dc2626' : p.isExpiringSoon ? '#d97706' : '#64748b'">
@@ -237,6 +240,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         <div class="grid-2">
           <div class="form-group"><label>Wholesale Price (Optional)</label><input type="number" step="0.01" min="0" class="form-control" formControlName="wholesalePrice" placeholder="e.g. 90" /></div>
           <div class="form-group"><label>Wholesale Min Qty</label><input type="number" step="1" min="0" class="form-control" formControlName="wholesaleMinQty" placeholder="e.g. 10" /></div>
+        </div>
+
+        <div class="grid-3">
+          <div class="form-group"><label>Variant / Size Label</label><input type="text" class="form-control" formControlName="variantLabel" placeholder="e.g. 500g / Red / XL" /></div>
+          <div class="form-group"><label>Bulk Pack Unit</label><input type="text" class="form-control" formControlName="bulkUnitName" placeholder="e.g. BOX / CASE" /></div>
+          <div class="form-group"><label>Units per Bulk Pack</label><input type="number" step="0.001" min="0.001" class="form-control" formControlName="unitsPerBulk" placeholder="e.g. 12" /></div>
         </div>
 
         @if (!editingId() && (form.controls.initialStock.value || 0) > 0) {
@@ -519,7 +528,7 @@ export class ProductsComponent implements OnInit {
       if (this.initialized) {
         this.loadProducts();
       }
-    });
+    }, { allowSignalWrites: true });
   }
 
   readonly products = signal<Product[]>([]);
@@ -615,6 +624,9 @@ export class ProductsComponent implements OnInit {
     sellingPrice: [0, [Validators.min(0.01)]],
     wholesalePrice: [null as number | null, [Validators.min(0)]],
     wholesaleMinQty: [null as number | null, [Validators.min(1)]],
+    variantLabel: [''],
+    bulkUnitName: [''],
+    unitsPerBulk: [null as number | null, [Validators.min(0.001)]],
     taxRate: [0, [Validators.min(0)]],
     initialStock: [0, [Validators.min(0)]],
     reorderLevel: [5, [Validators.min(0)]],
@@ -763,6 +775,9 @@ export class ProductsComponent implements OnInit {
       sellingPrice: 0,
       wholesalePrice: null,
       wholesaleMinQty: null,
+      variantLabel: '',
+      bulkUnitName: '',
+      unitsPerBulk: null,
       taxRate: 0,
       initialStock: 0,
       reorderLevel: 5,
@@ -786,6 +801,9 @@ export class ProductsComponent implements OnInit {
       sellingPrice: p.sellingPrice,
       wholesalePrice: p.wholesalePrice ?? null,
       wholesaleMinQty: p.wholesaleMinQty ?? null,
+      variantLabel: p.variantLabel || '',
+      bulkUnitName: p.bulkUnitName || '',
+      unitsPerBulk: p.unitsPerBulk ?? null,
       taxRate: p.taxRate,
       initialStock: p.currentStock,
       reorderLevel: p.reorderLevel,

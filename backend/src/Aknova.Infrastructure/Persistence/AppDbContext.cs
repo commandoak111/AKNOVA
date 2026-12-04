@@ -49,6 +49,8 @@ public sealed class AppDbContext(
     public DbSet<PurchaseReturn> PurchaseReturns => Set<PurchaseReturn>();
     public DbSet<PurchaseReturnItem> PurchaseReturnItems => Set<PurchaseReturnItem>();
     public DbSet<CashDrawerMovement> CashDrawerMovements => Set<CashDrawerMovement>();
+    public DbSet<StorefrontOrder> StorefrontOrders => Set<StorefrontOrder>();
+    public DbSet<StorefrontOrderItem> StorefrontOrderItems => Set<StorefrontOrderItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -111,6 +113,10 @@ public sealed class AppDbContext(
         modelBuilder.Entity<PurchaseReturnItem>().HasQueryFilter(e =>
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
         modelBuilder.Entity<CashDrawerMovement>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<StorefrontOrder>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<StorefrontOrderItem>().HasQueryFilter(e =>
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
         modelBuilder.Entity<Role>().HasQueryFilter(r =>
             r.BusinessId == null || _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && r.BusinessId == _tenantContext.BusinessId));

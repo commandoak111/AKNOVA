@@ -5,7 +5,7 @@ using QuestPDF.Infrastructure;
 
 namespace Aknova.Infrastructure.Documents;
 
-public sealed class QuestPdfInvoiceService : IInvoicePdfService
+public sealed class QuestPdfInvoiceService : IInvoicePdfService, ITransferChallanPdfService
 {
     static QuestPdfInvoiceService()
     {
@@ -375,6 +375,114 @@ public sealed class QuestPdfInvoiceService : IInvoicePdfService
                 });
 
                 page.Footer().AlignRight().Text("Powered by AKNOVA Z-Report").FontSize(8).FontColor("#94A3B8");
+            });
+        });
+
+        return document.GeneratePdf();
+    }
+
+    public byte[] GenerateTransferChallanPdf(TransferChallanPdfData data)
+    {
+        var document = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(28);
+                page.DefaultTextStyle(x => x.FontSize(10).FontColor("#0F172A"));
+
+                page.Header().Column(col =>
+                {
+                    col.Item().Row(row =>
+                    {
+                        row.RelativeItem().Column(left =>
+                        {
+                            left.Item().Text(data.BusinessName).Bold().FontSize(16).FontColor("#1E3A8A");
+                            left.Item().Text(data.BusinessAddress).FontSize(9).FontColor("#475569");
+                            left.Item().Text($"Phone: {data.BusinessPhone}").FontSize(9).FontColor("#475569");
+                            if (!string.IsNullOrWhiteSpace(data.Gstin))
+                                left.Item().Text($"GSTIN: {data.Gstin}").SemiBold().FontSize(9);
+                        });
+
+                        row.ConstantItem(200).AlignRight().Column(right =>
+                        {
+                            right.Item().Text("STOCK TRANSFER CHALLAN").Bold().FontSize(13).FontColor("#0F766E");
+                            right.Item().Text($"Challan #: {data.TransferNumber}").SemiBold();
+                            right.Item().Text($"Dispatched: {data.TransferDate:dd MMM yyyy HH:mm}").FontSize(9).FontColor("#475569");
+                            right.Item().Text($"Status: {data.Status}").FontSize(9).Bold()
+                                .FontColor(data.Status == "Cancelled" ? "#DC2626" : data.Status == "InTransit" ? "#D97706" : "#059669");
+                            if (data.ReceivedAt.HasValue)
+                                right.Item().Text($"Received: {data.ReceivedAt.Value:dd MMM yyyy HH:mm}").FontSize(8).FontColor("#475569");
+                        });
+                    });
+
+                    col.Item().PaddingTop(10).LineHorizontal(1).LineColor("#E2E8F0");
+                });
+
+                page.Content().PaddingVertical(14).Column(col =>
+                {
+                    col.Item().PaddingBottom(12).Row(row =>
+                    {
+                        row.RelativeItem().Border(1).BorderColor("#E2E8F0").Padding(8).Column(fromCol =>
+                        {
+                            fromCol.Item().Text("SOURCE BRANCH (DISPATCHED FROM)").SemiBold().FontSize(8).FontColor("#64748B");
+                            fromCol.Item().Text($"{data.FromBranchName} ({data.FromBranchCode})").Bold();
+                            if (!string.IsNullOrWhiteSpace(data.FromBranchAddress))
+                                fromCol.Item().Text(data.FromBranchAddress).FontSize(9).FontColor("#475569");
+                        });
+                        row.ConstantItem(14);
+                        row.RelativeItem().Border(1).BorderColor("#E2E8F0").Padding(8).Column(toCol =>
+                        {
+                            toCol.Item().Text("DESTINATION BRANCH (SHIP TO)").SemiBold().FontSize(8).FontColor("#64748B");
+                            toCol.Item().Text($"{data.ToBranchName} ({data.ToBranchCode})").Bold();
+                            if (!string.IsNullOrWhiteSpace(data.ToBranchAddress))
+                                toCol.Item().Text(data.ToBranchAddress).FontSize(9).FontColor("#475569");
+                        });
+                    });
+
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(columns =>
+                        {
+                            columns.ConstantColumn(30);
+                            columns.RelativeColumn(4);
+                            columns.ConstantColumn(90);
+                            columns.ConstantColumn(60);
+                            columns.ConstantColumn(75);
+                        });
+
+                        table.Header(header =>
+                        {
+                            static IContainer HeaderStyle(IContainer c) =>
+                                c.Background("#F8FAFC").BorderBottom(1).BorderColor("#CBD5E1").Padding(6);
+
+                            header.Cell().Element(HeaderStyle).Text("#").SemiBold();
+                            header.Cell().Element(HeaderStyle).Text("Product").SemiBold();
+                            header.Cell().Element(HeaderStyle).Text("SKU").SemiBold();
+                            header.Cell().Element(HeaderStyle).Text("Unit").SemiBold();
+                            header.Cell().Element(HeaderStyle).AlignRight().Text("Qty").SemiBold();
+                        });
+
+                        for (var i = 0; i < data.Items.Count; i++)
+                        {
+                            var item = data.Items[i];
+                            static IContainer CellStyle(IContainer c) =>
+                                c.BorderBottom(1).BorderColor("#F1F5F9").Padding(6);
+
+                            table.Cell().Element(CellStyle).Text((i + 1).ToString());
+                            table.Cell().Element(CellStyle).Text(item.ProductName).SemiBold();
+                            table.Cell().Element(CellStyle).Text(item.Sku ?? "—").FontSize(9).FontColor("#475569");
+                            table.Cell().Element(CellStyle).Text(item.Unit).FontSize(9);
+                            table.Cell().Element(CellStyle).AlignRight().Text($"{item.Quantity:0.###}").SemiBold();
+                        }
+                    });
+
+                    col.Item().PaddingTop(12).Text($"Created By: {data.CreatedByName}").FontSize(9).FontColor("#475569");
+                    if (!string.IsNullOrWhiteSpace(data.Notes))
+                        col.Item().PaddingTop(4).Text($"Transfer Notes: {data.Notes}").FontSize(9).FontColor("#475569");
+                });
+
+                page.Footer().AlignRight().Text("Inter-Branch Delivery Challan • Powered by AKNOVA").FontSize(8).FontColor("#94A3B8");
             });
         });
 

@@ -18,6 +18,9 @@ public class Product : BaseEntity, ITenantEntity
     public decimal ReorderLevel { get; set; } = 5;
     public decimal? WholesalePrice { get; set; }
     public decimal? WholesaleMinQty { get; set; }
+    public string? VariantLabel { get; set; }
+    public string? BulkUnitName { get; set; }
+    public decimal? UnitsPerBulk { get; set; }
     public bool IsActive { get; set; } = true;
 
     public Category Category { get; set; } = null!;

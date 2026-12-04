@@ -59,6 +59,9 @@ public class StockTransfer : BaseEntity, ITenantEntity
     public Guid ToBranchId { get; set; }
     public Guid CreatedByUserId { get; set; }
     public DateTime TransferDate { get; set; } = DateTime.UtcNow;
+    public string Status { get; set; } = "Received";
+    public DateTime? ReceivedAt { get; set; }
+    public Guid? ReceivedByUserId { get; set; }
     public string? Notes { get; set; }
 
     public Branch FromBranch { get; set; } = null!;
@@ -146,6 +149,7 @@ public class PurchaseReturnItem : BaseEntity, ITenantEntity
 public class CashDrawerMovement : BaseEntity, ITenantEntity
 {
     public Guid BusinessId { get; set; }
+    public Guid? BranchId { get; set; }
     public Guid UserId { get; set; }
     public string MovementType { get; set; } = "CashIn";
     public decimal Amount { get; set; }
@@ -153,4 +157,37 @@ public class CashDrawerMovement : BaseEntity, ITenantEntity
     public DateTime OccurredAt { get; set; } = DateTime.UtcNow;
 
     public User User { get; set; } = null!;
+}
+
+public class StorefrontOrder : BaseEntity, ITenantEntity
+{
+    public Guid BusinessId { get; set; }
+    public Guid? BranchId { get; set; }
+    public string OrderNumber { get; set; } = string.Empty;
+    public string CustomerName { get; set; } = string.Empty;
+    public string CustomerPhone { get; set; } = string.Empty;
+    public string? CustomerEmail { get; set; }
+    public string? DeliveryAddress { get; set; }
+    public string? Notes { get; set; }
+    public string Status { get; set; } = "Pending";
+    public decimal TotalAmount { get; set; }
+    public Guid? ConvertedInvoiceId { get; set; }
+
+    public Branch? Branch { get; set; }
+    public ICollection<StorefrontOrderItem> Items { get; set; } = new List<StorefrontOrderItem>();
+}
+
+public class StorefrontOrderItem : BaseEntity, ITenantEntity
+{
+    public Guid BusinessId { get; set; }
+    public Guid StorefrontOrderId { get; set; }
+    public Guid ProductId { get; set; }
+    public string ProductNameSnapshot { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal TaxRate { get; set; }
+    public decimal LineTotal { get; set; }
+
+    public StorefrontOrder StorefrontOrder { get; set; } = null!;
+    public Product Product { get; set; } = null!;
 }

@@ -91,8 +91,9 @@ public sealed class ExpensesController(IExpenseService expenseService) : Control
     public async Task<ActionResult<IReadOnlyList<ExpenseDto>>> GetAll(
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate,
+        [FromQuery] Guid? branchId,
         CancellationToken ct)
-        => Ok(await expenseService.GetExpensesAsync(fromDate, toDate, ct));
+        => Ok(await expenseService.GetExpensesAsync(fromDate, toDate, branchId, ct));
 
     [HttpPost]
     [RequirePermission(RolePermissionCatalog.ExpensesEdit)]
@@ -157,8 +158,8 @@ public sealed class ShiftsController(IShiftService shiftService) : ControllerBas
 {
     [HttpGet("current-summary")]
     [RequirePermission(RolePermissionCatalog.RegisterView)]
-    public async Task<ActionResult<CurrentShiftSummaryDto>> GetCurrentSummary(CancellationToken ct)
-        => Ok(await shiftService.GetCurrentSummaryAsync(ct));
+    public async Task<ActionResult<CurrentShiftSummaryDto>> GetCurrentSummary([FromQuery] Guid? branchId, CancellationToken ct)
+        => Ok(await shiftService.GetCurrentSummaryAsync(branchId, ct));
 
     [HttpPost("open")]
     [RequirePermission(RolePermissionCatalog.RegisterEdit)]
@@ -177,8 +178,8 @@ public sealed class ShiftsController(IShiftService shiftService) : ControllerBas
 
     [HttpGet("history")]
     [RequirePermission(RolePermissionCatalog.RegisterView)]
-    public async Task<ActionResult<IReadOnlyList<ShiftCloseDto>>> GetHistory(CancellationToken ct)
-        => Ok(await shiftService.GetHistoryAsync(ct));
+    public async Task<ActionResult<IReadOnlyList<ShiftCloseDto>>> GetHistory([FromQuery] Guid? branchId, CancellationToken ct)
+        => Ok(await shiftService.GetHistoryAsync(branchId, ct));
 
     [HttpGet("{id:guid}/pdf")]
     [RequirePermission(RolePermissionCatalog.RegisterView)]

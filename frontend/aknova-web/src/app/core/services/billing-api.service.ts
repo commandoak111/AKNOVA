@@ -29,6 +29,7 @@ import {
   PaymentMethod,
   Product,
   ProductBatch,
+  PublicStoreCatalog,
   PurchaseBill,
   PurchaseOrder,
   PurchaseReturn,
@@ -41,6 +42,7 @@ import {
   StarterPack,
   StockTransaction,
   StockTransfer,
+  StorefrontOrder,
   SubscriptionPayment,
   SubscriptionPlan,
   Supplier,
@@ -107,8 +109,14 @@ export class BillingApiService {
     );
   }
 
-  getDashboard(): Observable<DashboardSummary> {
-    return this.cachedGet('dashboard', () => this.http.get<DashboardSummary>(`${this.api}/dashboard`), 15_000);
+  getDashboard(branchId = ''): Observable<DashboardSummary> {
+    let params = new HttpParams();
+    if (branchId) params = params.set('branchId', branchId);
+    return this.cachedGet(
+      `dashboard:${branchId || 'all'}`,
+      () => this.http.get<DashboardSummary>(`${this.api}/dashboard`, { params }),
+      15_000
+    );
   }
 
   getBusinessSettings(): Observable<BusinessSettings> {
@@ -217,13 +225,16 @@ export class BillingApiService {
   }
 
   // Inventory
-  getLowStock(): Observable<Product[]> {
-    return this.http.get<Product[]>(`${this.api}/inventory/low-stock`);
+  getLowStock(branchId = ''): Observable<Product[]> {
+    let params = new HttpParams();
+    if (branchId) params = params.set('branchId', branchId);
+    return this.http.get<Product[]>(`${this.api}/inventory/low-stock`, { params });
   }
 
-  getStockTransactions(productId = ''): Observable<StockTransaction[]> {
+  getStockTransactions(productId = '', branchId = ''): Observable<StockTransaction[]> {
     let params = new HttpParams();
     if (productId) params = params.set('productId', productId);
+    if (branchId) params = params.set('branchId', branchId);
     return this.http.get<StockTransaction[]>(`${this.api}/inventory/transactions`, { params });
   }
 
@@ -236,12 +247,13 @@ export class BillingApiService {
   }
 
   // Invoices
-  getInvoices(search = '', fromDate = '', toDate = '', customerId = ''): Observable<InvoiceSummary[]> {
+  getInvoices(search = '', fromDate = '', toDate = '', customerId = '', branchId = ''): Observable<InvoiceSummary[]> {
     let params = new HttpParams();
     if (search) params = params.set('search', search);
     if (fromDate) params = params.set('fromDate', fromDate);
     if (toDate) params = params.set('toDate', toDate);
     if (customerId) params = params.set('customerId', customerId);
+    if (branchId) params = params.set('branchId', branchId);
     return this.http.get<InvoiceSummary[]>(`${this.api}/invoices`, { params });
   }
 
@@ -300,51 +312,70 @@ export class BillingApiService {
     return this.http.get(`${this.api}/invoices/${id}/pdf`, { responseType: 'blob' });
   }
 
+  generateInvoiceIrn(id: string): Observable<InvoiceDetail> {
+    return this.http.post<InvoiceDetail>(`${this.api}/invoices/${id}/generate-irn`, {});
+  }
+
+  attachInvoiceEWayBill(id: string, eWayBillNumber: string): Observable<InvoiceDetail> {
+    return this.http.post<InvoiceDetail>(`${this.api}/invoices/${id}/eway-bill`, { eWayBillNumber });
+  }
+
   // Reports & Backup
-  getDailyReport(date: string): Observable<SalesReport> {
-    return this.http.get<SalesReport>(`${this.api}/reports/daily`, { params: new HttpParams().set('date', date) });
+  getDailyReport(date: string, branchId = ''): Observable<SalesReport> {
+    let params = new HttpParams().set('date', date);
+    if (branchId) params = params.set('branchId', branchId);
+    return this.http.get<SalesReport>(`${this.api}/reports/daily`, { params });
   }
 
-  getMonthlyReport(year: number, month: number): Observable<SalesReport> {
-    return this.http.get<SalesReport>(`${this.api}/reports/monthly`, {
-      params: new HttpParams().set('year', year).set('month', month)
-    });
+  getMonthlyReport(year: number, month: number, branchId = ''): Observable<SalesReport> {
+    let params = new HttpParams().set('year', year).set('month', month);
+    if (branchId) params = params.set('branchId', branchId);
+    return this.http.get<SalesReport>(`${this.api}/reports/monthly`, { params });
   }
 
-  getRangeReport(fromDate: string, toDate: string): Observable<SalesReport> {
-    return this.http.get<SalesReport>(`${this.api}/reports/range`, {
-      params: new HttpParams().set('fromDate', fromDate).set('toDate', toDate)
-    });
+  getRangeReport(fromDate: string, toDate: string, branchId = ''): Observable<SalesReport> {
+    let params = new HttpParams().set('fromDate', fromDate).set('toDate', toDate);
+    if (branchId) params = params.set('branchId', branchId);
+    return this.http.get<SalesReport>(`${this.api}/reports/range`, { params });
   }
 
   downloadBackup(): Observable<Blob> {
     return this.http.get(`${this.api}/reports/backup`, { responseType: 'blob' });
   }
 
-  private buildReportParams(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string): HttpParams {
+  private buildReportParams(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string, branchId?: string): HttpParams {
     let params = new HttpParams();
     if (date) params = params.set('date', date);
     if (year) params = params.set('year', year);
     if (month) params = params.set('month', month);
     if (fromDate) params = params.set('fromDate', fromDate);
     if (toDate) params = params.set('toDate', toDate);
+    if (branchId) params = params.set('branchId', branchId);
     return params;
   }
 
-  exportSalesCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string): Observable<Blob> {
-    return this.http.get(`${this.api}/reports/export-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate), responseType: 'blob' });
+  exportSalesCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string, branchId?: string): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate, branchId), responseType: 'blob' });
   }
 
-  exportGstSummaryCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string): Observable<Blob> {
-    return this.http.get(`${this.api}/reports/export-gst-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate), responseType: 'blob' });
+  exportGstSummaryCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string, branchId?: string): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-gst-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate, branchId), responseType: 'blob' });
   }
 
-  exportB2BCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string): Observable<Blob> {
-    return this.http.get(`${this.api}/reports/export-b2b-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate), responseType: 'blob' });
+  exportB2BCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string, branchId?: string): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-b2b-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate, branchId), responseType: 'blob' });
   }
 
-  exportPurchaseItcCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string): Observable<Blob> {
-    return this.http.get(`${this.api}/reports/export-purchase-itc-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate), responseType: 'blob' });
+  exportPurchaseItcCsv(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string, branchId?: string): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-purchase-itc-csv`, { params: this.buildReportParams(date, year, month, fromDate, toDate, branchId), responseType: 'blob' });
+  }
+
+  exportGstr1Json(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string, branchId?: string): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-gstr1-json`, { params: this.buildReportParams(date, year, month, fromDate, toDate, branchId), responseType: 'blob' });
+  }
+
+  exportTallyXml(date?: string, year?: number, month?: number, fromDate?: string, toDate?: string, branchId?: string): Observable<Blob> {
+    return this.http.get(`${this.api}/reports/export-tally-xml`, { params: this.buildReportParams(date, year, month, fromDate, toDate, branchId), responseType: 'blob' });
   }
 
   getAuditLogs(): Observable<AuditLog[]> {
@@ -368,11 +399,11 @@ export class BillingApiService {
     return this.http.get<StaffActivitySummary>(`${this.api}/users/${id}/activity`);
   }
 
-  createUser(payload: { fullName: string; email: string; phone: string; role: string; password: string; counterPin?: string }): Observable<TenantUser> {
+  createUser(payload: { fullName: string; email: string; phone: string; role: string; password: string; counterPin?: string; assignedBranchId?: string | null }): Observable<TenantUser> {
     return this.invalidateOnSuccess(this.http.post<TenantUser>(`${this.api}/users`, payload), 'roles');
   }
 
-  updateUser(id: string, payload: { fullName: string; phone: string; role: string; counterPin?: string }): Observable<TenantUser> {
+  updateUser(id: string, payload: { fullName: string; phone: string; role: string; counterPin?: string; assignedBranchId?: string | null }): Observable<TenantUser> {
     return this.invalidateOnSuccess(this.http.put<TenantUser>(`${this.api}/users/${id}`, payload), 'roles');
   }
 
@@ -502,7 +533,7 @@ export class BillingApiService {
     paidAmount: number;
     notes?: string;
     branchId?: string | null;
-    items: { productId: string; quantity: number; unitCost: number; taxRate: number; batchNumber?: string; expiryDate?: string | null }[];
+    items: { productId: string; quantity: number; unitCost: number; taxRate: number; batchNumber?: string; expiryDate?: string | null; purchaseInBulk?: boolean }[];
   }): Observable<PurchaseBill> {
     return this.invalidateOnSuccess(
       this.http.post<PurchaseBill>(`${this.api}/purchases/bills`, payload),
@@ -516,10 +547,11 @@ export class BillingApiService {
   }
 
   // Expenses
-  getExpenses(fromDate = '', toDate = ''): Observable<Expense[]> {
+  getExpenses(fromDate = '', toDate = '', branchId = ''): Observable<Expense[]> {
     let params = new HttpParams();
     if (fromDate) params = params.set('fromDate', fromDate);
     if (toDate) params = params.set('toDate', toDate);
+    if (branchId) params = params.set('branchId', branchId);
     return this.http.get<Expense[]>(`${this.api}/expenses`, { params });
   }
 
@@ -530,6 +562,7 @@ export class BillingApiService {
     paymentMethod: PaymentMethod;
     expenseDate?: string;
     notes?: string;
+    branchId?: string | null;
   }): Observable<Expense> {
     return this.invalidateOnSuccess(this.http.post<Expense>(`${this.api}/expenses`, payload), 'dashboard');
   }
@@ -578,28 +611,32 @@ export class BillingApiService {
   }
 
   // Shift Closing / Z-Report
-  getCurrentShiftSummary(): Observable<CurrentShiftSummary> {
-    return this.http.get<CurrentShiftSummary>(`${this.api}/shifts/current-summary`);
+  getCurrentShiftSummary(branchId = ''): Observable<CurrentShiftSummary> {
+    let params = new HttpParams();
+    if (branchId) params = params.set('branchId', branchId);
+    return this.http.get<CurrentShiftSummary>(`${this.api}/shifts/current-summary`, { params });
   }
 
-  closeShift(payload: { openingFloat: number; countedCash: number; notes?: string }): Observable<ShiftClose> {
+  closeShift(payload: { openingFloat: number; countedCash: number; notes?: string; branchId?: string | null }): Observable<ShiftClose> {
     return this.invalidateOnSuccess(this.http.post<ShiftClose>(`${this.api}/shifts/close`, payload), 'dashboard');
   }
 
-  getShiftHistory(): Observable<ShiftClose[]> {
-    return this.http.get<ShiftClose[]>(`${this.api}/shifts/history`);
+  getShiftHistory(branchId = ''): Observable<ShiftClose[]> {
+    let params = new HttpParams();
+    if (branchId) params = params.set('branchId', branchId);
+    return this.http.get<ShiftClose[]>(`${this.api}/shifts/history`, { params });
   }
 
   downloadShiftPdf(id: string): Observable<Blob> {
     return this.http.get(`${this.api}/shifts/${id}/pdf`, { responseType: 'blob' });
   }
 
-  openShift(openingFloat: number, notes?: string): Observable<CurrentShiftSummary> {
-    return this.http.post<CurrentShiftSummary>(`${this.api}/shifts/open`, { openingFloat, notes });
+  openShift(openingFloat: number, notes?: string, branchId?: string | null): Observable<CurrentShiftSummary> {
+    return this.http.post<CurrentShiftSummary>(`${this.api}/shifts/open`, { openingFloat, notes, branchId });
   }
 
-  recordCashMovement(movementType: 'CashIn' | 'CashDrop', amount: number, notes?: string): Observable<CashDrawerMovement> {
-    return this.http.post<CashDrawerMovement>(`${this.api}/shifts/cash-movement`, { movementType, amount, notes });
+  recordCashMovement(movementType: 'CashIn' | 'CashDrop', amount: number, notes?: string, branchId?: string | null): Observable<CashDrawerMovement> {
+    return this.http.post<CashDrawerMovement>(`${this.api}/shifts/cash-movement`, { movementType, amount, notes, branchId });
   }
 
   // Safe Delete & Automated Customer Reminders
@@ -700,18 +737,84 @@ export class BillingApiService {
     return this.http.get<BranchStockItem[]>(`${this.api}/branches/${branchId}/stock`);
   }
 
-  getStockTransfers(): Observable<StockTransfer[]> {
-    return this.http.get<StockTransfer[]>(`${this.api}/branches/transfers`);
+  getStockTransfers(branchId = ''): Observable<StockTransfer[]> {
+    let params = new HttpParams();
+    if (branchId) params = params.set('branchId', branchId);
+    return this.http.get<StockTransfer[]>(`${this.api}/branches/transfers`, { params });
   }
 
   transferBranchStock(payload: {
     fromBranchId: string;
     toBranchId: string;
     notes?: string;
+    twoStep?: boolean;
     items: { productId: string; quantity: number }[];
   }): Observable<StockTransfer> {
     return this.invalidateOnSuccess(
       this.http.post<StockTransfer>(`${this.api}/branches/transfer`, payload),
+      'products',
+      'dashboard'
+    );
+  }
+
+  receiveBranchTransfer(id: string): Observable<StockTransfer> {
+    return this.invalidateOnSuccess(
+      this.http.post<StockTransfer>(`${this.api}/branches/transfers/${id}/receive`, {}),
+      'products',
+      'dashboard'
+    );
+  }
+
+  cancelBranchTransfer(id: string): Observable<StockTransfer> {
+    return this.invalidateOnSuccess(
+      this.http.post<StockTransfer>(`${this.api}/branches/transfers/${id}/cancel`, {}),
+      'products',
+      'dashboard'
+    );
+  }
+
+  downloadTransferChallanPdf(id: string): Observable<Blob> {
+    return this.http.get(`${this.api}/branches/transfers/${id}/challan-pdf`, { responseType: 'blob' });
+  }
+
+  // Online Mini-Storefront & Live Orders
+  getPublicShopCatalog(slug: string, branchId = ''): Observable<PublicStoreCatalog> {
+    let params = new HttpParams();
+    if (branchId) params = params.set('branchId', branchId);
+    return this.http.get<PublicStoreCatalog>(`${this.api}/public/shop/${encodeURIComponent(slug)}`, { params });
+  }
+
+  placePublicShopOrder(
+    slug: string,
+    payload: {
+      customerName: string;
+      customerPhone: string;
+      customerEmail?: string;
+      deliveryAddress?: string;
+      notes?: string;
+      branchId?: string | null;
+      items: { productId: string; quantity: number }[];
+    }
+  ): Observable<StorefrontOrder> {
+    return this.http.post<StorefrontOrder>(`${this.api}/public/shop/${encodeURIComponent(slug)}/orders`, payload);
+  }
+
+  getStorefrontOrders(status = ''): Observable<StorefrontOrder[]> {
+    let params = new HttpParams();
+    if (status) params = params.set('status', status);
+    return this.http.get<StorefrontOrder[]>(`${this.api}/storefront/orders`, { params });
+  }
+
+  updateStorefrontOrderStatus(id: string, status: string): Observable<StorefrontOrder> {
+    return this.http.post<StorefrontOrder>(`${this.api}/storefront/orders/${id}/status`, { status });
+  }
+
+  convertStorefrontOrderToInvoice(
+    id: string,
+    payments?: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[]
+  ): Observable<InvoiceDetail> {
+    return this.invalidateOnSuccess(
+      this.http.post<InvoiceDetail>(`${this.api}/storefront/orders/${id}/convert`, { payments }),
       'products',
       'dashboard'
     );

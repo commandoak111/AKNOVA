@@ -1,10 +1,11 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import { LucideAngularModule, LockKeyhole, Printer, RefreshCw, FileDown, ArrowDownCircle, ArrowUpCircle, DoorOpen } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
+import { BranchContextService } from '../../../../core/services/branch-context.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { downloadBlob } from '../../../../core/utils/download-blob';
 import { extractApiError } from '../../../../core/utils/api-error';
@@ -59,7 +60,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     } @else if (summary()) {
       <div class="shift-grid">
         <div class="card">
-          <h2>Current Shift Breakdown (Since {{ summary()!.periodStartUtc | date:'dd MMM, h:mm a' }})</h2>
+          <h2>Current Shift Breakdown ({{ summary()!.branchName || 'Main Store' }} • Since {{ summary()!.periodStartUtc | date:'dd MMM, h:mm a' }})</h2>
           <div class="drawer-rows">
             <div><span>Direct Cash POS Sales</span><strong>{{ summary()!.cashSales | inr:true }}</strong></div>
             <div><span>Credit Due Collected (Cash)</span><strong>{{ summary()!.creditCollectedCash | inr:true }}</strong></div>
@@ -143,7 +144,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             @for (h of history(); track h.id) {
               <tr>
                 <td>{{ h.closedAt | date:'dd MMM yyyy, h:mm a' }}</td>
-                <td>{{ h.closedByName }}</td>
+                <td>{{ h.closedByName }}{{ h.branchName ? ' (' + h.branchName + ')' : '' }}</td>
                 <td class="num">{{ h.openingFloat | inr:true }}</td>
                 <td class="num">{{ (h.cashSales + h.creditCollectedCash) | inr:true }}</td>
                 <td class="num">+{{ (h.cashIns ?? 0) | inr:true }} / -{{ (h.cashDrops ?? 0) | inr:true }}</td>
@@ -254,16 +255,30 @@ export class ShiftsComponent implements OnInit {
     Number((this.countedCash() - this.expectedDrawerCash()).toFixed(2))
   );
 
+  readonly branchCtx = inject(BranchContextService);
+  private initialized = false;
+
+  constructor() {
+    effect(() => {
+      this.branchCtx.selectedBranchId();
+      if (this.initialized) {
+        this.load();
+      }
+    }, { allowSignalWrites: true });
+  }
+
   ngOnInit(): void {
+    this.initialized = true;
     this.load();
   }
 
   load(): void {
     this.loading.set(true);
     this.loadError.set(false);
+    const branchId = this.branchCtx.selectedBranchId() || '';
     forkJoin({
-      summary: this.api.getCurrentShiftSummary(),
-      history: this.api.getShiftHistory()
+      summary: this.api.getCurrentShiftSummary(branchId),
+      history: this.api.getShiftHistory(branchId)
     }).subscribe({
       next: ({ summary: s, history: h }) => {
         this.summary.set(s);
@@ -291,7 +306,7 @@ export class ShiftsComponent implements OnInit {
 
   submitOpenShift(): void {
     this.savingDrawer.set(true);
-    this.api.openShift(this.modalFloat(), this.modalNotes().trim() || undefined).subscribe({
+    this.api.openShift(this.modalFloat(), this.modalNotes().trim() || undefined, this.branchCtx.selectedBranchId()).subscribe({
       next: (s) => {
         this.savingDrawer.set(false);
         this.registerModalOpen.set(false);
@@ -317,7 +332,7 @@ export class ShiftsComponent implements OnInit {
   submitMovement(): void {
     if (this.modalFloat() <= 0) return;
     this.savingDrawer.set(true);
-    this.api.recordCashMovement(this.movementType(), this.modalFloat(), this.modalNotes().trim() || undefined).subscribe({
+    this.api.recordCashMovement(this.movementType(), this.modalFloat(), this.modalNotes().trim() || undefined, this.branchCtx.selectedBranchId()).subscribe({
       next: () => {
         this.savingDrawer.set(false);
         this.movementModalOpen.set(false);
@@ -337,7 +352,8 @@ export class ShiftsComponent implements OnInit {
     this.api.closeShift({
       openingFloat: this.openingFloat(),
       countedCash: this.countedCash(),
-      notes: this.notes().trim() || undefined
+      notes: this.notes().trim() || undefined,
+      branchId: this.branchCtx.selectedBranchId()
     }).subscribe({
       next: () => {
         this.closing.set(false);

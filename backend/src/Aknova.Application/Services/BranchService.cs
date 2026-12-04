@@ -13,8 +13,11 @@ public interface IBranchService
     Task<BranchDto> CreateBranchAsync(SaveBranchRequest request, CancellationToken ct = default);
     Task<BranchDto> UpdateBranchAsync(Guid id, SaveBranchRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<BranchStockItemDto>> GetBranchStockAsync(Guid branchId, CancellationToken ct = default);
-    Task<IReadOnlyList<StockTransferDto>> GetTransfersAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<StockTransferDto>> GetTransfersAsync(Guid? branchId = null, CancellationToken ct = default);
     Task<StockTransferDto> TransferStockAsync(CreateStockTransferRequest request, CancellationToken ct = default);
+    Task<StockTransferDto> ReceiveTransferAsync(Guid id, CancellationToken ct = default);
+    Task<StockTransferDto> CancelTransferAsync(Guid id, CancellationToken ct = default);
+    Task<(byte[] Content, string FileName)> GetTransferChallanPdfAsync(Guid id, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -88,6 +91,68 @@ internal static class BranchStockSync
         }
     }
 
+    public static async Task<Guid?> GetAssignedBranchIdAsync(
+        IAppDbContext db,
+        ITenantContext tenantContext,
+        Guid businessId,
+        CancellationToken ct)
+    {
+        if (!tenantContext.UserId.HasValue) return null;
+
+        return await db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == tenantContext.UserId.Value && u.BusinessId == businessId)
+            .Select(u => u.AssignedBranchId)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public static async Task EnsureEntityBranchAccessAsync(
+        IAppDbContext db,
+        ITenantContext tenantContext,
+        Guid businessId,
+        Guid? entityBranchId,
+        CancellationToken ct)
+    {
+        var assignedBranchId = await GetAssignedBranchIdAsync(db, tenantContext, businessId, ct);
+        if (!assignedBranchId.HasValue) return;
+        if (entityBranchId == assignedBranchId.Value) return;
+
+        if (!entityBranchId.HasValue)
+        {
+            var isAssignedDefault = await db.Branches.AsNoTracking()
+                .AnyAsync(b => b.Id == assignedBranchId.Value && b.IsDefault, ct);
+            if (isAssignedDefault) return;
+        }
+
+        throw new ForbiddenAppException("Your staff account is restricted to its assigned store branch.");
+    }
+
+    public static async Task<Guid?> ResolveAssignedBranchFilterAsync(
+        IAppDbContext db,
+        ITenantContext tenantContext,
+        Guid businessId,
+        Guid? requestedBranchId,
+        CancellationToken ct)
+    {
+        var assignedBranchId = await GetAssignedBranchIdAsync(db, tenantContext, businessId, ct);
+        if (assignedBranchId.HasValue)
+        {
+            if (requestedBranchId.HasValue && requestedBranchId.Value != assignedBranchId.Value)
+                throw new ForbiddenAppException("Your staff account is restricted to its assigned store branch.");
+            return assignedBranchId.Value;
+        }
+
+        if (requestedBranchId.HasValue)
+        {
+            var exists = await db.Branches.AsNoTracking()
+                .AnyAsync(b => b.Id == requestedBranchId.Value && b.IsActive, ct);
+            if (!exists)
+                throw new NotFoundException("Selected store branch was not found or is inactive.");
+        }
+
+        return requestedBranchId;
+    }
+
     public static async Task<Branch> ResolveTargetBranchAsync(
         IAppDbContext db,
         Guid businessId,
@@ -100,6 +165,17 @@ internal static class BranchStockSync
 
         return await db.Branches.FirstOrDefaultAsync(b => b.Id == requestedBranchId.Value && b.IsActive, ct)
             ?? throw new NotFoundException("Selected store branch was not found or is inactive.");
+    }
+
+    public static async Task<Branch> ResolveTargetBranchAsync(
+        IAppDbContext db,
+        ITenantContext tenantContext,
+        Guid businessId,
+        Guid? requestedBranchId,
+        CancellationToken ct)
+    {
+        var enforced = await ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, requestedBranchId, ct);
+        return await ResolveTargetBranchAsync(db, businessId, enforced, ct);
     }
 
     public static async Task AdjustBranchStockAsync(
@@ -149,15 +225,28 @@ internal static class BranchStockSync
 public sealed class BranchService(
     IAppDbContext db,
     ITenantContext tenantContext,
-    IAuditService auditService) : IBranchService
+    IAuditService auditService,
+    ITransferChallanPdfService? challanPdfService = null,
+    IRealtimeEventBus? eventBus = null) : IBranchService
 {
     public async Task<IReadOnlyList<BranchDto>> GetBranchesAsync(CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
         await BranchStockSync.EnsureDefaultBranchAsync(db, businessId, ct);
 
+        Guid? assignedBranchId = null;
+        if (tenantContext.UserId.HasValue)
+        {
+            assignedBranchId = await db.Users
+                .AsNoTracking()
+                .Where(u => u.Id == tenantContext.UserId.Value && u.BusinessId == businessId)
+                .Select(u => u.AssignedBranchId)
+                .FirstOrDefaultAsync(ct);
+        }
+
         return await db.Branches
             .AsNoTracking()
+            .Where(b => !assignedBranchId.HasValue || b.Id == assignedBranchId.Value)
             .OrderByDescending(b => b.IsDefault)
             .ThenBy(b => b.Name)
             .Select(b => new BranchDto(b.Id, b.Name, b.Code, b.Address, b.Phone, b.IsDefault, b.IsActive))
@@ -221,6 +310,7 @@ public sealed class BranchService(
     public async Task<IReadOnlyList<BranchStockItemDto>> GetBranchStockAsync(Guid branchId, CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
+        await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
         var branch = await db.Branches.FirstOrDefaultAsync(b => b.Id == branchId, ct)
             ?? throw new NotFoundException("Branch not found.");
 
@@ -245,15 +335,25 @@ public sealed class BranchService(
             stockMap.GetValueOrDefault(p.Id, branch.IsDefault ? p.CurrentStock : 0m))).ToList();
     }
 
-    public async Task<IReadOnlyList<StockTransferDto>> GetTransfersAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<StockTransferDto>> GetTransfersAsync(Guid? branchId = null, CancellationToken ct = default)
     {
-        tenantContext.RequireBusinessId();
-        return await db.StockTransfers
+        var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
+
+        var query = db.StockTransfers
             .AsNoTracking()
             .Include(t => t.FromBranch)
             .Include(t => t.ToBranch)
             .Include(t => t.CreatedByUser)
             .Include(t => t.Items)
+            .AsQueryable();
+
+        if (effectiveBranchId.HasValue)
+        {
+            query = query.Where(t => t.FromBranchId == effectiveBranchId.Value || t.ToBranchId == effectiveBranchId.Value);
+        }
+
+        return await query
             .OrderByDescending(t => t.TransferDate)
             .Take(100)
             .Select(t => new StockTransferDto(
@@ -265,7 +365,9 @@ public sealed class BranchService(
                 t.TransferDate,
                 t.Notes,
                 t.Items.Count,
-                t.Items.Sum(i => i.Quantity)))
+                t.Items.Sum(i => i.Quantity),
+                t.Status,
+                t.ReceivedAt))
             .ToListAsync(ct);
     }
 
@@ -291,6 +393,7 @@ public sealed class BranchService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         var transferNo = $"TRF-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100, 999)}";
+        var now = DateTime.UtcNow;
         var transfer = new StockTransfer
         {
             BusinessId = businessId,
@@ -298,7 +401,10 @@ public sealed class BranchService(
             FromBranchId = fromBranch.Id,
             ToBranchId = toBranch.Id,
             CreatedByUserId = userId,
-            Notes = request.Notes?.Trim()
+            Notes = request.Notes?.Trim(),
+            Status = request.TwoStep ? "InTransit" : "Received",
+            ReceivedAt = request.TwoStep ? null : now,
+            ReceivedByUserId = request.TwoStep ? null : userId
         };
 
         var fromStocks = await db.BranchProductStocks
@@ -317,20 +423,6 @@ public sealed class BranchService(
                 throw new DomainException($"Insufficient stock in {fromBranch.Name} for {prod.Name}.");
 
             srcStock.Quantity -= line.Quantity;
-
-            if (!toStocks.TryGetValue(prod.Id, out var dstStock))
-            {
-                dstStock = new BranchProductStock
-                {
-                    BusinessId = businessId,
-                    BranchId = toBranch.Id,
-                    ProductId = prod.Id,
-                    Quantity = 0m
-                };
-                db.BranchProductStocks.Add(dstStock);
-                toStocks[prod.Id] = dstStock;
-            }
-            dstStock.Quantity += line.Quantity;
 
             transfer.Items.Add(new StockTransferItem
             {
@@ -352,31 +444,58 @@ public sealed class BranchService(
                 StockAfter = srcStock.Quantity,
                 ReferenceType = "StockTransferOut",
                 ReferenceId = transfer.Id,
-                Notes = $"{transferNo}: Out from {fromBranch.Name} to {toBranch.Name}"
+                Notes = request.TwoStep
+                    ? $"{transferNo}: Dispatched (In-Transit) from {fromBranch.Name} to {toBranch.Name}"
+                    : $"{transferNo}: Out from {fromBranch.Name} to {toBranch.Name}"
             });
 
-            db.StockTransactions.Add(new StockTransaction
+            if (!request.TwoStep)
             {
-                BusinessId = businessId,
-                BranchId = toBranch.Id,
-                ProductId = prod.Id,
-                CreatedByUserId = userId,
-                TransactionType = StockTransactionType.Adjustment,
-                QuantityDelta = line.Quantity,
-                StockAfter = dstStock.Quantity,
-                ReferenceType = "StockTransferIn",
-                ReferenceId = transfer.Id,
-                Notes = $"{transferNo}: In to {toBranch.Name} from {fromBranch.Name}"
-            });
+                if (!toStocks.TryGetValue(prod.Id, out var dstStock))
+                {
+                    dstStock = new BranchProductStock
+                    {
+                        BusinessId = businessId,
+                        BranchId = toBranch.Id,
+                        ProductId = prod.Id,
+                        Quantity = 0m
+                    };
+                    db.BranchProductStocks.Add(dstStock);
+                    toStocks[prod.Id] = dstStock;
+                }
+                dstStock.Quantity += line.Quantity;
+
+                db.StockTransactions.Add(new StockTransaction
+                {
+                    BusinessId = businessId,
+                    BranchId = toBranch.Id,
+                    ProductId = prod.Id,
+                    CreatedByUserId = userId,
+                    TransactionType = StockTransactionType.Adjustment,
+                    QuantityDelta = line.Quantity,
+                    StockAfter = dstStock.Quantity,
+                    ReferenceType = "StockTransferIn",
+                    ReferenceId = transfer.Id,
+                    Notes = $"{transferNo}: In to {toBranch.Name} from {fromBranch.Name}"
+                });
+            }
         }
 
         db.StockTransfers.Add(transfer);
         await db.SaveChangesAsync(ct);
 
-        await auditService.LogAsync("BranchStockTransferred", nameof(StockTransfer), transfer.Id.ToString(), null,
-            new { transferNo, From = fromBranch.Name, To = toBranch.Name, ItemCount = transfer.Items.Count }, businessId, ct);
+        await auditService.LogAsync(
+            request.TwoStep ? "BranchStockDispatched" : "BranchStockTransferred",
+            nameof(StockTransfer),
+            transfer.Id.ToString(),
+            null,
+            new { transferNo, From = fromBranch.Name, To = toBranch.Name, ItemCount = transfer.Items.Count, transfer.Status },
+            businessId,
+            ct);
 
         await tx.CommitAsync(ct);
+
+        eventBus?.Publish(businessId, "stock.transfer", new { transfer.Id, transfer.TransferNumber, transfer.Status, FromBranchId = fromBranch.Id, ToBranchId = toBranch.Id });
 
         var userName = await db.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstOrDefaultAsync(ct) ?? "Staff";
         return new StockTransferDto(
@@ -388,6 +507,221 @@ public sealed class BranchService(
             transfer.TransferDate,
             transfer.Notes,
             transfer.Items.Count,
-            transfer.Items.Sum(i => i.Quantity));
+            transfer.Items.Sum(i => i.Quantity),
+            transfer.Status,
+            transfer.ReceivedAt);
+    }
+
+    public async Task<StockTransferDto> ReceiveTransferAsync(Guid id, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var userId = tenantContext.RequireUserId();
+
+        var transfer = await db.StockTransfers
+            .Include(t => t.FromBranch)
+            .Include(t => t.ToBranch)
+            .Include(t => t.CreatedByUser)
+            .Include(t => t.Items)
+            .FirstOrDefaultAsync(t => t.Id == id, ct)
+            ?? throw new NotFoundException("Stock transfer not found.");
+
+        if (transfer.Status != "InTransit")
+            throw new DomainException($"Transfer '{transfer.TransferNumber}' is '{transfer.Status}' and cannot be received.");
+
+        var assignedBranchId = await BranchStockSync.GetAssignedBranchIdAsync(db, tenantContext, businessId, ct);
+        if (assignedBranchId.HasValue && assignedBranchId.Value != transfer.ToBranchId)
+            throw new ForbiddenAppException("Only destination branch staff or an unrestricted manager can receive this transfer.");
+
+        await BranchStockSync.EnsureBranchStocksInitializedAsync(db, businessId, transfer.ToBranchId, transfer.ToBranch.IsDefault, ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        var prodIds = transfer.Items.Select(i => i.ProductId).Distinct().ToList();
+        var toStocks = await db.BranchProductStocks
+            .Where(s => s.BranchId == transfer.ToBranchId && prodIds.Contains(s.ProductId))
+            .ToDictionaryAsync(s => s.ProductId, ct);
+
+        foreach (var line in transfer.Items)
+        {
+            if (!toStocks.TryGetValue(line.ProductId, out var dstStock))
+            {
+                dstStock = new BranchProductStock
+                {
+                    BusinessId = businessId,
+                    BranchId = transfer.ToBranchId,
+                    ProductId = line.ProductId,
+                    Quantity = 0m
+                };
+                db.BranchProductStocks.Add(dstStock);
+                toStocks[line.ProductId] = dstStock;
+            }
+            dstStock.Quantity += line.Quantity;
+
+            db.StockTransactions.Add(new StockTransaction
+            {
+                BusinessId = businessId,
+                BranchId = transfer.ToBranchId,
+                ProductId = line.ProductId,
+                CreatedByUserId = userId,
+                TransactionType = StockTransactionType.Adjustment,
+                QuantityDelta = line.Quantity,
+                StockAfter = dstStock.Quantity,
+                ReferenceType = "StockTransferIn",
+                ReferenceId = transfer.Id,
+                Notes = $"{transfer.TransferNumber}: Received at {transfer.ToBranch.Name} from {transfer.FromBranch.Name}"
+            });
+        }
+
+        transfer.Status = "Received";
+        transfer.ReceivedAt = DateTime.UtcNow;
+        transfer.ReceivedByUserId = userId;
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync("BranchStockReceived", nameof(StockTransfer), transfer.Id.ToString(), null,
+            new { transfer.TransferNumber, To = transfer.ToBranch.Name }, businessId, ct);
+        await tx.CommitAsync(ct);
+
+        eventBus?.Publish(businessId, "stock.transfer", new { transfer.Id, transfer.TransferNumber, transfer.Status, transfer.ToBranchId });
+
+        return new StockTransferDto(
+            transfer.Id,
+            transfer.TransferNumber,
+            transfer.FromBranch.Name,
+            transfer.ToBranch.Name,
+            transfer.CreatedByUser.FullName,
+            transfer.TransferDate,
+            transfer.Notes,
+            transfer.Items.Count,
+            transfer.Items.Sum(i => i.Quantity),
+            transfer.Status,
+            transfer.ReceivedAt);
+    }
+
+    public async Task<StockTransferDto> CancelTransferAsync(Guid id, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var userId = tenantContext.RequireUserId();
+
+        var transfer = await db.StockTransfers
+            .Include(t => t.FromBranch)
+            .Include(t => t.ToBranch)
+            .Include(t => t.CreatedByUser)
+            .Include(t => t.Items)
+            .FirstOrDefaultAsync(t => t.Id == id, ct)
+            ?? throw new NotFoundException("Stock transfer not found.");
+
+        if (transfer.Status != "InTransit")
+            throw new DomainException("Only In-Transit transfers can be cancelled.");
+
+        var assignedBranchId = await BranchStockSync.GetAssignedBranchIdAsync(db, tenantContext, businessId, ct);
+        if (assignedBranchId.HasValue && assignedBranchId.Value != transfer.FromBranchId)
+            throw new ForbiddenAppException("Only source branch staff or an unrestricted manager can cancel an in-transit dispatch.");
+
+        await BranchStockSync.EnsureBranchStocksInitializedAsync(db, businessId, transfer.FromBranchId, transfer.FromBranch.IsDefault, ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        var prodIds = transfer.Items.Select(i => i.ProductId).Distinct().ToList();
+        var fromStocks = await db.BranchProductStocks
+            .Where(s => s.BranchId == transfer.FromBranchId && prodIds.Contains(s.ProductId))
+            .ToDictionaryAsync(s => s.ProductId, ct);
+
+        foreach (var line in transfer.Items)
+        {
+            if (!fromStocks.TryGetValue(line.ProductId, out var srcStock))
+            {
+                srcStock = new BranchProductStock
+                {
+                    BusinessId = businessId,
+                    BranchId = transfer.FromBranchId,
+                    ProductId = line.ProductId,
+                    Quantity = 0m
+                };
+                db.BranchProductStocks.Add(srcStock);
+                fromStocks[line.ProductId] = srcStock;
+            }
+            srcStock.Quantity += line.Quantity;
+
+            db.StockTransactions.Add(new StockTransaction
+            {
+                BusinessId = businessId,
+                BranchId = transfer.FromBranchId,
+                ProductId = line.ProductId,
+                CreatedByUserId = userId,
+                TransactionType = StockTransactionType.Adjustment,
+                QuantityDelta = line.Quantity,
+                StockAfter = srcStock.Quantity,
+                ReferenceType = "StockTransferCancelled",
+                ReferenceId = transfer.Id,
+                Notes = $"{transfer.TransferNumber}: Cancelled In-Transit & returned to {transfer.FromBranch.Name}"
+            });
+        }
+
+        transfer.Status = "Cancelled";
+        await db.SaveChangesAsync(ct);
+
+        await auditService.LogAsync("BranchStockTransferCancelled", nameof(StockTransfer), transfer.Id.ToString(), null,
+            new { transfer.TransferNumber }, businessId, ct);
+        await tx.CommitAsync(ct);
+
+        eventBus?.Publish(businessId, "stock.transfer", new { transfer.Id, transfer.TransferNumber, transfer.Status, transfer.FromBranchId });
+
+        return new StockTransferDto(
+            transfer.Id,
+            transfer.TransferNumber,
+            transfer.FromBranch.Name,
+            transfer.ToBranch.Name,
+            transfer.CreatedByUser.FullName,
+            transfer.TransferDate,
+            transfer.Notes,
+            transfer.Items.Count,
+            transfer.Items.Sum(i => i.Quantity),
+            transfer.Status,
+            transfer.ReceivedAt);
+    }
+
+    public async Task<(byte[] Content, string FileName)> GetTransferChallanPdfAsync(Guid id, CancellationToken ct = default)
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var transfer = await db.StockTransfers
+            .AsNoTracking()
+            .Include(t => t.FromBranch)
+            .Include(t => t.ToBranch)
+            .Include(t => t.CreatedByUser)
+            .Include(t => t.Items).ThenInclude(i => i.Product)
+            .FirstOrDefaultAsync(t => t.Id == id, ct)
+            ?? throw new NotFoundException("Stock transfer not found.");
+
+        var assignedBranchId = await BranchStockSync.GetAssignedBranchIdAsync(db, tenantContext, businessId, ct);
+        if (assignedBranchId.HasValue && assignedBranchId.Value != transfer.FromBranchId && assignedBranchId.Value != transfer.ToBranchId)
+            throw new ForbiddenAppException("Your staff account is restricted to its assigned store branch.");
+
+        var settings = await db.BusinessSettings.AsNoTracking().FirstOrDefaultAsync(s => s.BusinessId == businessId, ct);
+        var pdfSvc = challanPdfService ?? throw new InvalidOperationException("Challan PDF generator is not registered.");
+
+        var data = new TransferChallanPdfData(
+            settings?.BusinessDisplayName ?? "AKNOVA Store",
+            settings?.Address ?? string.Empty,
+            settings?.Phone ?? string.Empty,
+            settings?.Gstin,
+            transfer.TransferNumber,
+            transfer.TransferDate,
+            transfer.Status,
+            transfer.ReceivedAt,
+            transfer.FromBranch.Name,
+            transfer.FromBranch.Code,
+            transfer.FromBranch.Address,
+            transfer.ToBranch.Name,
+            transfer.ToBranch.Code,
+            transfer.ToBranch.Address,
+            transfer.Notes,
+            transfer.CreatedByUser.FullName,
+            transfer.Items.Select(i => new TransferChallanItemPdfData(
+                i.ProductNameSnapshot,
+                i.Product?.Sku,
+                i.Product?.Unit ?? "pcs",
+                i.Quantity)).ToList());
+
+        return (pdfSvc.GenerateTransferChallanPdf(data), $"{transfer.TransferNumber}-challan.pdf");
     }
 }

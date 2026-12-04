@@ -32,7 +32,10 @@ public sealed record ProductDto(
     bool IsExpiringSoon = false,
     bool IsExpired = false,
     decimal? WholesalePrice = null,
-    decimal? WholesaleMinQty = null
+    decimal? WholesaleMinQty = null,
+    string? VariantLabel = null,
+    string? BulkUnitName = null,
+    decimal? UnitsPerBulk = null
 );
 
 public sealed record SaveProductRequest(
@@ -51,7 +54,10 @@ public sealed record SaveProductRequest(
     [MaxLength(60)] string? BatchNumber = null,
     DateOnly? ExpiryDate = null,
     [Range(0.01, 10000000)] decimal? WholesalePrice = null,
-    [Range(0.001, 1000000)] decimal? WholesaleMinQty = null
+    [Range(0.001, 1000000)] decimal? WholesaleMinQty = null,
+    [MaxLength(80)] string? VariantLabel = null,
+    [MaxLength(20)] string? BulkUnitName = null,
+    [Range(0.001, 1000000)] decimal? UnitsPerBulk = null
 );
 
 public sealed record CustomerDto(
@@ -223,7 +229,15 @@ public sealed record InvoiceDetailDto(
     decimal LoyaltyPointsRedeemed = 0m,
     decimal LoyaltyDiscountAmount = 0m,
     Guid? BranchId = null,
-    string? BranchName = null
+    string? BranchName = null,
+    string? Irn = null,
+    string? AckNumber = null,
+    string? SignedQrPayload = null,
+    string? EWayBillNumber = null
+);
+
+public sealed record AttachEWayBillRequest(
+    [Required, MaxLength(40)] string EWayBillNumber
 );
 
 public sealed record DashboardSummaryDto(

@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, FileSpreadsheet, HardDriveDownload, BarChart3, RefreshCw, Receipt, TrendingUp, Building2, FileCheck } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
+import { BranchContextService } from '../../../../core/services/branch-context.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { SalesReport } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
@@ -33,6 +34,12 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
         <button type="button" class="btn btn-outline btn-icon" appTooltip="Export Purchase ITC Register CSV" (click)="exportPurchaseItcCsv()">
           <lucide-icon [img]="FileCheck" [size]="17" />
         </button>
+        <button type="button" class="btn btn-outline btn-sm" appTooltip="Download GST Portal GSTR-1 JSON" (click)="exportGstr1Json()">
+          GSTR-1 JSON
+        </button>
+        <button type="button" class="btn btn-outline btn-sm" appTooltip="Download Tally Prime XML Sales Vouchers" (click)="exportTallyXml()">
+          Tally XML
+        </button>
         @if (isOwner) {
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Download Full JSON Backup" (click)="downloadBackup()">
             <lucide-icon [img]="HardDriveDownload" [size]="17" />
@@ -48,7 +55,25 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
         <button type="button" [class.active]="mode() === 'range'" (click)="switchMode('range')">Custom Range</button>
       </div>
 
-      @if (mode() === 'daily') {
+      <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap">
+        @if (branchCtx.branches().length > 0) {
+          <label class="inline-ctrl">
+            <span>Branch</span>
+            <select
+              class="form-control"
+              [disabled]="branchCtx.isBranchLocked()"
+              [ngModel]="branchFilter()"
+              (ngModelChange)="branchFilter.set($event); loadReport()">
+              @if (!branchCtx.isBranchLocked()) {
+                <option value="">All Branches</option>
+              }
+              @for (b of branchCtx.branches(); track b.id) {
+                <option [value]="b.id">{{ b.name }} ({{ b.code }})</option>
+              }
+            </select>
+          </label>
+        }
+        @if (mode() === 'daily') {
         <div class="controls">
           <label class="inline-ctrl"><span>Date</span><input type="date" class="form-control" [ngModel]="selectedDate()" (ngModelChange)="selectedDate.set($event)" /></label>
           <button type="button" class="btn btn-primary btn-icon" appTooltip="Load Daily Report" (click)="loadReport()">
@@ -76,6 +101,7 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
           </button>
         </div>
       }
+      </div>
     </div>
 
     @if (loading()) {
@@ -323,6 +349,40 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
             </div>
           </div>
         }
+
+        @if ((report()!.branchBreakdown ?? []).length > 0) {
+          <div class="card full-span">
+            <h2><lucide-icon [img]="Building2" [size]="18" /> Branch Outlet Comparison</h2>
+            <div class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Outlet / Branch</th>
+                    <th class="num">Invoices</th>
+                    <th class="num">Net Revenue</th>
+                    <th class="num">GST Tax</th>
+                    <th class="num">Cash</th>
+                    <th class="num">UPI</th>
+                    <th class="num">Card</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (b of report()!.branchBreakdown!; track b.branchName) {
+                    <tr>
+                      <td><strong>{{ b.branchName }}</strong></td>
+                      <td class="num">{{ b.invoiceCount }}</td>
+                      <td class="num"><strong>{{ b.netRevenue | inr:true }}</strong></td>
+                      <td class="num">{{ b.taxAmount | inr:true }}</td>
+                      <td class="num">{{ b.cashCollected | inr:true }}</td>
+                      <td class="num">{{ b.upiCollected | inr:true }}</td>
+                      <td class="num">{{ b.cardCollected | inr:true }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
       </div>
     }
   `,
@@ -359,8 +419,10 @@ import { downloadBlob } from '../../../../core/utils/download-blob';
 export class ReportsComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  readonly branchCtx = inject(BranchContextService);
   private readonly toast = inject(ToastService);
 
+  readonly branchFilter = signal('');
   readonly mode = signal<'daily' | 'monthly' | 'range'>('daily');
   readonly selectedDate = signal(new Date().toISOString().slice(0, 10));
   readonly rangeFrom = signal(new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10));
@@ -412,6 +474,8 @@ export class ReportsComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    const lockedId = this.branchCtx.isBranchLocked() ? this.branchCtx.selectedBranchId() : null;
+    if (lockedId) this.branchFilter.set(lockedId);
     this.loadReport();
   }
 
@@ -424,12 +488,13 @@ export class ReportsComponent implements OnInit {
     this.loading.set(true);
     this.loadError.set(false);
     const m = this.mode();
+    const bid = this.branchFilter();
     const req$ =
       m === 'daily'
-        ? this.api.getDailyReport(this.selectedDate())
+        ? this.api.getDailyReport(this.selectedDate(), bid)
         : m === 'monthly'
-          ? this.api.getMonthlyReport(this.selectedYear(), this.selectedMonth())
-          : this.api.getRangeReport(this.rangeFrom(), this.rangeTo());
+          ? this.api.getMonthlyReport(this.selectedYear(), this.selectedMonth(), bid)
+          : this.api.getRangeReport(this.rangeFrom(), this.rangeTo(), bid);
 
     req$.subscribe({
       next: (res) => {
@@ -444,40 +509,50 @@ export class ReportsComponent implements OnInit {
   }
 
   exportCsv(): void {
-    this.runCsvExport('sales', (d, y, m, f, t) => this.api.exportSalesCsv(d, y, m, f, t), 'sales CSV');
+    this.runExport('sales', 'csv', (d, y, m, f, t, b) => this.api.exportSalesCsv(d, y, m, f, t, b), 'sales CSV');
   }
 
   exportGstCsv(): void {
-    this.runCsvExport('gst-hsn', (d, y, m, f, t) => this.api.exportGstSummaryCsv(d, y, m, f, t), 'GST HSN CSV');
+    this.runExport('gst-hsn', 'csv', (d, y, m, f, t, b) => this.api.exportGstSummaryCsv(d, y, m, f, t, b), 'GST HSN CSV');
   }
 
   exportB2BCsv(): void {
-    this.runCsvExport('b2b-gstin', (d, y, m, f, t) => this.api.exportB2BCsv(d, y, m, f, t), 'B2B GSTIN CSV');
+    this.runExport('b2b-gstin', 'csv', (d, y, m, f, t, b) => this.api.exportB2BCsv(d, y, m, f, t, b), 'B2B GSTIN CSV');
   }
 
   exportPurchaseItcCsv(): void {
-    this.runCsvExport('purchase-itc', (d, y, m, f, t) => this.api.exportPurchaseItcCsv(d, y, m, f, t), 'Purchase ITC CSV');
+    this.runExport('purchase-itc', 'csv', (d, y, m, f, t, b) => this.api.exportPurchaseItcCsv(d, y, m, f, t, b), 'Purchase ITC CSV');
   }
 
-  private runCsvExport(
+  exportGstr1Json(): void {
+    this.runExport('gstr1', 'json', (d, y, m, f, t, b) => this.api.exportGstr1Json(d, y, m, f, t, b), 'GSTR-1 JSON');
+  }
+
+  exportTallyXml(): void {
+    this.runExport('tally-vouchers', 'xml', (d, y, m, f, t, b) => this.api.exportTallyXml(d, y, m, f, t, b), 'Tally Prime XML');
+  }
+
+  private runExport(
     prefix: string,
-    fetcher: (date?: string, year?: number, month?: number, fromDate?: string, toDate?: string) => ReturnType<BillingApiService['exportSalesCsv']>,
+    ext: string,
+    fetcher: (date?: string, year?: number, month?: number, fromDate?: string, toDate?: string, branchId?: string) => ReturnType<BillingApiService['exportSalesCsv']>,
     label: string
   ): void {
     const mode = this.mode();
+    const bid = this.branchFilter() || undefined;
     const req$ =
       mode === 'daily'
-        ? fetcher(this.selectedDate())
+        ? fetcher(this.selectedDate(), undefined, undefined, undefined, undefined, bid)
         : mode === 'monthly'
-          ? fetcher(undefined, this.selectedYear(), this.selectedMonth())
-          : fetcher(undefined, undefined, undefined, this.rangeFrom(), this.rangeTo());
+          ? fetcher(undefined, this.selectedYear(), this.selectedMonth(), undefined, undefined, bid)
+          : fetcher(undefined, undefined, undefined, this.rangeFrom(), this.rangeTo(), bid);
 
     const fileName =
       mode === 'daily'
-        ? `aknova-${prefix}-${this.selectedDate()}.csv`
+        ? `aknova-${prefix}-${this.selectedDate()}.${ext}`
         : mode === 'monthly'
-          ? `aknova-${prefix}-${this.selectedYear()}-${this.selectedMonth()}.csv`
-          : `aknova-${prefix}-${this.rangeFrom()}-to-${this.rangeTo()}.csv`;
+          ? `aknova-${prefix}-${this.selectedYear()}-${this.selectedMonth()}.${ext}`
+          : `aknova-${prefix}-${this.rangeFrom()}-to-${this.rangeTo()}.${ext}`;
 
     req$.subscribe({
       next: (blob) => downloadBlob(blob, fileName),

@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Aknova.API.Middleware;
 using Aknova.API.Security;
+using Aknova.API.Services;
 using Aknova.Application;
 using Aknova.Application.Common;
 using Aknova.Infrastructure;
@@ -74,6 +75,7 @@ builder.Services.AddRateLimiter(options =>
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddHostedService<AutomatedOpsBackgroundService>();
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>

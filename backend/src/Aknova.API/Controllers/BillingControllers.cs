@@ -14,15 +14,18 @@ public sealed class InventoryController(IInventoryService inventoryService) : Co
 {
     [HttpGet("low-stock")]
     [RequirePermission(RolePermissionCatalog.InventoryView)]
-    public async Task<ActionResult<IReadOnlyList<ProductDto>>> GetLowStock(CancellationToken ct)
-        => Ok(await inventoryService.GetLowStockAsync(ct));
+    public async Task<ActionResult<IReadOnlyList<ProductDto>>> GetLowStock(
+        [FromQuery] Guid? branchId,
+        CancellationToken ct)
+        => Ok(await inventoryService.GetLowStockAsync(branchId, ct));
 
     [HttpGet("transactions")]
     [RequirePermission(RolePermissionCatalog.InventoryView)]
     public async Task<ActionResult<IReadOnlyList<StockTransactionDto>>> GetTransactions(
         [FromQuery] Guid? productId,
+        [FromQuery] Guid? branchId,
         CancellationToken ct)
-        => Ok(await inventoryService.GetTransactionsAsync(productId, ct));
+        => Ok(await inventoryService.GetTransactionsAsync(productId, branchId, ct));
 
     [HttpPost("adjust")]
     [RequirePermission(RolePermissionCatalog.InventoryEdit)]
@@ -42,8 +45,9 @@ public sealed class InvoicesController(IBillingService billingService) : Control
         [FromQuery] DateTime? toDate,
         [FromQuery] string? search,
         [FromQuery] Guid? customerId,
+        [FromQuery] Guid? branchId,
         CancellationToken ct)
-        => Ok(await billingService.GetInvoicesAsync(fromDate, toDate, search, customerId, ct));
+        => Ok(await billingService.GetInvoicesAsync(fromDate, toDate, search, customerId, branchId, ct));
 
     [HttpGet("{id:guid}")]
     [RequirePermission(RolePermissionCatalog.InvoicesView)]
@@ -81,6 +85,19 @@ public sealed class InvoicesController(IBillingService billingService) : Control
         var (content, fileName) = await billingService.GetInvoicePdfAsync(id, ct);
         return File(content, "application/pdf", fileName);
     }
+
+    [HttpPost("{id:guid}/generate-irn")]
+    [RequirePermission(RolePermissionCatalog.InvoicesEdit)]
+    public async Task<ActionResult<InvoiceDetailDto>> GenerateIrn(Guid id, CancellationToken ct)
+        => Ok(await billingService.GenerateIrnAsync(id, ct));
+
+    [HttpPost("{id:guid}/eway-bill")]
+    [RequirePermission(RolePermissionCatalog.InvoicesEdit)]
+    public async Task<ActionResult<InvoiceDetailDto>> AttachEWayBill(
+        Guid id,
+        [FromBody] AttachEWayBillRequest request,
+        CancellationToken ct)
+        => Ok(await billingService.AttachEWayBillAsync(id, request, ct));
 }
 
 [ApiController]
@@ -90,7 +107,7 @@ public sealed class DashboardController(IDashboardService dashboardService) : Co
 {
     [HttpGet]
     [Authorize(Roles = RoleNames.AllStoreStaff)]
-    public async Task<ActionResult<DashboardSummaryDto>> GetSummary(CancellationToken ct)
-        => Ok(await dashboardService.GetSummaryAsync(ct));
+    public async Task<ActionResult<DashboardSummaryDto>> GetSummary([FromQuery] Guid? branchId, CancellationToken ct)
+        => Ok(await dashboardService.GetSummaryAsync(branchId, ct));
 }
 

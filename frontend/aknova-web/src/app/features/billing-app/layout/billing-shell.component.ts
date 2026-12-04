@@ -33,8 +33,10 @@ import {
   AlertTriangle
 } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
+import { BillingApiService } from '../../../core/services/billing-api.service';
 import { BranchContextService } from '../../../core/services/branch-context.service';
 import { PwaInstallService } from '../../../core/services/pwa-install.service';
+import { RealtimeSyncService } from '../../../core/services/realtime-sync.service';
 import { ServerStatusService } from '../../../core/services/server-status.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { UserRole } from '../../../core/models/api.models';
@@ -146,16 +148,28 @@ interface NavGroup {
                 <select
                   class="branch-pill-select"
                   aria-label="Switch Store Branch"
+                  [disabled]="branchCtx.isBranchLocked()"
                   [ngModel]="branchCtx.selectedBranchId()"
                   (ngModelChange)="switchStore($event)">
                   @for (b of branchCtx.branches(); track b.id) {
                     <option [value]="b.id">{{ b.name }} ({{ b.code }})</option>
                   }
                 </select>
+                @if (branchCtx.isBranchLocked()) {
+                  <span style="font-size:0.7rem;color:#64748b" title="Locked to assigned branch">(Locked)</span>
+                }
               </label>
             }
           </div>
           <div class="topbar-actions">
+            <span
+              class="no-print"
+              [appTooltip]="realtime.connected() ? 'Live multi-counter sync active' : 'Offline / connecting live sync'"
+              tooltipPosition="bottom"
+              style="display:inline-flex;align-items:center;gap:0.3rem;padding:0.2rem 0.5rem;border-radius:999px;font-size:0.72rem;font-weight:700;background:#f8fafc;border:1px solid #e2e8f0;color:#475569">
+              <span [style.background]="realtime.connected() ? '#10b981' : '#94a3b8'" style="width:7px;height:7px;border-radius:50%;display:inline-block"></span>
+              Live
+            </span>
             @if (auth.user()?.emailVerified === false) {
               <a routerLink="/app/settings" class="verify-pill no-print">Verify Email</a>
             }
@@ -543,8 +557,10 @@ interface NavGroup {
 })
 export class BillingShellComponent {
   readonly auth = inject(AuthService);
+  private readonly api = inject(BillingApiService);
   readonly branchCtx = inject(BranchContextService);
   readonly pwa = inject(PwaInstallService);
+  readonly realtime = inject(RealtimeSyncService);
   readonly serverStatus = inject(ServerStatusService);
   readonly brand = inject(SiteConfigService).brand;
   private readonly router = inject(Router);
@@ -631,7 +647,7 @@ export class BillingShellComponent {
     this.auth.refreshProfile().subscribe({ error: () => {} });
     effect(() => {
       this.branchCtx.ensureLoaded(this.auth.user()?.businessId);
-    });
+    }, { allowSignalWrites: true });
     this.router.events
       .pipe(
         filter((e): e is NavigationEnd => e instanceof NavigationEnd),
@@ -672,6 +688,8 @@ export class BillingShellComponent {
   }
 
   onCounterSwitched(): void {
+    this.api.clearCache();
+    this.branchCtx.reload(this.auth.user()?.businessId);
     this.openGroups.set(new Set(['sales']));
     void this.router.navigate(['/app/dashboard']);
   }

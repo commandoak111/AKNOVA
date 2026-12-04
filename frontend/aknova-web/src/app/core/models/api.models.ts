@@ -17,6 +17,8 @@ export interface UserProfile {
   roles: UserRole[];
   permissions?: string[];
   emailVerified?: boolean;
+  assignedBranchId?: string | null;
+  assignedBranchName?: string | null;
 }
 
 export interface AuthResponse {
@@ -72,6 +74,9 @@ export interface BusinessSettings {
   loyaltyPointValue?: number;
   maxCashierDiscountPercent?: number;
   managerOverridePin?: string | null;
+  storefrontSlug?: string | null;
+  enablePublicStorefront?: boolean;
+  autoDueRemindersEnabled?: boolean;
 }
 
 export interface Category {
@@ -104,6 +109,9 @@ export interface Product {
   isExpired?: boolean;
   wholesalePrice?: number | null;
   wholesaleMinQty?: number | null;
+  variantLabel?: string | null;
+  bulkUnitName?: string | null;
+  unitsPerBulk?: number | null;
 }
 
 export interface Customer {
@@ -218,6 +226,10 @@ export interface InvoiceDetail {
   loyaltyDiscountAmount?: number;
   branchId?: string | null;
   branchName?: string | null;
+  irn?: string | null;
+  ackNumber?: string | null;
+  signedQrPayload?: string | null;
+  eWayBillNumber?: string | null;
 }
 
 export interface DashboardSummary {
@@ -246,6 +258,8 @@ export interface TenantUser {
   lastLoginAt?: string | null;
   createdAt: string;
   hasCounterPin?: boolean;
+  assignedBranchId?: string | null;
+  assignedBranchName?: string | null;
 }
 
 export interface UserSeatUsage {
@@ -365,6 +379,17 @@ export interface GstSlabBreakdown {
   igstAmount?: number;
 }
 
+export interface BranchSalesBreakdown {
+  branchId?: string | null;
+  branchName: string;
+  invoiceCount: number;
+  netRevenue: number;
+  taxAmount: number;
+  cashCollected: number;
+  upiCollected: number;
+  cardCollected: number;
+}
+
 export interface SalesReport {
   periodLabel: string;
   paidInvoiceCount: number;
@@ -387,6 +412,7 @@ export interface SalesReport {
   cashierBreakdown?: { userId: string; staffName: string; invoiceCount: number; netRevenue: number }[];
   categoryBreakdown?: { categoryId: string; categoryName: string; quantitySold: number; revenue: number }[];
   creditAgeing?: { current0To30Days: number; days31To60: number; days61Plus: number; customersWithDue: number };
+  branchBreakdown?: BranchSalesBreakdown[];
 }
 
 export interface AuditLog {
@@ -646,6 +672,8 @@ export interface Expense {
   expenseDate: string;
   notes?: string | null;
   createdByName: string;
+  branchId?: string | null;
+  branchName?: string | null;
 }
 
 export interface QuotationItem {
@@ -694,6 +722,8 @@ export interface CurrentShiftSummary {
   activeOpeningFloat?: number;
   hasOpenSession?: boolean;
   movements?: CashDrawerMovement[];
+  branchId?: string | null;
+  branchName?: string | null;
 }
 
 export interface CashDrawerMovement {
@@ -733,6 +763,8 @@ export interface StockTransfer {
   notes?: string | null;
   itemCount: number;
   totalQuantity: number;
+  status?: string;
+  receivedAt?: string | null;
 }
 
 export interface PurchaseOrderItem {
@@ -796,6 +828,8 @@ export interface ShiftClose {
   notes?: string | null;
   cashIns?: number;
   cashDrops?: number;
+  branchId?: string | null;
+  branchName?: string | null;
 }
 
 export interface ProductBatch {
@@ -807,6 +841,46 @@ export interface ProductBatch {
   remainingQuantity: number;
   isExpired: boolean;
   isExpiringSoon: boolean;
+}
+
+export interface PublicStoreCatalog {
+  slug: string;
+  businessName: string;
+  phone: string;
+  city: string;
+  state: string;
+  currencyCode: string;
+  upiId?: string | null;
+  branches: Branch[];
+  categories: Category[];
+  products: Product[];
+}
+
+export interface StorefrontOrderItem {
+  id: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  taxRate: number;
+  lineTotal: number;
+}
+
+export interface StorefrontOrder {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string | null;
+  deliveryAddress?: string | null;
+  notes?: string | null;
+  status: string;
+  totalAmount: number;
+  createdAt: string;
+  branchId?: string | null;
+  branchName?: string | null;
+  convertedInvoiceId?: string | null;
+  items: StorefrontOrderItem[];
 }
 
 

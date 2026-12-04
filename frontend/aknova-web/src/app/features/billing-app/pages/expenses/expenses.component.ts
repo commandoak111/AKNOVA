@@ -1,9 +1,10 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Plus, Trash2 } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
+import { BranchContextService } from '../../../../core/services/branch-context.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { Expense, ExpenseCategory, PaymentMethod } from '../../../../core/models/api.models';
 import { extractApiError } from '../../../../core/utils/api-error';
@@ -50,6 +51,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           <tr>
             <th>Date</th>
             <th>Category</th>
+            <th>Store</th>
             <th>Description</th>
             <th>Mode</th>
             <th>Recorded By</th>
@@ -62,6 +64,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             <tr>
               <td>{{ e.expenseDate | date:'dd MMM yyyy' }}</td>
               <td><span class="badge badge-neutral">{{ e.category }}</span></td>
+              <td><span class="badge badge-info">{{ e.branchName || 'Main Store' }}</span></td>
               <td><strong>{{ e.description }}</strong></td>
               <td>{{ e.paymentMethod }}</td>
               <td>{{ e.createdByName }}</td>
@@ -75,13 +78,18 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="7" class="empty-row">No expenses recorded yet.</td></tr>
+            <tr><td colspan="8" class="empty-row">No expenses recorded yet.</td></tr>
           }
         </tbody>
       </table>
     </div>
 
-    <app-modal [open]="modalOpen()" title="Record Store Expense" maxWidth="440px" (closed)="modalOpen.set(false)">
+    <app-modal
+      [open]="modalOpen()"
+      title="Record Store Expense"
+      [subtitle]="'Posting under ' + (branchCtx.selectedBranch() ? branchCtx.selectedBranch()!.name : 'Main Store')"
+      maxWidth="440px"
+      (closed)="modalOpen.set(false)">
       <div class="form-box">
         <div class="form-group">
           <label>Category *</label>
@@ -124,7 +132,18 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 export class ExpensesComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  readonly branchCtx = inject(BranchContextService);
   private readonly toast = inject(ToastService);
+  private initialized = false;
+
+  constructor() {
+    effect(() => {
+      this.branchCtx.selectedBranchId();
+      if (this.initialized) {
+        this.load();
+      }
+    }, { allowSignalWrites: true });
+  }
 
   get canCreate(): boolean {
     return this.auth.hasPermission('expenses.edit');
@@ -151,11 +170,13 @@ export class ExpensesComponent implements OnInit {
   readonly cashExpenses = computed(() => this.expenses().filter((e) => e.paymentMethod === 'Cash').reduce((s, e) => s + e.amount, 0));
 
   ngOnInit(): void {
+    this.initialized = true;
     this.load();
   }
 
   load(): void {
-    this.api.getExpenses().subscribe((res) => this.expenses.set(res));
+    const branchId = this.branchCtx.selectedBranchId() ?? '';
+    this.api.getExpenses('', '', branchId).subscribe((res) => this.expenses.set(res));
   }
 
   openModal(): void {
@@ -176,7 +197,8 @@ export class ExpensesComponent implements OnInit {
       category: this.category(),
       description: this.description().trim(),
       amount: this.amount(),
-      paymentMethod: this.method()
+      paymentMethod: this.method(),
+      branchId: this.branchCtx.selectedBranchId() || null
     }).subscribe({
       next: () => {
         this.saving.set(false);

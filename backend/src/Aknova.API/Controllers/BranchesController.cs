@@ -34,11 +34,31 @@ public sealed class BranchesController(IBranchService branchService) : Controlle
 
     [HttpGet("transfers")]
     [RequirePermission(RolePermissionCatalog.InventoryView)]
-    public async Task<ActionResult<IReadOnlyList<StockTransferDto>>> GetTransfers(CancellationToken ct)
-        => Ok(await branchService.GetTransfersAsync(ct));
+    public async Task<ActionResult<IReadOnlyList<StockTransferDto>>> GetTransfers(
+        [FromQuery] Guid? branchId,
+        CancellationToken ct)
+        => Ok(await branchService.GetTransfersAsync(branchId, ct));
 
     [HttpPost("transfer")]
     [RequirePermission(RolePermissionCatalog.InventoryEdit)]
     public async Task<ActionResult<StockTransferDto>> Transfer([FromBody] CreateStockTransferRequest request, CancellationToken ct)
         => Ok(await branchService.TransferStockAsync(request, ct));
+
+    [HttpPost("transfers/{id:guid}/receive")]
+    [RequirePermission(RolePermissionCatalog.InventoryEdit)]
+    public async Task<ActionResult<StockTransferDto>> ReceiveTransfer(Guid id, CancellationToken ct)
+        => Ok(await branchService.ReceiveTransferAsync(id, ct));
+
+    [HttpPost("transfers/{id:guid}/cancel")]
+    [RequirePermission(RolePermissionCatalog.InventoryEdit)]
+    public async Task<ActionResult<StockTransferDto>> CancelTransfer(Guid id, CancellationToken ct)
+        => Ok(await branchService.CancelTransferAsync(id, ct));
+
+    [HttpGet("transfers/{id:guid}/challan-pdf")]
+    [RequirePermission(RolePermissionCatalog.InventoryView)]
+    public async Task<IActionResult> DownloadChallanPdf(Guid id, CancellationToken ct)
+    {
+        var (content, fileName) = await branchService.GetTransferChallanPdfAsync(id, ct);
+        return File(content, "application/pdf", fileName);
+    }
 }

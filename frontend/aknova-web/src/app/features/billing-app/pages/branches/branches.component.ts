@@ -2,12 +2,13 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
-import { ArrowLeftRight, Building2, LucideAngularModule, Pencil, Plus, Boxes, RefreshCw, CheckCircle2 } from 'lucide-angular';
+import { ArrowLeftRight, Building2, LucideAngularModule, Pencil, Plus, Boxes, RefreshCw, CheckCircle2, FileDown, XCircle } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { extractApiError } from '../../../../core/utils/api-error';
+import { downloadBlob } from '../../../../core/utils/download-blob';
 import { Branch, BranchStockItem, Product, StockTransfer } from '../../../../core/models/api.models';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
@@ -153,8 +154,9 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
               <th>From Branch</th>
               <th>To Branch</th>
               <th>Items / Qty</th>
-              <th>By</th>
+              <th>Status</th>
               <th>Notes</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -165,11 +167,32 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 <td>{{ t.fromBranchName }}</td>
                 <td>{{ t.toBranchName }}</td>
                 <td>{{ t.itemCount }} item(s) • <strong>{{ t.totalQuantity }}</strong> units</td>
-                <td>{{ t.createdByName }}</td>
+                <td>
+                  <span
+                    class="badge"
+                    [class.badge-success]="(t.status || 'Received') === 'Received'"
+                    [class.badge-warning]="t.status === 'InTransit'"
+                    [class.badge-danger]="t.status === 'Cancelled'">
+                    {{ t.status || 'Received' }}
+                  </span>
+                </td>
                 <td>{{ t.notes || '—' }}</td>
+                <td>
+                  <div style="display:flex;gap:0.35rem;flex-wrap:wrap">
+                    <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Download Delivery Challan PDF" (click)="downloadChallan(t)">
+                      <lucide-icon [img]="FileDown" [size]="14" />
+                    </button>
+                    @if (canTransfer && t.status === 'InTransit') {
+                      <button type="button" class="btn btn-primary btn-sm" (click)="receiveTransfer(t)">Receive</button>
+                      <button type="button" class="btn btn-danger btn-icon-sm" appTooltip="Cancel Transfer" (click)="cancelTransfer(t)">
+                        <lucide-icon [img]="XCircle" [size]="14" />
+                      </button>
+                    }
+                  </div>
+                </td>
               </tr>
             } @empty {
-              <tr><td colspan="7" class="empty-row">No inter-branch stock transfers recorded yet.</td></tr>
+              <tr><td colspan="8" class="empty-row">No inter-branch stock transfers recorded yet.</td></tr>
             }
           </tbody>
         </table>
@@ -218,8 +241,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           </div>
         </div>
         <div class="form-group"><label>Transfer Note</label><input type="text" class="form-control" [ngModel]="transferNotes()" (ngModelChange)="transferNotes.set($event)" placeholder="e.g. Weekend replenishment" /></div>
+        <label class="check-row">
+          <input type="checkbox" [ngModel]="twoStepTransfer()" (ngModelChange)="twoStepTransfer.set($event)" />
+          <span>Two-Step In-Transit Dispatch (Destination clicks Receive before stock is added)</span>
+        </label>
         <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="submitTransfer()">
-          {{ saving() ? 'Transferring...' : 'Confirm Stock Transfer' }}
+          {{ saving() ? 'Dispatching...' : (twoStepTransfer() ? 'Dispatch In-Transit Transfer' : 'Confirm Instant Transfer') }}
         </button>
       </div>
     </app-modal>
@@ -309,12 +336,15 @@ export class BranchesComponent implements OnInit {
   readonly transferProductId = signal('');
   readonly transferQty = signal(1);
   readonly transferNotes = signal('');
+  readonly twoStepTransfer = signal(true);
 
   readonly Plus = Plus;
   readonly Pencil = Pencil;
   readonly Building2 = Building2;
   readonly ArrowLeftRight = ArrowLeftRight;
   readonly Boxes = Boxes;
+  readonly FileDown = FileDown;
+  readonly XCircle = XCircle;
 
   get canManageBranches(): boolean {
     return this.auth.hasPermission('settings.edit');
@@ -409,6 +439,7 @@ export class BranchesComponent implements OnInit {
     this.transferProductId.set(this.products()[0]?.id ?? '');
     this.transferQty.set(1);
     this.transferNotes.set('');
+    this.twoStepTransfer.set(true);
     this.transferModalOpen.set(true);
   }
 
@@ -419,10 +450,12 @@ export class BranchesComponent implements OnInit {
     }
     this.saving.set(true);
     const destId = this.toBranchId();
+    const isTwoStep = this.twoStepTransfer();
     this.api.transferBranchStock({
       fromBranchId: this.fromBranchId(),
       toBranchId: destId,
       notes: this.transferNotes().trim() || undefined,
+      twoStep: isTwoStep,
       items: [{ productId: this.transferProductId(), quantity: this.transferQty() }]
     }).subscribe({
       next: (tr) => {
@@ -430,13 +463,43 @@ export class BranchesComponent implements OnInit {
         this.transferModalOpen.set(false);
         const dest = this.branches().find((b) => b.id === destId) ?? null;
         if (dest) this.selectedBranch.set(dest);
-        this.toast.success('Stock Transferred', `${tr.transferNumber} moved ${tr.totalQuantity} unit(s) to ${tr.toBranchName}.`);
+        this.toast.success(
+          isTwoStep ? 'Dispatched In-Transit' : 'Stock Transferred',
+          `${tr.transferNumber} (${tr.totalQuantity} units) -> ${tr.toBranchName}.`
+        );
         this.load();
       },
       error: (err) => {
         this.saving.set(false);
         this.toast.error('Transfer failed', extractApiError(err, 'Could not complete stock transfer.'));
       }
+    });
+  }
+
+  receiveTransfer(t: StockTransfer): void {
+    this.api.receiveBranchTransfer(t.id).subscribe({
+      next: () => {
+        this.toast.success('Transfer Received', `${t.transferNumber} stock credited to ${t.toBranchName}.`);
+        this.load();
+      },
+      error: (err) => this.toast.error('Receive failed', extractApiError(err, 'Could not receive stock transfer.'))
+    });
+  }
+
+  cancelTransfer(t: StockTransfer): void {
+    this.api.cancelBranchTransfer(t.id).subscribe({
+      next: () => {
+        this.toast.info('Transfer Cancelled', `${t.transferNumber} returned to ${t.fromBranchName}.`);
+        this.load();
+      },
+      error: (err) => this.toast.error('Cancel failed', extractApiError(err, 'Could not cancel transfer.'))
+    });
+  }
+
+  downloadChallan(t: StockTransfer): void {
+    this.api.downloadTransferChallanPdf(t.id).subscribe({
+      next: (blob) => downloadBlob(blob, `${t.transferNumber}-challan.pdf`),
+      error: () => this.toast.error('Download failed', 'Could not download delivery challan PDF.')
     });
   }
 }

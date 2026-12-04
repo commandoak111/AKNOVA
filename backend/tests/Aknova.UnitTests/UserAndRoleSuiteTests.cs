@@ -1,9 +1,12 @@
+using System.Text;
+using System.Text.Json;
 using Aknova.Application.Common;
 using Aknova.Application.DTOs;
 using Aknova.Application.Services;
 using Aknova.Domain.Entities;
 using Aknova.Domain.Enums;
 using Aknova.Domain.Exceptions;
+using Aknova.Infrastructure.Documents;
 using Aknova.Infrastructure.Identity;
 using Aknova.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
@@ -430,17 +433,18 @@ public sealed class UserAndRoleSuiteTests : IDisposable
         Assert.Equal(1, reminderBatch.TotalCustomersWithDue);
 
         var shiftSvc = new ShiftService(_db, _tenantContext, audit);
-        var opened = await shiftSvc.OpenShiftAsync(new OpenShiftRequest(1000m, "Morning float"));
+        var opened = await shiftSvc.OpenShiftAsync(new OpenShiftRequest(1000m, "Morning float", wh2.Id));
         Assert.True(opened.HasOpenSession);
-        await shiftSvc.RecordCashMovementAsync(new RecordCashMovementRequest("CashIn", 200m, "Change"));
-        await shiftSvc.RecordCashMovementAsync(new RecordCashMovementRequest("CashDrop", 100m, "Safe"));
-        var drawer = await shiftSvc.GetCurrentSummaryAsync();
+        await shiftSvc.RecordCashMovementAsync(new RecordCashMovementRequest("CashIn", 200m, "Change", wh2.Id));
+        await shiftSvc.RecordCashMovementAsync(new RecordCashMovementRequest("CashDrop", 100m, "Safe", wh2.Id));
+        var drawer = await shiftSvc.GetCurrentSummaryAsync(wh2.Id);
         Assert.Equal(200m, drawer.CashIns);
         Assert.Equal(100m, drawer.CashDrops);
         Assert.Equal(150m, drawer.NetExpectedCashBeforeFloat); // 50 sale + 200 CashIn - 100 CashDrop
-        var closedShift = await shiftSvc.CloseShiftAsync(new CloseShiftRequest(1000m, 1150m, "EOD"));
+        var closedShift = await shiftSvc.CloseShiftAsync(new CloseShiftRequest(1000m, 1150m, "EOD", wh2.Id));
         Assert.Equal(200m, closedShift.CashIns);
         Assert.Equal(100m, closedShift.CashDrops);
+        Assert.Equal(wh2.Id, closedShift.BranchId);
 
         var today = TimeZoneHelper.GetLocalToday(TimeZoneHelper.Resolve("Asia/Kolkata"));
         var report = await new ReportService(_db, _tenantContext).GetRangeReportAsync(today.AddDays(-1), today);
@@ -449,6 +453,286 @@ public sealed class UserAndRoleSuiteTests : IDisposable
         Assert.NotNull(report.CreditAgeing);
         Assert.Equal(1, report.CreditAgeing!.CustomersWithDue);
         Assert.True(report.CreditAgeing.Current0To30Days > 0m);
+    }
+
+    [Fact]
+    public async Task NextLevelEnterpriseSuite_BranchReports_StaffLock_TwoStepTransfer_GstCompliance_BulkUnits_AndStorefront_WorkEndToEnd()
+    {
+        var audit = new AuditService(_db, _tenantContext);
+        var passwordService = new PasswordService();
+        var authService = new AuthService(_db, passwordService, new DummyJwtService(), _tenantContext, audit, null, null);
+        var pdfSvc = new QuestPdfInvoiceService();
+        var eventBus = new InMemoryRealtimeEventBus();
+
+        var reg = await authService.RegisterBusinessAsync(new RegisterBusinessRequest(
+            "NextLevel Retail LLP",
+            "Karthik Owner",
+            "nextlevel-owner@test.in",
+            "9876543255",
+            "Chennai",
+            "Tamil Nadu",
+            "Owner@1234",
+            true,
+            "33ABCDE1234F1Z5",
+            "BASIC",
+            null));
+
+        var bizId = reg.User.BusinessId!.Value;
+        _tenantContext.SetTenant(bizId, reg.User.Id, reg.User.Roles);
+
+        var (subId, reader) = eventBus.Subscribe(bizId);
+
+        // Configure Storefront & Automated Ops settings
+        var settingsSvc = new BusinessSettingsService(_db, _tenantContext, audit);
+        var settings = await settingsSvc.GetSettingsAsync();
+        await settingsSvc.UpdateSettingsAsync(new UpdateBusinessSettingsRequest(
+            settings.BusinessDisplayName, settings.Address, settings.Phone, settings.Email,
+            null, true, false, "33ABCDE1234F1Z5", "GST", 18m, "NXT", "Thank you",
+            "Asia/Kolkata", "Chennai", "Tamil Nadu", "nextlevel@okaxis",
+            true, 1m, 1m, 10m, "1234", "nextlevel-mart", true, true));
+
+        // 1. Branches & Two-Step In-Transit Transfer + Challan PDF + Cancel/Receive
+        var branchSvc = new BranchService(_db, _tenantContext, audit, pdfSvc, eventBus);
+        var branches = await branchSvc.GetBranchesAsync();
+        var mainBranch = Assert.Single(branches);
+        var hubBranch = await branchSvc.CreateBranchAsync(new SaveBranchRequest("Velachery Hub", "VLC", "100ft Rd", "9800001122", true));
+
+        var cat = await new CategoryService(_db, _tenantContext).CreateAsync(new SaveCategoryRequest("Beverages", null, true));
+        var prodSvc = new ProductService(_db, _tenantContext, audit);
+        var packProd = await prodSvc.CreateAsync(new SaveProductRequest(
+            cat.Id, "Artisan Soda", "SODA-300", null, "220210", "BTL",
+            40m, 60m, 18m, 30m, 5m, true, null, null, null, null, "300ml Can", "CASE", 12m));
+        Assert.Equal("300ml Can", packProd.VariantLabel);
+        Assert.Equal("CASE", packProd.BulkUnitName);
+        Assert.Equal(12m, packProd.UnitsPerBulk);
+
+        // Dispatch 2-step InTransit (5 units out from MAIN, 0 in VLC yet)
+        var cancelledTr = await branchSvc.TransferStockAsync(new CreateStockTransferRequest(
+            mainBranch.Id, hubBranch.Id, "Wrong count", [new StockTransferLineRequest(packProd.Id, 5m)], TwoStep: true));
+        Assert.Equal("InTransit", cancelledTr.Status);
+        Assert.Equal(25m, (await branchSvc.GetBranchStockAsync(mainBranch.Id)).Single(x => x.ProductId == packProd.Id).Quantity);
+        Assert.Equal(0m, (await branchSvc.GetBranchStockAsync(hubBranch.Id)).Single(x => x.ProductId == packProd.Id).Quantity);
+
+        // Cancel returns 5 back to MAIN
+        var postCancel = await branchSvc.CancelTransferAsync(cancelledTr.Id);
+        Assert.Equal("Cancelled", postCancel.Status);
+        Assert.Equal(30m, (await branchSvc.GetBranchStockAsync(mainBranch.Id)).Single(x => x.ProductId == packProd.Id).Quantity);
+
+        // Dispatch 8 units TwoStep & download Challan PDF & Receive at VLC
+        var transitTr = await branchSvc.TransferStockAsync(new CreateStockTransferRequest(
+            mainBranch.Id, hubBranch.Id, "Weekly dispatch", [new StockTransferLineRequest(packProd.Id, 8m)], TwoStep: true));
+        var challan = await branchSvc.GetTransferChallanPdfAsync(transitTr.Id);
+        Assert.True(challan.Content.Length > 100);
+        Assert.Equal("%PDF", Encoding.ASCII.GetString(challan.Content, 0, 4));
+
+        var receivedTr = await branchSvc.ReceiveTransferAsync(transitTr.Id);
+        Assert.Equal("Received", receivedTr.Status);
+        Assert.NotNull(receivedTr.ReceivedAt);
+        Assert.Equal(22m, (await branchSvc.GetBranchStockAsync(mainBranch.Id)).Single(x => x.ProductId == packProd.Id).Quantity);
+        Assert.Equal(8m, (await branchSvc.GetBranchStockAsync(hubBranch.Id)).Single(x => x.ProductId == packProd.Id).Quantity);
+
+        // 2. Bulk Pack -> Base Unit Conversion on Purchase Bill (2 CASE * 12 = +24 BTL at MAIN)
+        var billingSvc = new BillingService(_db, _tenantContext, audit, pdfSvc, eventBus);
+        var purchaseSvc = new PurchaseService(_db, _tenantContext, audit);
+        var sup = await purchaseSvc.CreateSupplierAsync(new SaveSupplierRequest("Fizz Bottlers", "9811112222", null, "33AABBF1234A1Z1", "Guindy", true));
+        var bill = await purchaseSvc.CreatePurchaseBillAsync(new CreatePurchaseBillRequest(
+            sup.Id, "FIZZ-001", 960m, "2 cases",
+            [new CreatePurchaseItemRequest(packProd.Id, 2m, 480m, 0m, "LOT-CASE", null, PurchaseInBulk: true)],
+            mainBranch.Id));
+        Assert.Equal(24m, bill.Items.Single().Quantity);
+        Assert.Equal(40m, bill.Items.Single().UnitCost);
+        Assert.Equal(46m, (await branchSvc.GetBranchStockAsync(mainBranch.Id)).Single(x => x.ProductId == packProd.Id).Quantity);
+
+        // 3. Assigned-Branch Staff Lock Enforcement
+        var userSvc = new TenantUserService(_db, _tenantContext, passwordService, audit);
+        var lockedStaff = await userSvc.CreateAsync(new CreateTenantUserRequest(
+            "Hub Cashier", "hub-cashier@test.in", "9800009999", RoleNames.Cashier, "Pass@1234", "1234", hubBranch.Id));
+        Assert.Equal(hubBranch.Id, lockedStaff.AssignedBranchId);
+
+        _tenantContext.SetTenant(bizId, lockedStaff.Id, [RoleNames.Cashier]);
+        var staffVisibleBranches = await branchSvc.GetBranchesAsync();
+        Assert.Equal(hubBranch.Id, Assert.Single(staffVisibleBranches).Id);
+
+        await Assert.ThrowsAsync<ForbiddenAppException>(() => billingSvc.CreateInvoiceAsync(new CreateInvoiceRequest(
+            null, 0m, null,
+            [new CreateInvoiceItemRequest(packProd.Id, 1m, 0m)],
+            [new CreateInvoicePaymentRequest(PaymentMethod.Cash, 70.80m, null)],
+            BranchId: mainBranch.Id)));
+
+        var hubInv = await billingSvc.CreateInvoiceAsync(new CreateInvoiceRequest(
+            null, 0m, null,
+            [new CreateInvoiceItemRequest(packProd.Id, 2m, 0m)],
+            [new CreateInvoicePaymentRequest(PaymentMethod.UPI, 141.60m, "UPI-HUB")],
+            BranchId: hubBranch.Id));
+        Assert.Equal(hubBranch.Id, hubInv.BranchId);
+
+        // Switch back to owner for consolidated + B2B + GST compliance + storefront tests
+        _tenantContext.SetTenant(bizId, reg.User.Id, reg.User.Roles);
+        var b2bCust = await new CustomerService(_db, _tenantContext, audit).CreateAsync(
+            new SaveCustomerRequest("Acme Traders", "9822223333", null, "Anna Nagar", "33AAACA1111A1Z9", true));
+        var mainInv = await billingSvc.CreateInvoiceAsync(new CreateInvoiceRequest(
+            b2bCust.Id, 0m, null,
+            [new CreateInvoiceItemRequest(packProd.Id, 5m, 0m)],
+            [new CreateInvoicePaymentRequest(PaymentMethod.Cash, 354m, null)],
+            BranchId: mainBranch.Id));
+
+        // 4. Branch-filtered Dashboard & Reports (+ BranchComparison breakdown)
+        var dashHub = await new DashboardService(_db, _tenantContext).GetSummaryAsync(hubBranch.Id);
+        Assert.Equal(1, dashHub.MonthInvoices);
+        Assert.Equal(141.60m, dashHub.MonthSales);
+
+        var today = TimeZoneHelper.GetLocalToday(TimeZoneHelper.Resolve("Asia/Kolkata"));
+        var reportSvc = new ReportService(_db, _tenantContext);
+        var hubReport = await reportSvc.GetRangeReportAsync(today.AddDays(-1), today, branchId: hubBranch.Id);
+        Assert.Equal(1, hubReport.PaidInvoiceCount);
+        Assert.Equal(141.60m, hubReport.NetRevenue);
+
+        var consolidated = await reportSvc.GetRangeReportAsync(today.AddDays(-1), today);
+        Assert.Equal(2, consolidated.PaidInvoiceCount);
+        Assert.Equal(2, consolidated.BranchBreakdown!.Count);
+
+        // 5. E-Invoice IRN + E-Waybill + GSTR-1 JSON + Tally XML
+        var withIrn = await billingSvc.GenerateIrnAsync(mainInv.Id);
+        Assert.Equal(64, withIrn.Irn!.Length);
+        Assert.False(string.IsNullOrWhiteSpace(withIrn.SignedQrPayload));
+        var withEwb = await billingSvc.AttachEWayBillAsync(mainInv.Id, new AttachEWayBillRequest("181000012345"));
+        Assert.Equal("181000012345", withEwb.EWayBillNumber);
+
+        var gstSvc = new GstComplianceService(_db, _tenantContext);
+        var gstr1Bytes = await gstSvc.ExportGstr1JsonAsync(null, null, null, today.AddDays(-1), today);
+        using var gstrDoc = JsonDocument.Parse(gstr1Bytes);
+        Assert.Equal("33ABCDE1234F1Z5", gstrDoc.RootElement.GetProperty("gstin").GetString());
+        Assert.Equal(1, gstrDoc.RootElement.GetProperty("b2b").GetArrayLength());
+        Assert.Equal(1, gstrDoc.RootElement.GetProperty("b2cs").GetArrayLength());
+
+        var tallyBytes = await gstSvc.ExportTallyXmlAsync(null, null, null, today.AddDays(-1), today);
+        var tallyXml = Encoding.UTF8.GetString(tallyBytes);
+        Assert.Contains("<ENVELOPE>", tallyXml);
+        Assert.Contains("VCHTYPE=\"Sales\"", tallyXml);
+
+        // 6. Public Mini-Storefront Catalog -> Online Order -> SSE Event -> POS Invoice Conversion
+        var storefrontSvc = new StorefrontService(_db, _tenantContext, billingSvc, audit, eventBus);
+        var catalog = await storefrontSvc.GetPublicCatalogAsync("nextlevel-mart", hubBranch.Id);
+        Assert.Equal("NextLevel Retail LLP", catalog.BusinessName);
+        Assert.Single(catalog.Products);
+
+        var webOrder = await storefrontSvc.PlacePublicOrderAsync("nextlevel-mart", new PlaceStorefrontOrderRequest(
+            "Online Buyer", "9899990000", null, "Velachery Main Rd", "Pack fast", hubBranch.Id,
+            [new PlaceStorefrontOrderItemRequest(packProd.Id, 2m)]));
+        Assert.Equal("Pending", webOrder.Status);
+
+        var receivedEvents = new List<RealtimeStoreEvent>();
+        while (reader.TryRead(out var ev)) receivedEvents.Add(ev);
+        Assert.Contains(receivedEvents, e => e.EventType == "storefront.order");
+
+        var convertedInv = await storefrontSvc.ConvertToInvoiceAsync(webOrder.Id, new ConvertStorefrontOrderRequest());
+        Assert.Equal(hubBranch.Id, convertedInv.BranchId);
+        Assert.Equal("Online Buyer", convertedInv.CustomerName);
+        eventBus.Unsubscribe(bizId, subId);
+    }
+
+    [Fact]
+    public async Task BranchIsolation_And_BranchScopedAccounting_WorkStrictly()
+    {
+        var audit = new AuditService(_db, _tenantContext);
+        var passwordService = new PasswordService();
+        var authService = new AuthService(_db, passwordService, new DummyJwtService(), _tenantContext, audit, null, null);
+        var pdfSvc = new QuestPdfInvoiceService();
+
+        var reg = await authService.RegisterBusinessAsync(new RegisterBusinessRequest(
+            "Branch Iso Retail",
+            "Ravi Owner",
+            "iso-owner@test.in",
+            "9876501122",
+            "Coimbatore",
+            "Tamil Nadu",
+            "Owner@1234",
+            false,
+            null,
+            "BASIC",
+            null));
+
+        var bizId = reg.User.BusinessId!.Value;
+        var ownerId = reg.User.Id;
+        _tenantContext.SetTenant(bizId, ownerId, reg.User.Roles);
+
+        var branchSvc = new BranchService(_db, _tenantContext, audit, pdfSvc);
+        var mainBranch = Assert.Single(await branchSvc.GetBranchesAsync());
+        var secondBranch = await branchSvc.CreateBranchAsync(new SaveBranchRequest("RS Puram Branch", "RSP", "DB Rd", "9876500001", true));
+
+        var cat = await new CategoryService(_db, _tenantContext).CreateAsync(new SaveCategoryRequest("Snacks", null, true));
+        var prodSvc = new ProductService(_db, _tenantContext, audit);
+        var prod = await prodSvc.CreateAsync(new SaveProductRequest(
+            cat.Id, "Masala Chips", "CHIPS-1", null, null, "PKT",
+            10m, 20m, 0m, 40m, 15m));
+
+        // Transfer 10 units to RS Puram so RS Puram has low stock (10 <= 15) while Main has 30 (> 15), plus create an InTransit transfer
+        await branchSvc.TransferStockAsync(new CreateStockTransferRequest(
+            mainBranch.Id, secondBranch.Id, "Initial stock",
+            [new StockTransferLineRequest(prod.Id, 10m)], TwoStep: false));
+        var inTransit = await branchSvc.TransferStockAsync(new CreateStockTransferRequest(
+            mainBranch.Id, secondBranch.Id, "Second dispatch",
+            [new StockTransferLineRequest(prod.Id, 5m)], TwoStep: true));
+
+        var billingSvc = new BillingService(_db, _tenantContext, audit, pdfSvc);
+        var mainInv = await billingSvc.CreateInvoiceAsync(new CreateInvoiceRequest(
+            null, 0m, null,
+            [new CreateInvoiceItemRequest(prod.Id, 1m, 0m)],
+            [new CreateInvoicePaymentRequest(PaymentMethod.Cash, 20m, null)],
+            BranchId: mainBranch.Id));
+        var rspInv = await billingSvc.CreateInvoiceAsync(new CreateInvoiceRequest(
+            null, 0m, null,
+            [new CreateInvoiceItemRequest(prod.Id, 2m, 0m)],
+            [new CreateInvoicePaymentRequest(PaymentMethod.Cash, 40m, null)],
+            BranchId: secondBranch.Id));
+
+        // Record expenses separately in Main and RS Puram
+        var expenseSvc = new ExpenseService(_db, _tenantContext, audit);
+        var mainExp = await expenseSvc.CreateExpenseAsync(new CreateExpenseRequest(
+            ExpenseCategory.Utilities, "Main EB", 100m, PaymentMethod.Cash, null, null, mainBranch.Id));
+        var rspExp = await expenseSvc.CreateExpenseAsync(new CreateExpenseRequest(
+            ExpenseCategory.Rent, "RSP Rent", 250m, PaymentMethod.Cash, null, null, secondBranch.Id));
+        Assert.Equal(mainBranch.Id, mainExp.BranchId);
+        Assert.Equal(secondBranch.Id, rspExp.BranchId);
+
+        // Shift cash & report P&L isolate cash expenses per branch
+        var shiftSvc = new ShiftService(_db, _tenantContext, audit, pdfSvc);
+        var rspShift = await shiftSvc.GetCurrentSummaryAsync(secondBranch.Id);
+        Assert.Equal(40m, rspShift.CashSales);
+        Assert.Equal(250m, rspShift.CashExpenses);
+
+        var today = TimeZoneHelper.GetLocalToday(TimeZoneHelper.Resolve("Asia/Kolkata"));
+        var rspReport = await new ReportService(_db, _tenantContext).GetRangeReportAsync(today.AddDays(-1), today, branchId: secondBranch.Id);
+        Assert.Equal(250m, rspReport.TotalExpenses);
+
+        // Create branch-locked cashier on RS Puram
+        var userSvc = new TenantUserService(_db, _tenantContext, passwordService, audit);
+        var rspCashier = await userSvc.CreateAsync(new CreateTenantUserRequest(
+            "RSP Cashier", "rsp.cashier@test.in", "9876500099", RoleNames.Cashier, "Cashier@123", "1122", secondBranch.Id));
+        _tenantContext.SetTenant(bizId, rspCashier.Id, [RoleNames.Cashier]);
+
+        // Omitting branchId still enforces RS Puram scope across invoices, products, low-stock, transactions, expenses, transfers
+        var visibleInvoices = await billingSvc.GetInvoicesAsync(null, null, null, null, branchId: null);
+        var singleInv = Assert.Single(visibleInvoices);
+        Assert.Equal(rspInv.Id, singleInv.Id);
+        await Assert.ThrowsAsync<ForbiddenAppException>(() => billingSvc.GetInvoiceByIdAsync(mainInv.Id));
+        await Assert.ThrowsAsync<ForbiddenAppException>(() => billingSvc.CancelInvoiceAsync(mainInv.Id, new CancelInvoiceRequest("Unauthorized")));
+
+        var visibleProducts = await prodSvc.GetAllAsync(null, null, lowStockOnly: false, branchId: null);
+        Assert.Equal(8m, Assert.Single(visibleProducts).CurrentStock);
+
+        var invSvc = new InventoryService(_db, _tenantContext, audit);
+        Assert.Single(await invSvc.GetLowStockAsync(branchId: null));
+        Assert.All(await invSvc.GetTransactionsAsync(prod.Id, branchId: null), t => Assert.Equal(secondBranch.Id, t.BranchId));
+
+        var visibleExpenses = await expenseSvc.GetExpensesAsync(null, null, branchId: null);
+        Assert.Equal(rspExp.Id, Assert.Single(visibleExpenses).Id);
+        await Assert.ThrowsAsync<ForbiddenAppException>(() => expenseSvc.DeleteExpenseAsync(mainExp.Id));
+
+        // RSP cashier cannot cancel an InTransit dispatch originating from Main, nor access Main branch filter
+        await Assert.ThrowsAsync<ForbiddenAppException>(() => branchSvc.CancelTransferAsync(inTransit.Id));
+        await Assert.ThrowsAsync<ForbiddenAppException>(() => branchSvc.GetTransfersAsync(mainBranch.Id));
+        Assert.Equal(2, (await branchSvc.GetTransfersAsync(branchId: null)).Count);
     }
 
     public void Dispose()

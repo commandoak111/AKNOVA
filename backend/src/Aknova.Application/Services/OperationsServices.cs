@@ -26,7 +26,7 @@ public interface IPurchaseService
 
 public interface IExpenseService
 {
-    Task<IReadOnlyList<ExpenseDto>> GetExpensesAsync(DateTime? fromDate, DateTime? toDate, CancellationToken ct = default);
+    Task<IReadOnlyList<ExpenseDto>> GetExpensesAsync(DateTime? fromDate, DateTime? toDate, Guid? branchId = null, CancellationToken ct = default);
     Task<ExpenseDto> CreateExpenseAsync(CreateExpenseRequest request, CancellationToken ct = default);
     Task DeleteExpenseAsync(Guid id, CancellationToken ct = default);
 }
@@ -43,11 +43,11 @@ public interface IQuotationService
 
 public interface IShiftService
 {
-    Task<CurrentShiftSummaryDto> GetCurrentSummaryAsync(CancellationToken ct = default);
+    Task<CurrentShiftSummaryDto> GetCurrentSummaryAsync(Guid? branchId = null, CancellationToken ct = default);
     Task<CurrentShiftSummaryDto> OpenShiftAsync(OpenShiftRequest request, CancellationToken ct = default);
     Task<CashDrawerMovementDto> RecordCashMovementAsync(RecordCashMovementRequest request, CancellationToken ct = default);
     Task<ShiftCloseDto> CloseShiftAsync(CloseShiftRequest request, CancellationToken ct = default);
-    Task<IReadOnlyList<ShiftCloseDto>> GetHistoryAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<ShiftCloseDto>> GetHistoryAsync(Guid? branchId = null, CancellationToken ct = default);
     Task<(byte[] Content, string FileName)> GetPdfAsync(Guid id, CancellationToken ct = default);
 }
 
@@ -148,7 +148,7 @@ public sealed class PurchaseService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, request.BranchId, ct);
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
 
         var count = await db.PurchaseBills.CountAsync(ct);
         var billNumber = string.IsNullOrWhiteSpace(request.BillNumber)
@@ -172,6 +172,16 @@ public sealed class PurchaseService(
         foreach (var reqItem in request.Items)
         {
             var prod = products[reqItem.ProductId];
+            var baseQty = reqItem.Quantity;
+            var baseUnitCost = reqItem.UnitCost;
+            if (reqItem.PurchaseInBulk)
+            {
+                if (prod.UnitsPerBulk is not > 0m)
+                    throw new DomainException($"Bulk pack conversion (UnitsPerBulk) is not configured for '{prod.Name}'.");
+                baseQty = Math.Round(reqItem.Quantity * prod.UnitsPerBulk.Value, 3, MidpointRounding.AwayFromZero);
+                baseUnitCost = Math.Round(reqItem.UnitCost / prod.UnitsPerBulk.Value, 2, MidpointRounding.AwayFromZero);
+            }
+
             var lineSub = Math.Round(reqItem.Quantity * reqItem.UnitCost, 2, MidpointRounding.AwayFromZero);
             var lineTax = Math.Round(lineSub * (reqItem.TaxRate / 100m), 2, MidpointRounding.AwayFromZero);
             var lineTotal = lineSub + lineTax;
@@ -180,11 +190,11 @@ public sealed class PurchaseService(
             taxTotal += lineTax;
 
             var priorStock = prod.CurrentStock;
-            prod.CurrentStock += reqItem.Quantity;
-            if (reqItem.UnitCost > 0)
-                prod.CostPrice = reqItem.UnitCost;
+            prod.CurrentStock += baseQty;
+            if (baseUnitCost > 0)
+                prod.CostPrice = baseUnitCost;
             await BranchStockSync.AdjustBranchStockAsync(
-                db, businessId, branch, prod.Id, prod.Name, reqItem.Quantity, priorStock,
+                db, businessId, branch, prod.Id, prod.Name, baseQty, priorStock,
                 enforceBranchStockCheck: false, ct);
 
             var batchNo = string.IsNullOrWhiteSpace(reqItem.BatchNumber) ? $"LOT-{DateTime.UtcNow:yyMMdd}" : reqItem.BatchNumber.Trim();
@@ -195,8 +205,8 @@ public sealed class PurchaseService(
                 PurchaseBillId = bill.Id,
                 ProductId = prod.Id,
                 ProductNameSnapshot = prod.Name,
-                Quantity = reqItem.Quantity,
-                UnitCost = reqItem.UnitCost,
+                Quantity = baseQty,
+                UnitCost = baseUnitCost,
                 TaxRate = reqItem.TaxRate,
                 TaxAmount = lineTax,
                 LineTotal = lineTotal,
@@ -211,8 +221,8 @@ public sealed class PurchaseService(
                 ProductId = prod.Id,
                 BatchNumber = batchNo,
                 ExpiryDate = reqItem.ExpiryDate,
-                CostPrice = reqItem.UnitCost > 0 ? reqItem.UnitCost : prod.CostPrice,
-                RemainingQuantity = reqItem.Quantity,
+                CostPrice = baseUnitCost > 0 ? baseUnitCost : prod.CostPrice,
+                RemainingQuantity = baseQty,
                 PurchaseBillItemId = billLine.Id
             });
 
@@ -223,11 +233,13 @@ public sealed class PurchaseService(
                 ProductId = prod.Id,
                 CreatedByUserId = userId,
                 TransactionType = StockTransactionType.Purchase,
-                QuantityDelta = reqItem.Quantity,
+                QuantityDelta = baseQty,
                 StockAfter = prod.CurrentStock,
                 ReferenceType = "PurchaseBill",
                 ReferenceId = bill.Id,
-                Notes = $"Purchase {billNumber} from {supplier.Name} ({branch.Code})"
+                Notes = reqItem.PurchaseInBulk
+                    ? $"Purchase {billNumber} ({reqItem.Quantity:0.##} {prod.BulkUnitName ?? "BULK"} -> {baseQty:0.###} {prod.Unit}) from {supplier.Name} ({branch.Code})"
+                    : $"Purchase {billNumber} from {supplier.Name} ({branch.Code})"
             });
         }
 
@@ -620,10 +632,25 @@ public sealed class ExpenseService(
     ITenantContext tenantContext,
     IAuditService auditService) : IExpenseService
 {
-    public async Task<IReadOnlyList<ExpenseDto>> GetExpensesAsync(DateTime? fromDate, DateTime? toDate, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ExpenseDto>> GetExpensesAsync(
+        DateTime? fromDate,
+        DateTime? toDate,
+        Guid? branchId = null,
+        CancellationToken ct = default)
     {
-        tenantContext.RequireBusinessId();
-        var query = db.Expenses.Include(e => e.CreatedByUser).AsQueryable();
+        var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
+        var query = db.Expenses
+            .Include(e => e.Branch)
+            .Include(e => e.CreatedByUser)
+            .AsQueryable();
+
+        if (effectiveBranchId.HasValue)
+        {
+            var isDefaultBranch = await db.Branches.AsNoTracking()
+                .AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
+            query = query.Where(e => e.BranchId == effectiveBranchId.Value || (isDefaultBranch && e.BranchId == null));
+        }
 
         if (fromDate.HasValue)
         {
@@ -646,17 +673,21 @@ public sealed class ExpenseService(
             e.PaymentMethod.ToString(),
             e.ExpenseDate,
             e.Notes,
-            e.CreatedByUser?.FullName ?? "Staff")).ToList();
+            e.CreatedByUser?.FullName ?? "Staff",
+            e.BranchId,
+            e.Branch?.Name)).ToList();
     }
 
     public async Task<ExpenseDto> CreateExpenseAsync(CreateExpenseRequest request, CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
         var userId = tenantContext.RequireUserId();
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
 
         var expense = new Expense
         {
             BusinessId = businessId,
+            BranchId = branch.Id,
             CreatedByUserId = userId,
             Category = request.Category,
             Description = request.Description.Trim(),
@@ -670,7 +701,7 @@ public sealed class ExpenseService(
         await db.SaveChangesAsync(ct);
 
         await auditService.LogAsync("ExpenseRecorded", nameof(Expense), expense.Id.ToString(), null,
-            new { expense.Category, expense.Description, expense.Amount, expense.PaymentMethod }, businessId, ct);
+            new { expense.Category, expense.Description, expense.Amount, expense.PaymentMethod, Branch = branch.Name }, businessId, ct);
 
         var userName = await db.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstOrDefaultAsync(ct) ?? "Staff";
         return new ExpenseDto(
@@ -681,7 +712,9 @@ public sealed class ExpenseService(
             expense.PaymentMethod.ToString(),
             expense.ExpenseDate,
             expense.Notes,
-            userName);
+            userName,
+            branch.Id,
+            branch.Name);
     }
 
     public async Task DeleteExpenseAsync(Guid id, CancellationToken ct = default)
@@ -689,6 +722,8 @@ public sealed class ExpenseService(
         var businessId = tenantContext.RequireBusinessId();
         var expense = await db.Expenses.FirstOrDefaultAsync(e => e.Id == id, ct)
             ?? throw new NotFoundException("Expense not found.");
+
+        await BranchStockSync.EnsureEntityBranchAccessAsync(db, tenantContext, businessId, expense.BranchId, ct);
 
         db.Expenses.Remove(expense);
         await db.SaveChangesAsync(ct);
@@ -941,9 +976,10 @@ public sealed class ShiftService(
     IAuditService auditService,
     IInvoicePdfService? pdfService = null) : IShiftService
 {
-    public async Task<CurrentShiftSummaryDto> GetCurrentSummaryAsync(CancellationToken ct = default)
+    public async Task<CurrentShiftSummaryDto> GetCurrentSummaryAsync(Guid? branchId = null, CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, branchId, ct);
         var tzId = await db.BusinessSettings
             .Where(s => s.BusinessId == businessId)
             .Select(s => s.TimeZoneId)
@@ -952,6 +988,7 @@ public sealed class ShiftService(
         var (todayStartUtc, _) = TimeZoneHelper.GetLocalDayRangeUtc(TimeZoneHelper.GetLocalToday(tz), tz);
 
         var lastClose = await db.ShiftCloses
+            .Where(s => s.BranchId == branch.Id || (branch.IsDefault && s.BranchId == null))
             .OrderByDescending(s => s.ClosedAt)
             .FirstOrDefaultAsync(ct);
 
@@ -959,7 +996,9 @@ public sealed class ShiftService(
 
         var payments = await db.Payments
             .Include(p => p.Invoice)
-            .Where(p => p.PaidAt >= periodStartUtc && p.Invoice.Status != InvoiceStatus.Cancelled)
+            .Where(p => p.PaidAt >= periodStartUtc
+                && p.Invoice.Status != InvoiceStatus.Cancelled
+                && (p.Invoice.BranchId == branch.Id || (branch.IsDefault && p.Invoice.BranchId == null)))
             .ToListAsync(ct);
 
         var directCash = payments
@@ -972,13 +1011,17 @@ public sealed class ShiftService(
         var cardSales = payments.Where(p => p.PaymentMethod == PaymentMethod.Card).Sum(p => p.Amount);
 
         var cashExpenses = await db.Expenses
-            .Where(e => e.ExpenseDate >= periodStartUtc && e.PaymentMethod == PaymentMethod.Cash)
+            .Where(e => e.ExpenseDate >= periodStartUtc
+                && e.PaymentMethod == PaymentMethod.Cash
+                && (e.BranchId == branch.Id || (branch.IsDefault && e.BranchId == null)))
             .SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
 
         // Cash refunds equal actual collected payments subsequently reduced by item returns on paid invoices.
         var returnedInvoices = await db.Invoices
             .Include(i => i.Payments)
-            .Where(i => i.UpdatedAt >= periodStartUtc && i.ReturnedAmount > 0m)
+            .Where(i => i.UpdatedAt >= periodStartUtc
+                && i.ReturnedAmount > 0m
+                && (i.BranchId == branch.Id || (branch.IsDefault && i.BranchId == null)))
             .ToListAsync(ct);
 
         var cashRefunds = returnedInvoices.Sum(i =>
@@ -990,7 +1033,8 @@ public sealed class ShiftService(
         var movements = await db.CashDrawerMovements
             .AsNoTracking()
             .Include(m => m.User)
-            .Where(m => m.OccurredAt >= periodStartUtc)
+            .Where(m => m.OccurredAt >= periodStartUtc
+                && (m.BranchId == branch.Id || (branch.IsDefault && m.BranchId == null)))
             .OrderByDescending(m => m.OccurredAt)
             .ToListAsync(ct);
 
@@ -1021,34 +1065,39 @@ public sealed class ShiftService(
                 m.Amount,
                 m.Notes,
                 m.User?.FullName ?? "Staff",
-                m.OccurredAt)).ToList());
+                m.OccurredAt)).ToList(),
+            branch.Id,
+            branch.Name);
     }
 
     public async Task<CurrentShiftSummaryDto> OpenShiftAsync(OpenShiftRequest request, CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
         var userId = tenantContext.RequireUserId();
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
 
         db.CashDrawerMovements.Add(new CashDrawerMovement
         {
             BusinessId = businessId,
+            BranchId = branch.Id,
             UserId = userId,
             MovementType = "OpenFloat",
             Amount = Math.Round(request.OpeningFloat, 2),
-            Notes = string.IsNullOrWhiteSpace(request.Notes) ? "Register opened" : request.Notes.Trim(),
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? $"Register opened ({branch.Code})" : request.Notes.Trim(),
             OccurredAt = DateTime.UtcNow
         });
         await db.SaveChangesAsync(ct);
         await auditService.LogAsync("ShiftOpened", nameof(CashDrawerMovement), businessId.ToString(), null,
-            new { OpeningFloat = request.OpeningFloat }, businessId, ct);
+            new { OpeningFloat = request.OpeningFloat, Branch = branch.Name }, businessId, ct);
 
-        return await GetCurrentSummaryAsync(ct);
+        return await GetCurrentSummaryAsync(branch.Id, ct);
     }
 
     public async Task<CashDrawerMovementDto> RecordCashMovementAsync(RecordCashMovementRequest request, CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
         var userId = tenantContext.RequireUserId();
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
 
         var type = request.MovementType.Trim();
         if (!string.Equals(type, "CashIn", StringComparison.OrdinalIgnoreCase) &&
@@ -1061,6 +1110,7 @@ public sealed class ShiftService(
         var entry = new CashDrawerMovement
         {
             BusinessId = businessId,
+            BranchId = branch.Id,
             UserId = userId,
             MovementType = normalizedType,
             Amount = Math.Round(request.Amount, 2),
@@ -1071,7 +1121,7 @@ public sealed class ShiftService(
         await db.SaveChangesAsync(ct);
 
         await auditService.LogAsync("CashDrawerMovementRecorded", nameof(CashDrawerMovement), entry.Id.ToString(), null,
-            new { entry.MovementType, entry.Amount, entry.Notes }, businessId, ct);
+            new { entry.MovementType, entry.Amount, entry.Notes, Branch = branch.Name }, businessId, ct);
 
         var userName = await db.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstOrDefaultAsync(ct) ?? "Staff";
         return new CashDrawerMovementDto(entry.Id, entry.MovementType, entry.Amount, entry.Notes, userName, entry.OccurredAt);
@@ -1081,8 +1131,9 @@ public sealed class ShiftService(
     {
         var businessId = tenantContext.RequireBusinessId();
         var userId = tenantContext.RequireUserId();
+        var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
 
-        var summary = await GetCurrentSummaryAsync(ct);
+        var summary = await GetCurrentSummaryAsync(branch.Id, ct);
         var openingFloat = Math.Round(request.OpeningFloat, 2);
         var counted = Math.Round(request.CountedCash, 2);
         var expected = Math.Round(openingFloat + summary.NetExpectedCashBeforeFloat, 2);
@@ -1091,6 +1142,7 @@ public sealed class ShiftService(
         var close = new ShiftClose
         {
             BusinessId = businessId,
+            BranchId = branch.Id,
             ClosedByUserId = userId,
             OpenedAt = summary.PeriodStartUtc,
             ClosedAt = DateTime.UtcNow,
@@ -1113,7 +1165,7 @@ public sealed class ShiftService(
         await db.SaveChangesAsync(ct);
 
         await auditService.LogAsync("ShiftClosed", nameof(ShiftClose), close.Id.ToString(), null,
-            new { expected, counted, variance }, businessId, ct);
+            new { expected, counted, variance, Branch = branch.Name }, businessId, ct);
 
         var userName = await db.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstOrDefaultAsync(ct) ?? "Staff";
         return new ShiftCloseDto(
@@ -1133,14 +1185,22 @@ public sealed class ShiftService(
             close.Variance,
             close.Notes,
             close.CashIns,
-            close.CashDrops);
+            close.CashDrops,
+            branch.Id,
+            branch.Name);
     }
 
-    public async Task<IReadOnlyList<ShiftCloseDto>> GetHistoryAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<ShiftCloseDto>> GetHistoryAsync(Guid? branchId = null, CancellationToken ct = default)
     {
-        tenantContext.RequireBusinessId();
+        var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
+        var isDefaultBranch = effectiveBranchId.HasValue
+            && await db.Branches.AsNoTracking().AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
+
         var list = await db.ShiftCloses
             .Include(s => s.ClosedByUser)
+            .Include(s => s.Branch)
+            .Where(s => !effectiveBranchId.HasValue || s.BranchId == effectiveBranchId.Value || (isDefaultBranch && s.BranchId == null))
             .OrderByDescending(s => s.ClosedAt)
             .Take(60)
             .ToListAsync(ct);
@@ -1162,7 +1222,9 @@ public sealed class ShiftService(
             s.Variance,
             s.Notes,
             s.CashIns,
-            s.CashDrops)).ToList();
+            s.CashDrops,
+            s.BranchId,
+            s.Branch?.Name)).ToList();
     }
 
     public async Task<(byte[] Content, string FileName)> GetPdfAsync(Guid id, CancellationToken ct = default)
@@ -1174,6 +1236,7 @@ public sealed class ShiftService(
         var s = await db.ShiftCloses.Include(x => x.ClosedByUser)
             .FirstOrDefaultAsync(x => x.Id == id, ct)
             ?? throw new NotFoundException("Shift close record not found.");
+        await BranchStockSync.EnsureEntityBranchAccessAsync(db, tenantContext, businessId, s.BranchId, ct);
         var settings = await db.BusinessSettings.FirstOrDefaultAsync(x => x.BusinessId == businessId, ct)
             ?? throw new NotFoundException("Business settings not found.");
 

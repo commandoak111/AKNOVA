@@ -1,20 +1,22 @@
 using Aknova.Application.Common;
 using Aknova.Application.DTOs;
 using Aknova.Domain.Enums;
+using Aknova.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Aknova.Application.Services;
 
 public interface IDashboardService
 {
-    Task<DashboardSummaryDto> GetSummaryAsync(CancellationToken ct = default);
+    Task<DashboardSummaryDto> GetSummaryAsync(Guid? branchId = null, CancellationToken ct = default);
 }
 
 public sealed class DashboardService(IAppDbContext db, ITenantContext tenantContext) : IDashboardService
 {
-    public async Task<DashboardSummaryDto> GetSummaryAsync(CancellationToken ct = default)
+    public async Task<DashboardSummaryDto> GetSummaryAsync(Guid? branchId = null, CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
 
         var tzId = await db.BusinessSettings
             .AsNoTracking()
@@ -29,7 +31,9 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
 
         var paidMonthInvoices = await db.Invoices
             .AsNoTracking()
-            .Where(i => i.Status != InvoiceStatus.Cancelled && i.InvoiceDate >= monthStart)
+            .Where(i => i.Status != InvoiceStatus.Cancelled
+                && i.InvoiceDate >= monthStart
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
             .Select(i => new { i.InvoiceDate, NetTotal = i.GrandTotal - i.ReturnedAmount })
             .ToListAsync(ct);
 
@@ -40,21 +44,51 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
 
         var dueInvoices = await db.Invoices
             .AsNoTracking()
-            .Where(i => i.Status != InvoiceStatus.Cancelled && i.DueAmount > 0m && i.CustomerId != null)
+            .Where(i => i.Status != InvoiceStatus.Cancelled
+                && i.DueAmount > 0m
+                && i.CustomerId != null
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
             .Select(i => new { i.CustomerId, i.DueAmount })
             .ToListAsync(ct);
         var totalPendingDues = dueInvoices.Sum(d => d.DueAmount);
         var pendingDueCustomers = dueInvoices.Select(d => d.CustomerId).Distinct().Count();
 
-        var lowStockEntities = await db.Products
-            .AsNoTracking()
-            .Include(p => p.Category)
-            .Where(p => p.IsActive && p.CurrentStock <= p.ReorderLevel)
-            .OrderBy(p => p.CurrentStock)
-            .Take(8)
-            .ToListAsync(ct);
+        IReadOnlyList<ProductDto> lowStockDtos;
+        int lowStockCount;
+        if (effectiveBranchId.HasValue)
+        {
+            var activeProducts = await db.Products
+                .AsNoTracking()
+                .Include(p => p.Category)
+                .Where(p => p.IsActive)
+                .ToListAsync(ct);
+            var branchStockMap = await db.BranchProductStocks
+                .AsNoTracking()
+                .Where(s => s.BranchId == effectiveBranchId.Value)
+                .ToDictionaryAsync(s => s.ProductId, s => s.Quantity, ct);
+            var lowStockBranch = activeProducts
+                .Select(p => new { Product = p, Stock = branchStockMap.GetValueOrDefault(p.Id, 0m) })
+                .Where(x => x.Stock <= x.Product.ReorderLevel)
+                .OrderBy(x => x.Stock)
+                .ToList();
+            lowStockCount = lowStockBranch.Count;
+            lowStockDtos = lowStockBranch.Take(8)
+                .Select(x => ProductService.MapForBranch(x.Product, x.Stock))
+                .ToList();
+        }
+        else
+        {
+            var lowStockEntities = await db.Products
+                .AsNoTracking()
+                .Include(p => p.Category)
+                .Where(p => p.IsActive && p.CurrentStock <= p.ReorderLevel)
+                .OrderBy(p => p.CurrentStock)
+                .Take(8)
+                .ToListAsync(ct);
 
-        var lowStockCount = await db.Products.AsNoTracking().CountAsync(p => p.IsActive && p.CurrentStock <= p.ReorderLevel, ct);
+            lowStockCount = await db.Products.AsNoTracking().CountAsync(p => p.IsActive && p.CurrentStock <= p.ReorderLevel, ct);
+            lowStockDtos = lowStockEntities.Select(ProductService.Map).ToList();
+        }
 
         var expiryCutoff = localToday.AddDays(30);
         var expiringQuery = db.Products
@@ -90,7 +124,9 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
         var recent = await db.Invoices
             .AsNoTracking()
             .Include(i => i.Customer)
+            .Include(i => i.Branch)
             .Include(i => i.Payments)
+            .Where(i => !effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value)
             .OrderByDescending(i => i.InvoiceDate)
             .Take(6)
             .ToListAsync(ct);
@@ -103,7 +139,7 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
             totalProducts,
             lowStockCount,
             totalCustomers,
-            lowStockEntities.Select(ProductService.Map).ToList(),
+            lowStockDtos,
             recent.Select(i => new InvoiceSummaryDto(
                 i.Id,
                 i.InvoiceNumber,
@@ -119,7 +155,9 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
                 i.PaidAmount,
                 i.DueAmount,
                 i.CustomerId,
-                i.ReturnedAmount)).ToList(),
+                i.ReturnedAmount,
+                i.BranchId,
+                i.Branch?.Name)).ToList(),
             totalPendingDues,
             pendingDueCustomers,
             expiringCount,

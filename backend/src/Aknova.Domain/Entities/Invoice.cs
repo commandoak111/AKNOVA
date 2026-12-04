@@ -29,6 +29,11 @@ public class Invoice : BaseEntity, ITenantEntity
     public DateTime? CancelledAt { get; set; }
     public Guid? CancelledByUserId { get; set; }
     public string? CancellationReason { get; set; }
+    public string? Irn { get; set; }
+    public string? AckNumber { get; set; }
+    public DateTime? AckDate { get; set; }
+    public string? SignedQrPayload { get; set; }
+    public string? EWayBillNumber { get; set; }
 
     public Branch? Branch { get; set; }
     public Customer? Customer { get; set; }

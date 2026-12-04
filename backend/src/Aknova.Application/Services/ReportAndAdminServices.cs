@@ -11,13 +11,13 @@ namespace Aknova.Application.Services;
 
 public interface IReportService
 {
-    Task<SalesReportDto> GetDailyReportAsync(DateOnly date, CancellationToken ct = default);
-    Task<SalesReportDto> GetMonthlyReportAsync(int year, int month, CancellationToken ct = default);
-    Task<SalesReportDto> GetRangeReportAsync(DateOnly fromDate, DateOnly toDate, CancellationToken ct = default);
-    Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null);
-    Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null);
-    Task<byte[]> ExportB2BInvoicesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null);
-    Task<byte[]> ExportPurchaseItcCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null);
+    Task<SalesReportDto> GetDailyReportAsync(DateOnly date, CancellationToken ct = default, Guid? branchId = null);
+    Task<SalesReportDto> GetMonthlyReportAsync(int year, int month, CancellationToken ct = default, Guid? branchId = null);
+    Task<SalesReportDto> GetRangeReportAsync(DateOnly fromDate, DateOnly toDate, CancellationToken ct = default, Guid? branchId = null);
+    Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null, Guid? branchId = null);
+    Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null, Guid? branchId = null);
+    Task<byte[]> ExportB2BInvoicesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null, Guid? branchId = null);
+    Task<byte[]> ExportPurchaseItcCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null, Guid? branchId = null);
     Task<IReadOnlyList<AuditLogDto>> GetAuditLogsAsync(CancellationToken ct = default);
     Task<byte[]> ExportTenantBackupJsonAsync(CancellationToken ct = default);
 }
@@ -34,14 +34,14 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return TimeZoneHelper.Resolve(tzId);
     }
 
-    public async Task<SalesReportDto> GetDailyReportAsync(DateOnly date, CancellationToken ct = default)
+    public async Task<SalesReportDto> GetDailyReportAsync(DateOnly date, CancellationToken ct = default, Guid? branchId = null)
     {
         var tz = await GetBusinessTimeZoneAsync(ct);
         var (start, end) = TimeZoneHelper.GetLocalDayRangeUtc(date, tz);
-        return await BuildReportAsync(date.ToString("dd MMM yyyy"), start, end, tz, ct);
+        return await BuildReportAsync(date.ToString("dd MMM yyyy"), start, end, tz, branchId, ct);
     }
 
-    public async Task<SalesReportDto> GetMonthlyReportAsync(int year, int month, CancellationToken ct = default)
+    public async Task<SalesReportDto> GetMonthlyReportAsync(int year, int month, CancellationToken ct = default, Guid? branchId = null)
     {
         if (month < 1 || month > 12 || year < 2000 || year > 2100)
             throw new DomainException("Invalid year or month specified.");
@@ -49,10 +49,10 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var tz = await GetBusinessTimeZoneAsync(ct);
         var (start, end) = TimeZoneHelper.GetLocalMonthRangeUtc(year, month, tz);
         var label = new DateTime(year, month, 1).ToString("MMMM yyyy");
-        return await BuildReportAsync(label, start, end, tz, ct);
+        return await BuildReportAsync(label, start, end, tz, branchId, ct);
     }
 
-    public async Task<SalesReportDto> GetRangeReportAsync(DateOnly fromDate, DateOnly toDate, CancellationToken ct = default)
+    public async Task<SalesReportDto> GetRangeReportAsync(DateOnly fromDate, DateOnly toDate, CancellationToken ct = default, Guid? branchId = null)
     {
         if (toDate < fromDate)
             throw new DomainException("End date must be on or after start date.");
@@ -65,7 +65,7 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var label = fromDate == toDate
             ? fromDate.ToString("dd MMM yyyy")
             : $"{fromDate:dd MMM yyyy} – {toDate:dd MMM yyyy}";
-        return await BuildReportAsync(label, start, end, tz, ct);
+        return await BuildReportAsync(label, start, end, tz, branchId, ct);
     }
 
     private async Task<(TimeZoneInfo Tz, DateTime StartUtc, DateTime EndUtc)> ResolveDateRangeAsync(
@@ -100,14 +100,17 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return (tz, ms, me);
     }
 
-    public async Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null)
+    public async Task<byte[]> ExportSalesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null, Guid? branchId = null)
     {
+        var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
         var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
         var invoices = await db.Invoices
             .Include(i => i.Customer)
             .Include(i => i.Payments)
-            .Where(i => i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc)
+            .Where(i => i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
             .OrderByDescending(i => i.InvoiceDate)
             .ToListAsync(ct);
 
@@ -127,13 +130,16 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
-    public async Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null)
+    public async Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null, Guid? branchId = null)
     {
+        var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
         var (_, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
         var activeInvoices = await db.Invoices
             .Include(i => i.Items)
-            .Where(i => i.Status != InvoiceStatus.Cancelled && i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc)
+            .Where(i => i.Status != InvoiceStatus.Cancelled && i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
             .ToListAsync(ct);
 
         var rows = activeInvoices
@@ -175,14 +181,17 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
-    public async Task<byte[]> ExportB2BInvoicesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null)
+    public async Task<byte[]> ExportB2BInvoicesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null, Guid? branchId = null)
     {
+        var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
         var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
         var invoices = await db.Invoices
             .Include(i => i.Customer)
             .Where(i => i.Status != InvoiceStatus.Cancelled &&
                         i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc &&
+                        (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value) &&
                         i.Customer != null && i.Customer.Gstin != null && i.Customer.Gstin != "")
             .OrderByDescending(i => i.InvoiceDate)
             .ToListAsync(ct);
@@ -208,13 +217,16 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
-    public async Task<byte[]> ExportPurchaseItcCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null)
+    public async Task<byte[]> ExportPurchaseItcCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null, Guid? branchId = null)
     {
+        var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
         var (tz, startUtc, endUtc) = await ResolveDateRangeAsync(date, year, month, fromDate, toDate, ct);
 
         var bills = await db.PurchaseBills
             .Include(b => b.Supplier)
-            .Where(b => b.BillDate >= startUtc && b.BillDate < endUtc)
+            .Where(b => b.BillDate >= startUtc && b.BillDate < endUtc
+                && (!effectiveBranchId.HasValue || b.BranchId == effectiveBranchId.Value))
             .OrderByDescending(b => b.BillDate)
             .ToListAsync(ct);
 
@@ -307,15 +319,19 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         DateTime startUtc,
         DateTime endUtc,
         TimeZoneInfo tz,
+        Guid? branchId,
         CancellationToken ct)
     {
-        tenantContext.RequireBusinessId();
+        var businessId = tenantContext.RequireBusinessId();
+        var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
 
         var invoices = await db.Invoices
             .AsNoTracking()
+            .Include(i => i.Branch)
             .Include(i => i.Items)
             .Include(i => i.Payments)
-            .Where(i => i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc)
+            .Where(i => i.InvoiceDate >= startUtc && i.InvoiceDate < endUtc
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
             .ToListAsync(ct);
 
         var paid = invoices.Where(i => i.Status != InvoiceStatus.Cancelled).ToList();
@@ -406,12 +422,17 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
 
         var purchaseItc = Math.Round(
             await db.PurchaseBills
-                .Where(pb => pb.BillDate >= startUtc && pb.BillDate < endUtc)
+                .Where(pb => pb.BillDate >= startUtc && pb.BillDate < endUtc
+                    && (!effectiveBranchId.HasValue || pb.BranchId == effectiveBranchId.Value))
                 .SumAsync(pb => (decimal?)pb.TaxAmount, ct) ?? 0m,
             2);
 
+        var isDefaultBranch = effectiveBranchId.HasValue
+            && await db.Branches.AsNoTracking().AnyAsync(b => b.Id == effectiveBranchId.Value && b.IsDefault, ct);
+
         var expensesInPeriod = await db.Expenses
-            .Where(e => e.ExpenseDate >= startUtc && e.ExpenseDate < endUtc)
+            .Where(e => e.ExpenseDate >= startUtc && e.ExpenseDate < endUtc
+                && (!effectiveBranchId.HasValue || e.BranchId == effectiveBranchId.Value || (isDefaultBranch && e.BranchId == null)))
             .Select(e => new { e.Amount, e.PaymentMethod })
             .ToListAsync(ct);
 
@@ -451,9 +472,36 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         var nowUtc = DateTime.UtcNow;
         var openDueInvoices = await db.Invoices
             .AsNoTracking()
-            .Where(i => i.Status != InvoiceStatus.Cancelled && i.DueAmount > 0m)
+            .Where(i => i.Status != InvoiceStatus.Cancelled && i.DueAmount > 0m
+                && (!effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value))
             .Select(i => new { i.CustomerId, i.DueAmount, i.InvoiceDate })
             .ToListAsync(ct);
+
+        var branches = await db.Branches.AsNoTracking().ToDictionaryAsync(b => b.Id, ct);
+        var defaultBranch = branches.Values.OrderByDescending(b => b.IsDefault).FirstOrDefault();
+        var branchBreakdown = paid
+            .GroupBy(i => i.BranchId ?? defaultBranch?.Id)
+            .Select(g =>
+            {
+                var b = g.Key.HasValue ? branches.GetValueOrDefault(g.Key.Value) : null;
+                var pays = g.SelectMany(x => x.Payments).ToList();
+                return new BranchSalesBreakdownDto(
+                    g.Key,
+                    b?.Name ?? "Main Store",
+                    g.Count(),
+                    Math.Round(g.Sum(x => x.GrandTotal - x.ReturnedAmount), 2),
+                    Math.Round(g.Sum(x =>
+                    {
+                        var net = Math.Max(0m, x.GrandTotal - x.ReturnedAmount);
+                        var ratio = x.GrandTotal > 0m ? net / x.GrandTotal : 0m;
+                        return x.TaxAmount * ratio;
+                    }), 2),
+                    Math.Round(pays.Where(p => p.PaymentMethod == PaymentMethod.Cash).Sum(p => p.Amount), 2),
+                    Math.Round(pays.Where(p => p.PaymentMethod == PaymentMethod.UPI).Sum(p => p.Amount), 2),
+                    Math.Round(pays.Where(p => p.PaymentMethod == PaymentMethod.Card).Sum(p => p.Amount), 2));
+            })
+            .OrderByDescending(x => x.NetRevenue)
+            .ToList();
 
         var b0To30 = Math.Round(openDueInvoices.Where(i => (nowUtc - i.InvoiceDate).TotalDays <= 30).Sum(i => i.DueAmount), 2);
         var b31To60 = Math.Round(openDueInvoices.Where(i => { var d = (nowUtc - i.InvoiceDate).TotalDays; return d > 30 && d <= 60; }).Sum(i => i.DueAmount), 2);
@@ -485,7 +533,8 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
             netProfitAfterExpenses,
             cashierBreakdown,
             categoryBreakdown,
-            ageing);
+            ageing,
+            branchBreakdown);
     }
 }
 

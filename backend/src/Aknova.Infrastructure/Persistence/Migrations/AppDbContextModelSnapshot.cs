@@ -69,6 +69,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BusinessId", "CreatedAt");
 
+                    b.HasIndex("BusinessId", "Action", "CreatedAt");
+
                     b.ToTable("AuditLogs");
                 });
 
@@ -115,6 +117,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BusinessId", "Code")
                         .IsUnique();
+
+                    b.HasIndex("BusinessId", "IsActive", "IsDefault");
 
                     b.ToTable("Branches");
                 });
@@ -472,6 +476,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BusinessId", "Phone");
 
+                    b.HasIndex("BusinessId", "IsActive", "Name");
+
                     b.ToTable("Customers");
                 });
 
@@ -722,6 +728,12 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BusinessId", "InvoiceNumber")
                         .IsUnique();
+
+                    b.HasIndex("BusinessId", "BranchId", "InvoiceDate");
+
+                    b.HasIndex("BusinessId", "CustomerId", "InvoiceDate");
+
+                    b.HasIndex("BusinessId", "Status", "DueAmount");
 
                     b.ToTable("Invoices");
                 });
@@ -980,11 +992,18 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CategoryId");
 
+                    b.HasIndex("BusinessId", "Barcode")
+                        .HasFilter("\"Barcode\" IS NOT NULL");
+
+                    b.HasIndex("BusinessId", "CategoryId");
+
                     b.HasIndex("BusinessId", "CurrentStock");
 
                     b.HasIndex("BusinessId", "Sku")
                         .IsUnique()
                         .HasFilter("\"Sku\" IS NOT NULL");
+
+                    b.HasIndex("BusinessId", "IsActive", "Name");
 
                     b.ToTable("Products");
                 });
@@ -1103,6 +1122,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.HasIndex("SupplierId");
 
                     b.HasIndex("BusinessId", "BillDate");
+
+                    b.HasIndex("BusinessId", "BranchId", "BillDate");
 
                     b.ToTable("PurchaseBills");
                 });
@@ -1742,6 +1763,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ProductId");
 
+                    b.HasIndex("BusinessId", "BranchId", "CreatedAt");
+
                     b.HasIndex("BusinessId", "ProductId", "CreatedAt");
 
                     b.ToTable("StockTransactions");
@@ -1802,8 +1825,12 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ToBranchId");
 
+                    b.HasIndex("BusinessId", "TransferDate");
+
                     b.HasIndex("BusinessId", "TransferNumber")
                         .IsUnique();
+
+                    b.HasIndex("BusinessId", "ToBranchId", "Status");
 
                     b.ToTable("StockTransfers");
                 });
@@ -1884,6 +1911,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("PlanId");
+
+                    b.HasIndex("BusinessId", "CreatedAt");
 
                     b.HasIndex("BusinessId", "Status");
 
@@ -2163,6 +2192,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Email")
                         .IsUnique();
+
+                    b.HasIndex("BusinessId", "IsActive");
 
                     b.ToTable("Users");
                 });

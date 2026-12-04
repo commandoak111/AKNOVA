@@ -24,8 +24,10 @@ public sealed class InventoryController(IInventoryService inventoryService) : Co
     public async Task<ActionResult<IReadOnlyList<StockTransactionDto>>> GetTransactions(
         [FromQuery] Guid? productId,
         [FromQuery] Guid? branchId,
-        CancellationToken ct)
-        => Ok(await inventoryService.GetTransactionsAsync(productId, branchId, ct));
+        [FromQuery] int? skip = null,
+        [FromQuery] int? take = null,
+        CancellationToken ct = default)
+        => Ok(await inventoryService.GetTransactionsAsync(productId, branchId, ct, skip, take));
 
     [HttpPost("adjust")]
     [RequirePermission(RolePermissionCatalog.InventoryEdit)]
@@ -46,8 +48,10 @@ public sealed class InvoicesController(IBillingService billingService) : Control
         [FromQuery] string? search,
         [FromQuery] Guid? customerId,
         [FromQuery] Guid? branchId,
-        CancellationToken ct)
-        => Ok(await billingService.GetInvoicesAsync(fromDate, toDate, search, customerId, branchId, ct));
+        [FromQuery] int? skip = null,
+        [FromQuery] int? take = null,
+        CancellationToken ct = default)
+        => Ok(await billingService.GetInvoicesAsync(fromDate, toDate, search, customerId, branchId, ct, skip, take));
 
     [HttpGet("{id:guid}")]
     [RequirePermission(RolePermissionCatalog.InvoicesView)]

@@ -884,6 +884,14 @@ public sealed class UserAndRoleSuiteTests : IDisposable
         await billing.CancelInvoiceAsync(inv.Id, new CancelInvoiceRequest("Customer cancelled"));
         var batchRestored = await _db.ProductBatches.SingleAsync(b => b.ProductId == prod.Id);
         Assert.Equal(10m, batchRestored.RemainingQuantity);
+
+        // 5. Verify bounded skip/take pagination on invoices, stock ledger, and audit logs
+        var invPage1 = await billing.GetInvoicesAsync(null, null, null, take: 1);
+        Assert.Single(invPage1);
+        var ledgerPage1 = await new InventoryService(_db, _tenantContext, audit).GetTransactionsAsync(prod.Id, take: 1);
+        Assert.Single(ledgerPage1);
+        var auditPage1 = await new ReportService(_db, _tenantContext).GetAuditLogsAsync(skip: 0, take: 2);
+        Assert.Equal(2, auditPage1.Count);
     }
 
     public void Dispose()

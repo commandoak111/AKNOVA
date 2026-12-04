@@ -10,7 +10,7 @@ namespace Aknova.Application.Services;
 public interface IInventoryService
 {
     Task<IReadOnlyList<ProductDto>> GetLowStockAsync(Guid? branchId = null, CancellationToken ct = default);
-    Task<IReadOnlyList<StockTransactionDto>> GetTransactionsAsync(Guid? productId, Guid? branchId = null, CancellationToken ct = default);
+    Task<IReadOnlyList<StockTransactionDto>> GetTransactionsAsync(Guid? productId, Guid? branchId = null, CancellationToken ct = default, int? skip = null, int? take = null);
     Task<ProductDto> AdjustStockAsync(StockAdjustmentRequest request, CancellationToken ct = default);
 }
 
@@ -34,6 +34,7 @@ public sealed class InventoryService(
                 .ToDictionaryAsync(s => s.ProductId, s => s.Quantity, ct);
 
             var activeProducts = await db.Products
+                .AsNoTracking()
                 .Include(p => p.Category)
                 .Where(p => p.IsActive)
                 .ToListAsync(ct);
@@ -46,6 +47,7 @@ public sealed class InventoryService(
         }
 
         var items = await db.Products
+            .AsNoTracking()
             .Include(p => p.Category)
             .Where(p => p.IsActive && p.CurrentStock <= p.ReorderLevel)
             .OrderBy(p => p.CurrentStock)
@@ -54,14 +56,18 @@ public sealed class InventoryService(
         return items.Select(ProductService.Map).ToList();
     }
 
-    public async Task<IReadOnlyList<StockTransactionDto>> GetTransactionsAsync(Guid? productId, Guid? branchId = null, CancellationToken ct = default)
+    public async Task<IReadOnlyList<StockTransactionDto>> GetTransactionsAsync(
+        Guid? productId,
+        Guid? branchId = null,
+        CancellationToken ct = default,
+        int? skip = null,
+        int? take = null)
     {
         var businessId = tenantContext.RequireBusinessId();
         var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
 
         var query = db.StockTransactions
-            .Include(t => t.Product)
-            .Include(t => t.CreatedByUser)
+            .AsNoTracking()
             .AsQueryable();
 
         if (productId.HasValue)
@@ -80,7 +86,7 @@ public sealed class InventoryService(
 
         var rows = await query
             .OrderByDescending(t => t.CreatedAt)
-            .Take(200)
+            .ApplyPaging(skip, take ?? 200, defaultTake: 200)
             .Select(t => new
             {
                 t.Id,

@@ -132,12 +132,29 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
 
         var recent = await db.Invoices
             .AsNoTracking()
-            .Include(i => i.Customer)
-            .Include(i => i.Branch)
-            .Include(i => i.Payments)
-            .Where(i => !effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value)
+            .Where(i => !effectiveBranchId.HasValue || i.BranchId == effectiveBranchId.Value || (isDefaultBranch && i.BranchId == null))
             .OrderByDescending(i => i.InvoiceDate)
             .Take(6)
+            .Select(i => new
+            {
+                i.Id,
+                i.InvoiceNumber,
+                i.InvoiceDate,
+                Status = i.Status.ToString(),
+                CustomerName = i.Customer != null ? i.Customer.Name : "Walk-in Customer",
+                CustomerPhone = i.Customer != null ? i.Customer.Phone : null,
+                i.Subtotal,
+                i.DiscountAmount,
+                i.TaxAmount,
+                i.GrandTotal,
+                PaymentMethods = i.Payments.Select(p => p.PaymentMethod).ToList(),
+                i.PaidAmount,
+                i.DueAmount,
+                i.CustomerId,
+                i.ReturnedAmount,
+                i.BranchId,
+                BranchName = i.Branch != null ? i.Branch.Name : null
+            })
             .ToListAsync(ct);
 
         return new DashboardSummaryDto(
@@ -153,20 +170,20 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
                 i.Id,
                 i.InvoiceNumber,
                 i.InvoiceDate,
-                i.Status.ToString(),
-                i.Customer?.Name ?? "Walk-in Customer",
-                i.Customer?.Phone,
+                i.Status,
+                i.CustomerName,
+                i.CustomerPhone,
                 i.Subtotal,
                 i.DiscountAmount,
                 i.TaxAmount,
                 i.GrandTotal,
-                string.Join(", ", i.Payments.Select(p => p.PaymentMethod.ToString()).Distinct()),
+                string.Join(", ", i.PaymentMethods.Select(m => m.ToString()).Distinct()),
                 i.PaidAmount,
                 i.DueAmount,
                 i.CustomerId,
                 i.ReturnedAmount,
                 i.BranchId,
-                i.Branch?.Name)).ToList(),
+                i.BranchName)).ToList(),
             totalPendingDues,
             pendingDueCustomers,
             expiringCount,

@@ -18,7 +18,7 @@ public interface IReportService
     Task<byte[]> ExportGstSummaryCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null, Guid? branchId = null);
     Task<byte[]> ExportB2BInvoicesCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null, Guid? branchId = null);
     Task<byte[]> ExportPurchaseItcCsvAsync(DateOnly? date, int? year, int? month, CancellationToken ct = default, DateOnly? fromDate = null, DateOnly? toDate = null, Guid? branchId = null);
-    Task<IReadOnlyList<AuditLogDto>> GetAuditLogsAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<AuditLogDto>> GetAuditLogsAsync(CancellationToken ct = default, int? skip = null, int? take = null);
     Task<byte[]> ExportTenantBackupJsonAsync(CancellationToken ct = default);
 }
 
@@ -255,20 +255,24 @@ public sealed class ReportService(IAppDbContext db, ITenantContext tenantContext
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
-    public async Task<IReadOnlyList<AuditLogDto>> GetAuditLogsAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<AuditLogDto>> GetAuditLogsAsync(CancellationToken ct = default, int? skip = null, int? take = null)
     {
         var businessId = tenantContext.RequireBusinessId();
 
         var logs = await db.AuditLogs
+            .AsNoTracking()
             .Where(a => a.BusinessId == businessId)
             .OrderByDescending(a => a.CreatedAt)
-            .Take(150)
+            .ApplyPaging(skip, take ?? 150, defaultTake: 150)
             .ToListAsync(ct);
 
         var userIds = logs.Where(l => l.UserId.HasValue).Select(l => l.UserId!.Value).Distinct().ToList();
-        var userNames = await db.Users
-            .Where(u => userIds.Contains(u.Id))
-            .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        var userNames = userIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Users
+                .AsNoTracking()
+                .Where(u => userIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
 
         return logs.Select(l => new AuditLogDto(
             l.Id,

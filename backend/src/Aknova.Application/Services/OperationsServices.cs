@@ -62,7 +62,7 @@ public sealed class PurchaseService(
     public async Task<IReadOnlyList<SupplierDto>> GetSuppliersAsync(string? search, CancellationToken ct = default)
     {
         tenantContext.RequireBusinessId();
-        var query = db.Suppliers.Include(s => s.PurchaseBills).AsQueryable();
+        var query = db.Suppliers.AsNoTracking().AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -70,8 +70,21 @@ public sealed class PurchaseService(
             query = query.Where(s => s.Name.ToLower().Contains(term) || s.Phone.Contains(term));
         }
 
-        var list = await query.OrderBy(s => s.Name).ToListAsync(ct);
-        return list.Select(MapSupplier).ToList();
+        return await query
+            .OrderBy(s => s.Name)
+            .Take(500)
+            .Select(s => new SupplierDto(
+                s.Id,
+                s.Name,
+                s.Phone,
+                s.Email,
+                s.Gstin,
+                s.Address,
+                s.IsActive,
+                s.PurchaseBills.Count,
+                s.PurchaseBills.Sum(b => (decimal?)b.GrandTotal) ?? 0m,
+                s.PurchaseBills.Sum(b => (decimal?)b.DueAmount) ?? 0m))
+            .ToListAsync(ct);
     }
 
     public async Task<SupplierDto> CreateSupplierAsync(SaveSupplierRequest request, CancellationToken ct = default)
@@ -120,14 +133,30 @@ public sealed class PurchaseService(
     {
         tenantContext.RequireBusinessId();
         var bills = await db.PurchaseBills
-            .Include(b => b.Branch)
-            .Include(b => b.Supplier)
-            .Include(b => b.Items)
+            .AsNoTracking()
             .OrderByDescending(b => b.BillDate)
             .Take(150)
+            .Select(b => new PurchaseBillDto(
+                b.Id,
+                b.SupplierId,
+                b.Supplier != null ? b.Supplier.Name : "Supplier",
+                b.BillNumber,
+                b.BillDate,
+                b.Status.ToString(),
+                b.Subtotal,
+                b.TaxAmount,
+                b.GrandTotal,
+                b.PaidAmount,
+                b.DueAmount,
+                b.Notes,
+                b.Items.Select(i => new PurchaseBillItemDto(
+                    i.Id, i.ProductId, i.ProductNameSnapshot, i.Quantity, i.UnitCost,
+                    i.TaxRate, i.TaxAmount, i.LineTotal, i.BatchNumber, i.ExpiryDate, i.ReturnedQuantity)).ToList(),
+                b.BranchId,
+                b.Branch != null ? b.Branch.Name : null))
             .ToListAsync(ct);
 
-        return bills.Select(MapBill).ToList();
+        return bills;
     }
 
     public async Task<PurchaseBillDto> CreatePurchaseBillAsync(CreatePurchaseBillRequest request, CancellationToken ct = default)
@@ -315,15 +344,26 @@ public sealed class PurchaseService(
     public async Task<IReadOnlyList<PurchaseOrderDto>> GetPurchaseOrdersAsync(CancellationToken ct = default)
     {
         tenantContext.RequireBusinessId();
-        var orders = await db.PurchaseOrders
+        return await db.PurchaseOrders
             .AsNoTracking()
-            .Include(o => o.Supplier)
-            .Include(o => o.Items)
             .OrderByDescending(o => o.OrderDate)
             .Take(100)
+            .Select(o => new PurchaseOrderDto(
+                o.Id,
+                o.SupplierId,
+                o.Supplier != null ? o.Supplier.Name : "Supplier",
+                o.OrderNumber,
+                o.OrderDate,
+                o.ExpectedDate,
+                o.Status,
+                o.Subtotal,
+                o.TaxAmount,
+                o.GrandTotal,
+                o.Notes,
+                o.Items.Select(i => new PurchaseOrderItemDto(
+                    i.Id, i.ProductId, i.ProductNameSnapshot, i.Quantity, i.UnitCost,
+                    i.TaxRate, i.TaxAmount, i.LineTotal)).ToList()))
             .ToListAsync(ct);
-
-        return orders.Select(MapOrder).ToList();
     }
 
     public async Task<PurchaseOrderDto> CreatePurchaseOrderAsync(CreatePurchaseOrderRequest request, CancellationToken ct = default)
@@ -443,7 +483,6 @@ public sealed class PurchaseService(
         tenantContext.RequireBusinessId();
         return await db.PurchaseReturns
             .AsNoTracking()
-            .Include(r => r.PurchaseBill).ThenInclude(b => b.Supplier)
             .OrderByDescending(r => r.ReturnDate)
             .Take(100)
             .Select(r => new PurchaseReturnDto(
@@ -640,8 +679,7 @@ public sealed class ExpenseService(
         var businessId = tenantContext.RequireBusinessId();
         var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
         var query = db.Expenses
-            .Include(e => e.Branch)
-            .Include(e => e.CreatedByUser)
+            .AsNoTracking()
             .AsQueryable();
 
         if (effectiveBranchId.HasValue)
@@ -663,18 +701,21 @@ public sealed class ExpenseService(
             query = query.Where(e => e.ExpenseDate < end);
         }
 
-        var list = await query.OrderByDescending(e => e.ExpenseDate).Take(200).ToListAsync(ct);
-        return list.Select(e => new ExpenseDto(
-            e.Id,
-            e.Category.ToString(),
-            e.Description,
-            e.Amount,
-            e.PaymentMethod.ToString(),
-            e.ExpenseDate,
-            e.Notes,
-            e.CreatedByUser?.FullName ?? "Staff",
-            e.BranchId,
-            e.Branch?.Name)).ToList();
+        return await query
+            .OrderByDescending(e => e.ExpenseDate)
+            .Take(200)
+            .Select(e => new ExpenseDto(
+                e.Id,
+                e.Category.ToString(),
+                e.Description,
+                e.Amount,
+                e.PaymentMethod.ToString(),
+                e.ExpenseDate,
+                e.Notes,
+                e.CreatedByUser != null ? e.CreatedByUser.FullName : "Staff",
+                e.BranchId,
+                e.Branch != null ? e.Branch.Name : null))
+            .ToListAsync(ct);
     }
 
     public async Task<ExpenseDto> CreateExpenseAsync(CreateExpenseRequest request, CancellationToken ct = default)

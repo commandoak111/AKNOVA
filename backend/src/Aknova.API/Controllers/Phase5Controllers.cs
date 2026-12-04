@@ -294,8 +294,11 @@ public sealed class ReportsController(
 
     [HttpGet("audit-logs")]
     [RequirePermission(RolePermissionCatalog.ReportsView)]
-    public async Task<ActionResult<IReadOnlyList<AuditLogDto>>> GetAuditLogs(CancellationToken ct)
-        => Ok(await reportService.GetAuditLogsAsync(ct));
+    public async Task<ActionResult<IReadOnlyList<AuditLogDto>>> GetAuditLogs(
+        [FromQuery] int? skip = null,
+        [FromQuery] int? take = null,
+        CancellationToken ct = default)
+        => Ok(await reportService.GetAuditLogsAsync(ct, skip, take));
 }
 
 [ApiController]

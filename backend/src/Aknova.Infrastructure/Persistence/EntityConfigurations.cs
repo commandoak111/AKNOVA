@@ -58,6 +58,7 @@ internal static class EntityConfigurations
             b.Property(x => x.VerificationCodeHash).HasMaxLength(128);
             b.HasIndex(x => x.Email).IsUnique();
             b.HasIndex(x => x.BusinessId);
+            b.HasIndex(x => new { x.BusinessId, x.IsActive });
             b.HasOne(x => x.Business)
                 .WithMany(x => x.Users)
                 .HasForeignKey(x => x.BusinessId)
@@ -102,6 +103,7 @@ internal static class EntityConfigurations
         {
             b.Property(x => x.AmountPaid).HasPrecision(18, 2);
             b.HasIndex(x => new { x.BusinessId, x.Status });
+            b.HasIndex(x => new { x.BusinessId, x.CreatedAt });
             b.HasOne(x => x.Business)
                 .WithMany(x => x.Subscriptions)
                 .HasForeignKey(x => x.BusinessId)
@@ -137,7 +139,10 @@ internal static class EntityConfigurations
             b.Property(x => x.BulkUnitName).HasMaxLength(20);
             b.Property(x => x.UnitsPerBulk).HasPrecision(18, 3);
             b.HasIndex(x => new { x.BusinessId, x.Sku }).IsUnique().HasFilter("\"Sku\" IS NOT NULL");
+            b.HasIndex(x => new { x.BusinessId, x.Barcode }).HasFilter("\"Barcode\" IS NOT NULL");
             b.HasIndex(x => new { x.BusinessId, x.CurrentStock });
+            b.HasIndex(x => new { x.BusinessId, x.IsActive, x.Name });
+            b.HasIndex(x => new { x.BusinessId, x.CategoryId });
             b.HasOne(x => x.Category)
                 .WithMany(x => x.Products)
                 .HasForeignKey(x => x.CategoryId)
@@ -153,6 +158,7 @@ internal static class EntityConfigurations
             b.Property(x => x.Gstin).HasMaxLength(20);
             b.Property(x => x.LoyaltyPoints).HasPrecision(18, 2);
             b.HasIndex(x => new { x.BusinessId, x.Phone });
+            b.HasIndex(x => new { x.BusinessId, x.IsActive, x.Name });
         });
 
         modelBuilder.Entity<Invoice>(b =>
@@ -177,6 +183,9 @@ internal static class EntityConfigurations
             b.Property(x => x.EWayBillNumber).HasMaxLength(40);
             b.HasIndex(x => new { x.BusinessId, x.InvoiceNumber }).IsUnique();
             b.HasIndex(x => new { x.BusinessId, x.InvoiceDate });
+            b.HasIndex(x => new { x.BusinessId, x.BranchId, x.InvoiceDate });
+            b.HasIndex(x => new { x.BusinessId, x.Status, x.DueAmount });
+            b.HasIndex(x => new { x.BusinessId, x.CustomerId, x.InvoiceDate });
             b.HasIndex(x => x.PublicToken).IsUnique().HasFilter("\"PublicToken\" IS NOT NULL");
             b.HasOne(x => x.Branch)
                 .WithMany()
@@ -234,6 +243,7 @@ internal static class EntityConfigurations
             b.Property(x => x.ReferenceType).HasMaxLength(50);
             b.Property(x => x.Notes).HasMaxLength(350);
             b.HasIndex(x => new { x.BusinessId, x.ProductId, x.CreatedAt });
+            b.HasIndex(x => new { x.BusinessId, x.BranchId, x.CreatedAt });
             b.HasOne(x => x.Product)
                 .WithMany(x => x.StockTransactions)
                 .HasForeignKey(x => x.ProductId)
@@ -251,6 +261,7 @@ internal static class EntityConfigurations
             b.Property(x => x.EntityId).HasMaxLength(80).IsRequired();
             b.Property(x => x.IpAddress).HasMaxLength(64);
             b.HasIndex(x => new { x.BusinessId, x.CreatedAt });
+            b.HasIndex(x => new { x.BusinessId, x.Action, x.CreatedAt });
         });
 
         modelBuilder.Entity<Enquiry>(b =>
@@ -310,6 +321,7 @@ internal static class EntityConfigurations
             b.Property(x => x.DueAmount).HasPrecision(18, 2);
             b.Property(x => x.Notes).HasMaxLength(500);
             b.HasIndex(x => new { x.BusinessId, x.BillDate });
+            b.HasIndex(x => new { x.BusinessId, x.BranchId, x.BillDate });
             b.HasOne(x => x.Branch)
                 .WithMany()
                 .HasForeignKey(x => x.BranchId)
@@ -478,6 +490,7 @@ internal static class EntityConfigurations
             b.Property(x => x.Address).HasMaxLength(350);
             b.Property(x => x.Phone).HasMaxLength(25);
             b.HasIndex(x => new { x.BusinessId, x.Code }).IsUnique();
+            b.HasIndex(x => new { x.BusinessId, x.IsActive, x.IsDefault });
         });
 
         modelBuilder.Entity<BranchProductStock>(b =>
@@ -494,6 +507,8 @@ internal static class EntityConfigurations
             b.Property(x => x.Notes).HasMaxLength(400);
             b.Property(x => x.Status).HasMaxLength(20).IsRequired();
             b.HasIndex(x => new { x.BusinessId, x.TransferNumber }).IsUnique();
+            b.HasIndex(x => new { x.BusinessId, x.TransferDate });
+            b.HasIndex(x => new { x.BusinessId, x.ToBranchId, x.Status });
             b.HasOne(x => x.FromBranch).WithMany().HasForeignKey(x => x.FromBranchId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.ToBranch).WithMany().HasForeignKey(x => x.ToBranchId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.CreatedByUser).WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);

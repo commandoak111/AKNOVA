@@ -714,19 +714,18 @@ public sealed class CustomerService(
 
 internal static class QueryPagingExtensions
 {
-    public static IQueryable<T> ApplyPaging<T>(this IQueryable<T> query, int? skip, int? take)
+    public static IQueryable<T> ApplyPaging<T>(this IQueryable<T> query, int? skip, int? take, int defaultTake = 1000)
     {
         if (skip is > 0)
         {
             query = query.Skip(skip.Value);
         }
 
-        if (take is > 0)
-        {
-            query = query.Take(Math.Min(take.Value, 1000));
-        }
+        var boundedTake = take is > 0
+            ? Math.Min(take.Value, 1000)
+            : Math.Min(defaultTake, 1000);
 
-        return query;
+        return query.Take(boundedTake);
     }
 }
 

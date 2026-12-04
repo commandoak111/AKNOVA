@@ -325,6 +325,7 @@ public sealed class BranchService(
             .AsNoTracking()
             .Where(p => p.IsActive)
             .OrderBy(p => p.Name)
+            .Select(p => new { p.Id, p.Name, p.Sku, p.Unit, p.CurrentStock })
             .ToListAsync(ct);
 
         return products.Select(p => new BranchStockItemDto(
@@ -342,10 +343,6 @@ public sealed class BranchService(
 
         var query = db.StockTransfers
             .AsNoTracking()
-            .Include(t => t.FromBranch)
-            .Include(t => t.ToBranch)
-            .Include(t => t.CreatedByUser)
-            .Include(t => t.Items)
             .AsQueryable();
 
         if (effectiveBranchId.HasValue)

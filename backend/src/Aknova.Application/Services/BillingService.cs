@@ -13,7 +13,7 @@ namespace Aknova.Application.Services;
 public interface IBillingService
 {
     Task<InvoiceDetailDto> CreateInvoiceAsync(CreateInvoiceRequest request, CancellationToken ct = default);
-    Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(DateTime? fromDate, DateTime? toDate, string? search, Guid? customerId = null, Guid? branchId = null, CancellationToken ct = default);
+    Task<IReadOnlyList<InvoiceSummaryDto>> GetInvoicesAsync(DateTime? fromDate, DateTime? toDate, string? search, Guid? customerId = null, Guid? branchId = null, CancellationToken ct = default, int? skip = null, int? take = null);
     Task<InvoiceDetailDto> GetInvoiceByIdAsync(Guid id, CancellationToken ct = default);
     Task<InvoiceDetailDto> GetInvoiceByPublicTokenAsync(string token, CancellationToken ct = default);
     Task<InvoiceDetailDto> CancelInvoiceAsync(Guid id, CancelInvoiceRequest request, CancellationToken ct = default);
@@ -303,16 +303,15 @@ public sealed class BillingService(
         string? search,
         Guid? customerId = null,
         Guid? branchId = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        int? skip = null,
+        int? take = null)
     {
         var businessId = tenantContext.RequireBusinessId();
         var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
 
         var query = db.Invoices
             .AsNoTracking()
-            .Include(i => i.Branch)
-            .Include(i => i.Customer)
-            .Include(i => i.Payments)
             .AsQueryable();
 
         if (effectiveBranchId.HasValue)
@@ -349,27 +348,47 @@ public sealed class BillingService(
 
         var items = await query
             .OrderByDescending(i => i.InvoiceDate)
-            .Take(250)
+            .ApplyPaging(skip, take ?? 250, defaultTake: 250)
+            .Select(i => new
+            {
+                i.Id,
+                i.InvoiceNumber,
+                i.InvoiceDate,
+                Status = i.Status.ToString(),
+                CustomerName = i.Customer != null ? i.Customer.Name : "Walk-in Customer",
+                CustomerPhone = i.Customer != null ? i.Customer.Phone : null,
+                i.Subtotal,
+                i.DiscountAmount,
+                i.TaxAmount,
+                i.GrandTotal,
+                PaymentMethods = i.Payments.Select(p => p.PaymentMethod).ToList(),
+                i.PaidAmount,
+                i.DueAmount,
+                i.CustomerId,
+                i.ReturnedAmount,
+                i.BranchId,
+                BranchName = i.Branch != null ? i.Branch.Name : null
+            })
             .ToListAsync(ct);
 
         return items.Select(i => new InvoiceSummaryDto(
             i.Id,
             i.InvoiceNumber,
             i.InvoiceDate,
-            i.Status.ToString(),
-            i.Customer?.Name ?? "Walk-in Customer",
-            i.Customer?.Phone,
+            i.Status,
+            i.CustomerName,
+            i.CustomerPhone,
             i.Subtotal,
             i.DiscountAmount,
             i.TaxAmount,
             i.GrandTotal,
-            string.Join(", ", i.Payments.Select(p => p.PaymentMethod.ToString()).Distinct()),
+            string.Join(", ", i.PaymentMethods.Select(m => m.ToString()).Distinct()),
             i.PaidAmount,
             i.DueAmount,
             i.CustomerId,
             i.ReturnedAmount,
             i.BranchId,
-            i.Branch?.Name))
+            i.BranchName))
             .ToList();
     }
 

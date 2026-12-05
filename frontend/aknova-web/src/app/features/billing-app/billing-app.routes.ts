@@ -11,11 +11,13 @@ export const BILLING_APP_ROUTES: Routes = [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
       {
         path: 'dashboard',
+        data: { preload: true },
         loadComponent: () => import('./pages/dashboard/dashboard.component').then((m) => m.DashboardComponent),
         title: 'Dashboard — AKNOVA Billing'
       },
       {
         path: 'pos',
+        data: { preload: true },
         canActivate: [permissionGuard('pos.view')],
         canDeactivate: [unsavedChangesGuard],
         loadComponent: () => import('./pages/pos-billing/pos-billing.component').then((m) => m.PosBillingComponent),
@@ -23,12 +25,14 @@ export const BILLING_APP_ROUTES: Routes = [
       },
       {
         path: 'invoices',
+        data: { preload: true },
         canActivate: [permissionGuard('invoices.view')],
         loadComponent: () => import('./pages/invoices/invoices.component').then((m) => m.InvoicesComponent),
         title: 'Invoices — AKNOVA'
       },
       {
         path: 'products',
+        data: { preload: true },
         canActivate: [permissionGuard('products.view')],
         loadComponent: () => import('./pages/products/products.component').then((m) => m.ProductsComponent),
         title: 'Products — AKNOVA'
@@ -53,6 +57,7 @@ export const BILLING_APP_ROUTES: Routes = [
       },
       {
         path: 'customers',
+        data: { preload: true },
         canActivate: [permissionGuard('customers.view')],
         loadComponent: () => import('./pages/customers/customers.component').then((m) => m.CustomersComponent),
         title: 'Customers — AKNOVA'
@@ -89,6 +94,7 @@ export const BILLING_APP_ROUTES: Routes = [
       },
       {
         path: 'reports',
+        data: { preload: true },
         canActivate: [permissionGuard('reports.view')],
         loadComponent: () => import('./pages/reports/reports.component').then((m) => m.ReportsComponent),
         title: 'Sales Reports — AKNOVA'

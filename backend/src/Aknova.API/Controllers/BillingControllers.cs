@@ -1,4 +1,5 @@
 using Aknova.API.Security;
+using Aknova.Application.Common;
 using Aknova.Application.DTOs;
 using Aknova.Application.Services;
 using Aknova.Domain.Enums;
@@ -115,15 +116,34 @@ public sealed class InvoicesController(IBillingService billingService) : Control
 [ApiController]
 [Route("api/dashboard")]
 [Authorize]
-public sealed class DashboardController(IDashboardService dashboardService) : ControllerBase
+public sealed class DashboardController(
+    IDashboardService dashboardService,
+    ITenantContext tenantContext,
+    ITenantReadCache readCache) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<DashboardSummaryDto>> GetSummary([FromQuery] Guid? branchId, CancellationToken ct)
-        => Ok(await dashboardService.GetSummaryAsync(branchId, ct));
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var scope = $"dash:summary:{tenantContext.UserId:N}:{branchId?.ToString("N") ?? "all"}";
+        return Ok(await readCache.GetOrCreateAsync(
+            businessId,
+            scope,
+            TimeSpan.FromSeconds(25),
+            () => dashboardService.GetSummaryAsync(branchId, ct)));
+    }
 
     [HttpGet("alerts")]
     public async Task<ActionResult<IReadOnlyList<DashboardAlertDto>>> GetAlerts([FromQuery] Guid? branchId, CancellationToken ct)
-        => Ok(await dashboardService.GetAlertsAsync(branchId, ct));
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        var scope = $"dash:alerts:{tenantContext.UserId:N}:{branchId?.ToString("N") ?? "all"}";
+        return Ok(await readCache.GetOrCreateAsync(
+            businessId,
+            scope,
+            TimeSpan.FromSeconds(25),
+            () => dashboardService.GetAlertsAsync(branchId, ct)));
+    }
 }
 
 [ApiController]

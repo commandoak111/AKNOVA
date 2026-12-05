@@ -189,6 +189,7 @@ internal static class EntityConfigurations
             b.HasIndex(x => new { x.BusinessId, x.InvoiceNumber }).IsUnique();
             b.HasIndex(x => new { x.BusinessId, x.InvoiceDate });
             b.HasIndex(x => new { x.BusinessId, x.BranchId, x.InvoiceDate });
+            b.HasIndex(x => new { x.BusinessId, x.Status, x.InvoiceDate });
             b.HasIndex(x => new { x.BusinessId, x.Status, x.DueAmount });
             b.HasIndex(x => new { x.BusinessId, x.CustomerId, x.InvoiceDate });
             b.HasIndex(x => new { x.BusinessId, x.CreatedByUserId });
@@ -328,6 +329,7 @@ internal static class EntityConfigurations
             b.Property(x => x.Notes).HasMaxLength(500);
             b.HasIndex(x => new { x.BusinessId, x.BillDate });
             b.HasIndex(x => new { x.BusinessId, x.BranchId, x.BillDate });
+            b.HasIndex(x => new { x.BusinessId, x.DueAmount });
             b.HasOne(x => x.Branch)
                 .WithMany()
                 .HasForeignKey(x => x.BranchId)
@@ -453,6 +455,7 @@ internal static class EntityConfigurations
             b.Property(x => x.CostPrice).HasPrecision(18, 2);
             b.Property(x => x.RemainingQuantity).HasPrecision(18, 3);
             b.HasIndex(x => new { x.BusinessId, x.ProductId, x.ExpiryDate });
+            b.HasIndex(x => new { x.BusinessId, x.ExpiryDate, x.RemainingQuantity });
             b.HasOne(x => x.Product)
                 .WithMany(x => x.Batches)
                 .HasForeignKey(x => x.ProductId)

@@ -1,4 +1,5 @@
 using Aknova.API.Security;
+using Aknova.Application.Common;
 using Aknova.Application.DTOs;
 using Aknova.Application.Services;
 using Aknova.Domain.Enums;
@@ -11,12 +12,22 @@ namespace Aknova.API.Controllers;
 [Route("api/ai")]
 [Authorize]
 [RequireFeature("ai")]
-public sealed class AiController(IAiAssistantService aiService) : ControllerBase
+public sealed class AiController(
+    IAiAssistantService aiService,
+    ITenantContext tenantContext,
+    ITenantReadCache readCache) : ControllerBase
 {
     [HttpGet("insights")]
     [RequirePermission(RolePermissionCatalog.InventoryView)]
     public async Task<ActionResult<AiInsightsDto>> GetInsights(CancellationToken ct)
-        => Ok(await aiService.GetInsightsAsync(ct));
+    {
+        var businessId = tenantContext.RequireBusinessId();
+        return Ok(await readCache.GetOrCreateAsync(
+            businessId,
+            $"ai:insights:{tenantContext.UserId:N}",
+            TimeSpan.FromSeconds(45),
+            () => aiService.GetInsightsAsync(ct)));
+    }
 
     [HttpPost("ask")]
     [RequirePermission(RolePermissionCatalog.ReportsView)]

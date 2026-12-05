@@ -860,6 +860,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BusinessId", "Status", "DueAmount");
 
+                    b.HasIndex("BusinessId", "Status", "InvoiceDate");
+
                     b.ToTable("Invoices");
                 });
 
@@ -1180,6 +1182,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ProductId");
 
+                    b.HasIndex("BusinessId", "ExpiryDate", "RemainingQuantity");
+
                     b.HasIndex("BusinessId", "ProductId", "ExpiryDate");
 
                     b.ToTable("ProductBatches");
@@ -1259,6 +1263,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.HasIndex("SupplierId");
 
                     b.HasIndex("BusinessId", "BillDate");
+
+                    b.HasIndex("BusinessId", "DueAmount");
 
                     b.HasIndex("BusinessId", "BranchId", "BillDate");
 

@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Search, Eye, Printer, FileDown, Ban, X, MessageCircle, CalendarCheck, FileText, ScrollText, RefreshCw, Wallet, RotateCcw, Mail } from 'lucide-angular';
@@ -16,11 +16,13 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
 import { InvoiceSheetComponent } from '../../../../shared/components/invoice-sheet/invoice-sheet.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
 import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.component';
+import { TablePaginationComponent } from '../../../../shared/components/table-pagination/table-pagination.component';
 
 @Component({
   selector: 'app-invoices',
   standalone: true,
-  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective, UpiQrComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, InvoiceSheetComponent, TooltipDirective, UpiQrComponent, TablePaginationComponent],
   template: `
     <div class="page-head no-print">
       <div>
@@ -106,7 +108,7 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
               </td>
             </tr>
           } @else {
-            @for (inv of visibleInvoices(); track inv.id) {
+            @for (inv of pagedInvoices(); track inv.id) {
               <tr>
                 <td>
                   <strong>{{ inv.invoiceNumber }}</strong>
@@ -169,6 +171,13 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
         </tbody>
       </table>
     </div>
+    <app-table-pagination
+      [totalItems]="visibleInvoices().length"
+      [page]="page()"
+      [pageSize]="pageSize()"
+      itemLabel="invoices"
+      (pageChange)="page.set($event)"
+      (pageSizeChange)="pageSize.set($event)" />
 
     <app-modal
       [open]="detailModalOpen()"
@@ -488,6 +497,8 @@ export class InvoicesComponent implements OnInit {
   readonly toDate = signal('');
   readonly datePreset = signal<'all' | 'today' | '7d' | 'month'>('all');
   readonly statusFilter = signal<'ALL' | 'Paid' | 'DUES' | 'Cancelled'>('ALL');
+  readonly page = signal(1);
+  readonly pageSize = signal(25);
 
   readonly visibleInvoices = computed(() => {
     const q = this.search().trim().toLowerCase();
@@ -512,6 +523,15 @@ export class InvoicesComponent implements OnInit {
       .filter((inv) => inv.status !== 'Cancelled')
       .reduce((sum, inv) => sum + Math.max(0, inv.grandTotal - (inv.returnedAmount ?? 0)), 0)
   );
+
+  readonly pagedInvoices = computed(() => {
+    const list = this.visibleInvoices();
+    const size = Math.max(1, this.pageSize());
+    const maxPage = Math.max(1, Math.ceil(list.length / size));
+    const current = Math.min(Math.max(1, this.page()), maxPage);
+    const start = (current - 1) * size;
+    return list.slice(start, start + size);
+  });
 
   readonly detailModalOpen = signal(false);
   readonly selectedInvoice = signal<InvoiceDetail | null>(null);

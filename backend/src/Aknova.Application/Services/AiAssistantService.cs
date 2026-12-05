@@ -385,11 +385,13 @@ public sealed partial class AiAssistantService(
         var (cutoffUtc, _) = TimeZoneHelper.GetLocalDayRangeUtc(localToday.AddDays(-lookbackDays), tz);
 
         var products = await db.Products
+            .AsNoTracking()
             .Where(p => p.IsActive)
             .OrderBy(p => p.Name)
             .ToListAsync(ct);
 
         var invoices = await db.Invoices
+            .AsNoTracking()
             .Include(i => i.Items)
             .Include(i => i.Payments)
             .Include(i => i.Customer)

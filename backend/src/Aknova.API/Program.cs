@@ -26,6 +26,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<ISessionValidationCache, MemorySessionValidationCache>();
+builder.Services.AddSingleton<ITenantReadCache, MemoryTenantReadCache>();
 builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
 builder.Services.AddResponseCompression(options =>
 {

@@ -11,7 +11,7 @@ export class AuthAwarePreloadingStrategy implements PreloadingStrategy {
   private readonly auth = inject(AuthService);
 
   preload(route: Route, load: () => Observable<unknown>): Observable<unknown> {
-    if (route.path === 'app' && this.auth.isAuthenticated()) {
+    if ((route.path === 'app' || route.data?.['preload'] === true) && this.auth.isAuthenticated()) {
       return load();
     }
     return of(null);

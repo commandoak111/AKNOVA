@@ -209,12 +209,11 @@ interface NavGroup {
           </div>
           <div class="topbar-actions">
             <span
-              class="no-print"
+              class="live-pill no-print"
               [appTooltip]="realtime.connected() ? 'Live multi-counter sync active' : 'Offline / connecting live sync'"
-              tooltipPosition="bottom"
-              style="display:inline-flex;align-items:center;gap:0.3rem;padding:0.2rem 0.5rem;border-radius:999px;font-size:0.72rem;font-weight:700;background:#f8fafc;border:1px solid #e2e8f0;color:#475569">
-              <span [style.background]="realtime.connected() ? '#10b981' : '#94a3b8'" style="width:7px;height:7px;border-radius:50%;display:inline-block"></span>
-              Live
+              tooltipPosition="bottom">
+              <span class="live-dot" [style.background]="realtime.connected() ? '#10b981' : '#94a3b8'"></span>
+              <span class="live-txt">Live</span>
             </span>
             @if (auth.user()?.emailVerified === false) {
               <a routerLink="/app/settings" class="verify-pill no-print">Verify Email</a>
@@ -485,21 +484,22 @@ interface NavGroup {
     }
 
     .topbar {
-      height: 42px;
+      min-height: 52px;
       background: #ffffff;
       border-bottom: 1px solid #e2e8f0;
-      padding: 0 1.1rem;
+      padding: 0.35rem 1.1rem;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 1rem;
+      gap: 0.75rem;
       position: sticky;
       top: 0;
       z-index: 900;
 
       @media (max-width: 640px) {
-        padding: 0 0.85rem;
-        gap: 0.65rem;
+        min-height: 48px;
+        padding: 0.35rem 0.65rem;
+        gap: 0.45rem;
       }
     }
 
@@ -510,6 +510,7 @@ interface NavGroup {
       border-radius: 8px;
       padding: 0.35rem;
       cursor: pointer;
+      flex-shrink: 0;
 
       @media (max-width: 1023px) { display: inline-flex; }
     }
@@ -517,19 +518,23 @@ interface NavGroup {
     .topbar-biz {
       display: flex;
       align-items: center;
-      gap: 0.65rem;
+      gap: 0.55rem;
       min-width: 0;
       flex: 1;
+      overflow: hidden;
 
       strong {
-        font-size: 1rem;
+        font-size: 0.98rem;
         color: #0f172a;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        min-width: 0;
       }
 
-      @media (max-width: 440px) {
+      @media (max-width: 640px) {
+        gap: 0.35rem;
+        strong { font-size: 0.88rem; }
         .badge { display: none; }
       }
     }
@@ -544,14 +549,19 @@ interface NavGroup {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
       border: 1px solid #cbd5e1;
       background: #fff;
       color: #334155;
       cursor: pointer;
       &:hover { background: #f8fafc; color: #0f172a; }
+
+      @media (max-width: 640px) {
+        width: 34px;
+        height: 34px;
+      }
     }
 
     .bell-count {
@@ -582,6 +592,15 @@ interface NavGroup {
       padding: 0.85rem;
       box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
       border: 1px solid #cbd5e1;
+
+      @media (max-width: 520px) {
+        position: fixed;
+        top: 54px;
+        left: 0.65rem;
+        right: 0.65rem;
+        width: auto;
+        max-width: none;
+      }
     }
 
     .alerts-head {
@@ -637,23 +656,59 @@ interface NavGroup {
     .topbar-actions {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 0.45rem;
       flex-shrink: 0;
+
+      @media (max-width: 640px) {
+        gap: 0.3rem;
+        .btn-icon { width: 34px; height: 34px; padding: 0; }
+      }
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.2rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      color: #475569;
+
+      .live-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        display: inline-block;
+      }
+
+      @media (max-width: 640px) {
+        padding: 0.25rem;
+        .live-txt { display: none; }
+      }
     }
 
     .store-switcher {
       display: inline-flex;
       align-items: center;
       gap: 0.35rem;
-      padding: 0.22rem 0.6rem;
+      padding: 0.22rem 0.55rem;
       border-radius: 999px;
       border: 1px solid #bfdbfe;
       background: #eff6ff;
       color: #1e3a8a;
       font-size: 0.78rem;
       font-weight: 600;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
       lucide-icon { flex-shrink: 0; color: #2563eb; }
-      @media (max-width: 640px) { .store-lbl { display: none; } }
+      @media (max-width: 768px) {
+        .store-lbl { display: none; }
+        padding: 0.2rem 0.4rem;
+      }
     }
 
     .branch-pill-select {
@@ -663,8 +718,11 @@ interface NavGroup {
       font-weight: 700;
       color: #1e3a8a;
       max-width: 175px;
+      min-width: 0;
       cursor: pointer;
       outline: none;
+      text-overflow: ellipsis;
+      @media (max-width: 640px) { max-width: 82px; font-size: 0.74rem; }
     }
 
     .verify-pill {
@@ -676,6 +734,7 @@ interface NavGroup {
       font-size: 0.76rem;
       font-weight: 700;
       text-decoration: none;
+      @media (max-width: 640px) { display: none; }
     }
 
     .guard-banner {
@@ -694,12 +753,12 @@ interface NavGroup {
 
     .content-area {
       padding: 1.15rem;
-      max-width: 1480px;
+      max-width: 1600px;
       width: 100%;
       margin-inline: auto;
 
       @media (max-width: 640px) {
-        padding: 0.85rem;
+        padding: 0.65rem;
       }
     }
   `]

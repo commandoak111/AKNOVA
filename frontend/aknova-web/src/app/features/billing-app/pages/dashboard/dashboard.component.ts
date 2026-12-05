@@ -54,13 +54,12 @@ import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS }
         <h1>Business Dashboard</h1>
         <p>Live visual pulse of today's billing, revenue trends, payment mix, and stock health.</p>
       </div>
-      <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap">
+      <div class="head-controls">
         @if (auth.hasFeature('branches') && branchCtx.branches().length > 0) {
-          <label style="display:inline-flex;align-items:center;gap:0.4rem;font-size:0.84rem;font-weight:600;color:#475569">
+          <label class="outlet-select">
             <span>Outlet</span>
             <select
               class="form-control"
-              style="width:auto;min-width:170px"
               [disabled]="branchCtx.isBranchLocked()"
               [ngModel]="branchFilter()"
               (ngModelChange)="branchFilter.set($event); loadDashboard()">
@@ -74,7 +73,7 @@ import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS }
           </label>
         }
         @if (auth.hasPermission('pos.view')) {
-          <a routerLink="/app/pos" class="btn btn-primary">
+          <a routerLink="/app/pos" class="btn btn-primary new-bill-btn">
             <lucide-icon [img]="ShoppingCart" [size]="16" />
             <span>Create New Bill</span>
           </a>
@@ -533,18 +532,64 @@ import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS }
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 1rem;
-      margin-bottom: 1.25rem;
+      gap: 0.85rem;
+      margin-bottom: 1.1rem;
 
-      h1 { margin: 0 0 0.25rem; font-size: 1.55rem; color: #0f172a; }
-      p { margin: 0; color: #64748b; font-size: 0.92rem; }
+      h1 { margin: 0 0 0.2rem; font-size: 1.5rem; color: #0f172a; }
+      p { margin: 0; color: #64748b; font-size: 0.9rem; }
+
+      @media (max-width: 640px) {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.65rem;
+        margin-bottom: 0.9rem;
+        h1 { font-size: 1.25rem; }
+        p { font-size: 0.82rem; }
+      }
+    }
+
+    .head-controls {
+      display: flex;
+      gap: 0.65rem;
+      align-items: center;
+      flex-wrap: wrap;
+
+      .outlet-select {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: #475569;
+        select { width: auto; min-width: 165px; }
+      }
+
+      @media (max-width: 640px) {
+        width: 100%;
+        .outlet-select {
+          flex: 1;
+          min-width: 0;
+          select { width: 100%; min-width: 0; flex: 1; }
+        }
+        .new-bill-btn { width: 100%; justify-content: center; }
+      }
     }
 
     .quick-actions {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.6rem;
-      margin-bottom: 1.15rem;
+      gap: 0.55rem;
+      margin-bottom: 1.1rem;
+
+      @media (max-width: 640px) {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 0.25rem;
+        margin-bottom: 0.85rem;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        &::-webkit-scrollbar { display: none; }
+      }
     }
 
     .onboarding-card {
@@ -617,6 +662,8 @@ import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS }
       display: inline-flex;
       align-items: center;
       gap: 0.45rem;
+      flex-shrink: 0;
+      white-space: nowrap;
       padding: 0.4rem 0.85rem 0.4rem 0.48rem;
       border-radius: 999px;
       border: 1px solid #e2e8f0;
@@ -653,8 +700,18 @@ import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS }
       gap: 1rem;
       margin-bottom: 1.25rem;
 
-      @media (max-width: 1024px) { grid-template-columns: repeat(2, 1fr); }
-      @media (max-width: 560px) { grid-template-columns: 1fr; }
+      @media (max-width: 1024px) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+      @media (max-width: 480px) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.6rem;
+        .kpi-card {
+          padding: 0.85rem;
+          .kpi-top { font-size: 0.76rem; margin-bottom: 0.35rem; }
+          .kpi-ico { width: 28px; height: 28px; border-radius: 8px; }
+          strong { font-size: 1.18rem; }
+          small { font-size: 0.72rem; }
+        }
+      }
     }
 
     .kpi-card {
@@ -721,25 +778,32 @@ import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS }
 
     .charts-grid {
       display: grid;
-      grid-template-columns: 1.35fr 0.9fr;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
       gap: 1.25rem;
       margin-bottom: 1.25rem;
 
-      @media (max-width: 1080px) { grid-template-columns: 1fr; }
+      & > * { min-width: 0; }
+      @media (max-width: 1080px) { grid-template-columns: minmax(0, 1fr); }
     }
 
     .pulse-grid {
       display: grid;
-      grid-template-columns: 1.35fr 0.9fr;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
       gap: 1.25rem;
       margin-bottom: 1.25rem;
 
-      @media (max-width: 1080px) { grid-template-columns: 1fr; }
+      & > * { min-width: 0; }
+      @media (max-width: 1080px) { grid-template-columns: minmax(0, 1fr); }
       & > .target-card:only-child { grid-column: 1 / -1; }
     }
 
     .chart-card .card-head {
       margin-bottom: 0.9rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.6rem;
     }
 
     .title-with-ico {
@@ -845,10 +909,16 @@ import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS }
 
     .dash-grid {
       display: grid;
-      grid-template-columns: 1.35fr 0.65fr;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
       gap: 1.25rem;
 
-      @media (max-width: 1024px) { grid-template-columns: 1fr; }
+      & > * { min-width: 0; max-width: 100%; }
+      @media (max-width: 1024px) { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    .dash-grid .data-table {
+      th, td { white-space: nowrap; }
+      td:nth-child(2) { white-space: normal; min-width: 110px; }
     }
 
     .card-head {

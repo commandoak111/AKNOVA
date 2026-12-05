@@ -529,6 +529,16 @@ table.data-table {
   margin-bottom: 1.15rem;
   max-width: 100%;
 
+  @media (max-width: 640px) {
+    display: flex;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
+  }
+
   button {
     display: inline-flex;
     align-items: center;
@@ -541,6 +551,8 @@ table.data-table {
     font-weight: 600;
     color: #475569;
     cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
     transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 
     &:hover {
@@ -599,5 +611,71 @@ table.data-table {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
+  }
+}
+
+/* Global mobile screen polish across all billing pages */
+html, body {
+  overflow-x: clip;
+}
+
+.card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.table-wrapper {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 0.9rem;
+    border-radius: 12px;
+  }
+
+  .page-head {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 0.65rem !important;
+    margin-bottom: 0.9rem !important;
+
+    h1 {
+      font-size: 1.25rem !important;
+      line-height: 1.25;
+    }
+
+    p {
+      font-size: 0.82rem !important;
+    }
+  }
+
+  .head-actions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+
+    > .btn:not(.btn-icon):not(.btn-icon-sm) {
+      flex: 1 1 auto;
+      justify-content: center;
+    }
+  }
+
+  .filter-bar {
+    padding: 0.75rem !important;
+    gap: 0.55rem !important;
+
+    .search-wrap {
+      min-width: 100% !important;
+    }
+  }
+
+  .pager-bar {
+    padding: 0.55rem 0.75rem;
+    font-size: 0.78rem;
   }
 }

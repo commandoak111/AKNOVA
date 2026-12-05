@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, Plus, Trash2 } from 'lucide-angular';
+import { LucideAngularModule, Plus, Trash2, PieChart, Wallet } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
@@ -12,12 +12,14 @@ import { extractApiError } from '../../../../core/utils/api-error';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
 import { TooltipDirective } from '../../../../shared/directives/tooltip.directive';
+import { DonutChartComponent, DonutChartItem } from '../../../../shared/components/charts/donut-chart.component';
+import { getPaymentMethodColor, pickChartColor } from '../../../../shared/components/charts/chart-palette';
 
 @Component({
   selector: 'app-expenses',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective],
+  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective, DonutChartComponent],
   template: `
     <div class="page-head">
       <div>
@@ -33,19 +35,44 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     </div>
 
     <div class="kpi-row">
-      <div class="card kpi">
+      <div class="card kpi" [class.kpi-danger]="totalExpenses() > 0">
         <small>Total Expenses</small>
-        <strong>{{ totalExpenses() | inr:true }}</strong>
+        <strong [class.val-neg]="totalExpenses() > 0">{{ totalExpenses() > 0 ? '-' : '' }}{{ totalExpenses() | inr:true }}</strong>
       </div>
-      <div class="card kpi">
+      <div class="card kpi" [class.kpi-amber]="cashExpenses() > 0">
         <small>Cash Paid Out</small>
-        <strong>{{ cashExpenses() | inr:true }}</strong>
+        <strong [class.val-neg]="cashExpenses() > 0">{{ cashExpenses() > 0 ? '-' : '' }}{{ cashExpenses() | inr:true }}</strong>
       </div>
-      <div class="card kpi">
+      <div class="card kpi kpi-indigo">
         <small>Entries Logged</small>
         <strong>{{ expenses().length }}</strong>
       </div>
     </div>
+
+    @if (!loading() && !loadError() && expenses().length > 0) {
+      <div class="charts-row">
+        <div class="card">
+          <h2><lucide-icon [img]="PieChart" [size]="17" /> Spend by Category</h2>
+          <app-donut-chart
+            [items]="categoryChartItems()"
+            centerLabel="Spend"
+            [isCurrency]="true"
+            [size]="162"
+            [thickness]="22"
+            ariaLabel="Expense breakdown by category" />
+        </div>
+        <div class="card">
+          <h2><lucide-icon [img]="Wallet" [size]="17" /> Outflow by Payment Mode</h2>
+          <app-donut-chart
+            [items]="methodChartItems()"
+            centerLabel="Mode"
+            [isCurrency]="true"
+            [size]="162"
+            [thickness]="22"
+            ariaLabel="Expense breakdown by payment mode" />
+        </div>
+      </div>
+    }
 
     @if (loadError()) {
       <div class="card load-error-card" style="margin-bottom: 1rem;">
@@ -80,12 +107,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           @for (e of expenses(); track e.id) {
             <tr>
               <td>{{ e.expenseDate | date:'dd MMM yyyy' }}</td>
-              <td><span class="badge badge-neutral">{{ e.category }}</span></td>
+              <td><span class="badge" [class]="categoryBadgeClass(e.category)">{{ e.category }}</span></td>
               <td><span class="badge badge-info">{{ e.branchName || 'Main Store' }}</span></td>
               <td><strong>{{ e.description }}</strong></td>
-              <td>{{ e.paymentMethod }}</td>
+              <td><span class="badge badge-neutral">{{ e.paymentMethod }}</span></td>
               <td>{{ e.createdByName }}</td>
-              <td class="num"><strong>{{ e.amount | inr:true }}</strong></td>
+              <td class="num"><strong class="val-neg">-{{ e.amount | inr:true }}</strong></td>
               <td>
                 @if (canDelete) {
                   <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Delete Expense" (click)="deleteExpense(e.id)">
@@ -145,7 +172,23 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
   styles: [`
     .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.1rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
     .kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.15rem; @media (max-width: 640px) { grid-template-columns: 1fr; } }
-    .kpi { small { display: block; color: #64748b; font-size: 0.78rem; margin-bottom: 0.25rem; } strong { font-size: 1.35rem; color: #0f172a; } }
+    .kpi {
+      border-top: 3px solid #cbd5e1;
+      small { display: block; color: #475569; font-weight: 600; font-size: 0.78rem; margin-bottom: 0.25rem; }
+      strong { font-size: 1.35rem; color: #0f172a; }
+      &.kpi-danger { border-top-color: #dc2626; background: linear-gradient(180deg, #fff 0%, #fef2f2 100%); }
+      &.kpi-amber { border-top-color: #d97706; background: linear-gradient(180deg, #fff 0%, #fffbeb 100%); }
+      &.kpi-indigo { border-top-color: #4f46e5; background: linear-gradient(180deg, #fff 0%, #f5f7ff 100%); }
+    }
+    .val-neg { color: #dc2626 !important; }
+    .charts-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.15rem;
+      margin-bottom: 1.15rem;
+      @media (max-width: 900px) { grid-template-columns: 1fr; }
+      h2 { display: flex; align-items: center; gap: 0.45rem; margin: 0 0 0.85rem; font-size: 1rem; color: #0f172a; lucide-icon { color: #6366f1; } }
+    }
     .empty-row { text-align: center; padding: 2rem; color: #64748b; }
     .form-box { display: flex; flex-direction: column; gap: 0.85rem; }
   `]
@@ -189,13 +232,57 @@ export class ExpensesComponent implements OnInit {
 
   readonly Plus = Plus;
   readonly Trash2 = Trash2;
+  readonly PieChart = PieChart;
+  readonly Wallet = Wallet;
 
   readonly totalExpenses = computed(() => this.expenses().reduce((s, e) => s + e.amount, 0));
   readonly cashExpenses = computed(() => this.expenses().filter((e) => e.paymentMethod === 'Cash').reduce((s, e) => s + e.amount, 0));
 
+  readonly categoryChartItems = computed<DonutChartItem[]>(() => {
+    const grouped = new Map<string, { amount: number; count: number }>();
+    for (const e of this.expenses()) {
+      const curr = grouped.get(e.category) ?? { amount: 0, count: 0 };
+      grouped.set(e.category, { amount: curr.amount + e.amount, count: curr.count + 1 });
+    }
+    return Array.from(grouped.entries())
+      .sort((a, b) => b[1].amount - a[1].amount)
+      .map(([cat, stat], idx) => ({
+        label: cat,
+        value: stat.amount,
+        subtitle: `${stat.count} entry`,
+        color: pickChartColor(idx)
+      }));
+  });
+
+  readonly methodChartItems = computed<DonutChartItem[]>(() => {
+    const grouped = new Map<string, { amount: number; count: number }>();
+    for (const e of this.expenses()) {
+      const curr = grouped.get(e.paymentMethod) ?? { amount: 0, count: 0 };
+      grouped.set(e.paymentMethod, { amount: curr.amount + e.amount, count: curr.count + 1 });
+    }
+    return Array.from(grouped.entries()).map(([m, stat], idx) => ({
+      label: m,
+      value: stat.amount,
+      subtitle: `${stat.count} txns`,
+      color: getPaymentMethodColor(m, idx)
+    }));
+  });
+
   ngOnInit(): void {
     this.initialized = true;
     this.load();
+  }
+
+  categoryBadgeClass(category: string): string {
+    switch (category) {
+      case 'Rent': return 'badge-purple';
+      case 'Salary': return 'badge-indigo';
+      case 'Utilities': return 'badge-sky';
+      case 'Transport': return 'badge-amber';
+      case 'Supplies': return 'badge-teal';
+      case 'Marketing': return 'badge-purple';
+      default: return 'badge-neutral';
+    }
   }
 
   load(): void {

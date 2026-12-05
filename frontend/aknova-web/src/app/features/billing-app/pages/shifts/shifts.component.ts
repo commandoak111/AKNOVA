@@ -151,8 +151,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 <td class="num">{{ h.expectedCash | inr:true }}</td>
                 <td class="num"><strong>{{ h.countedCash | inr:true }}</strong></td>
                 <td class="num">
-                  <span class="badge" [class.badge-success]="h.variance === 0" [class.badge-danger]="h.variance !== 0">
-                    {{ h.variance | inr:true }}
+                  <span
+                    class="badge"
+                    [class.badge-success]="h.variance === 0"
+                    [class.badge-danger]="h.variance < 0"
+                    [class.badge-warning]="h.variance > 0">
+                    {{ h.variance > 0 ? '+' : '' }}{{ h.variance | inr:true }}
                   </span>
                 </td>
                 <td>

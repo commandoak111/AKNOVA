@@ -307,6 +307,27 @@ img {
     background: $color-bg-muted;
     color: $color-text-secondary;
   }
+
+  &-info,
+  &-sky {
+    background: #E0F2FE;
+    color: #0369A1;
+  }
+
+  &-indigo {
+    background: #E0E7FF;
+    color: #4338CA;
+  }
+
+  &-teal {
+    background: #CCFBF1;
+    color: #0F766E;
+  }
+
+  &-pink {
+    background: #FCE7F3;
+    color: #BE185D;
+  }
 }
 
 .form-group {

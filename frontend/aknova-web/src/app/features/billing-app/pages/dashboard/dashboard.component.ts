@@ -2,23 +2,52 @@ import { Component, OnInit, computed, effect, inject, signal } from '@angular/co
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { LucideAngularModule, ShoppingCart, AlertTriangle, TrendingUp, Receipt, Package, Users, BarChart3, Boxes, Sparkles, Target } from 'lucide-angular';
+import {
+  LucideAngularModule,
+  ShoppingCart,
+  AlertTriangle,
+  TrendingUp,
+  Receipt,
+  Package,
+  Users,
+  BarChart3,
+  Boxes,
+  Sparkles,
+  Target,
+  Activity,
+  PieChart
+} from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
 import { RealtimeSyncService } from '../../../../core/services/realtime-sync.service';
-import { AiInsights, DashboardSummary } from '../../../../core/models/api.models';
+import { AiInsights, DashboardSummary, SalesReport } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
+import { AreaTrendChartComponent, TrendChartPoint } from '../../../../shared/components/charts/area-trend-chart.component';
+import { DonutChartComponent, DonutChartItem } from '../../../../shared/components/charts/donut-chart.component';
+import { HorizontalBarChartComponent, HBarChartItem } from '../../../../shared/components/charts/hbar-chart.component';
+import { RadialGaugeComponent } from '../../../../shared/components/charts/radial-gauge.component';
+import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS } from '../../../../shared/components/charts/chart-palette';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [RouterLink, DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe],
+  imports: [
+    RouterLink,
+    DatePipe,
+    FormsModule,
+    LucideAngularModule,
+    InrCurrencyPipe,
+    AreaTrendChartComponent,
+    DonutChartComponent,
+    HorizontalBarChartComponent,
+    RadialGaugeComponent
+  ],
   template: `
     <div class="page-head">
       <div>
         <h1>Business Dashboard</h1>
-        <p>Live overview of today's billing, monthly revenue, and stock health.</p>
+        <p>Live visual pulse of today's billing, revenue trends, payment mix, and stock health.</p>
       </div>
       <div style="display:flex;gap:0.65rem;align-items:center;flex-wrap:wrap">
         @if (auth.hasFeature('branches') && branchCtx.branches().length > 0) {
@@ -82,116 +111,226 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
     } @else if (summary()) {
       <div class="quick-actions">
         @if (auth.hasPermission('pos.view')) {
-          <a routerLink="/app/pos" class="quick-pill">
-            <lucide-icon [img]="ShoppingCart" [size]="15" />
+          <a routerLink="/app/pos" class="quick-pill pill-indigo">
+            <span class="pill-ico"><lucide-icon [img]="ShoppingCart" [size]="14" /></span>
             <span>New POS Bill</span>
           </a>
         }
         @if (auth.hasPermission('products.view')) {
-          <a routerLink="/app/products" class="quick-pill">
-            <lucide-icon [img]="Package" [size]="15" />
+          <a routerLink="/app/products" class="quick-pill pill-sky">
+            <span class="pill-ico"><lucide-icon [img]="Package" [size]="14" /></span>
             <span>Products</span>
           </a>
         }
         @if (auth.hasPermission('inventory.view')) {
-          <a routerLink="/app/inventory" class="quick-pill">
-            <lucide-icon [img]="Boxes" [size]="15" />
+          <a routerLink="/app/inventory" class="quick-pill pill-amber">
+            <span class="pill-ico"><lucide-icon [img]="Boxes" [size]="14" /></span>
             <span>Restock &amp; Stock Ledger</span>
           </a>
         }
         @if (auth.hasPermission('reports.view')) {
-          <a routerLink="/app/reports" class="quick-pill">
-            <lucide-icon [img]="BarChart3" [size]="15" />
+          <a routerLink="/app/reports" class="quick-pill pill-emerald">
+            <span class="pill-ico"><lucide-icon [img]="BarChart3" [size]="14" /></span>
             <span>Sales Report</span>
           </a>
         }
       </div>
 
       <div class="kpi-grid">
-        <div class="card kpi-card">
+        <div class="card kpi-card" [class.kpi-indigo]="summary()!.todaySales >= 0" [class.kpi-danger]="summary()!.todaySales < 0">
           <div class="kpi-top">
             <span>Today's Sales</span>
-            <lucide-icon [img]="TrendingUp" [size]="18" />
+            <span class="kpi-ico"><lucide-icon [img]="TrendingUp" [size]="17" /></span>
           </div>
-          <strong>{{ summary()!.todaySales | inr:true }}</strong>
+          <strong [class.val-neg]="summary()!.todaySales < 0">{{ summary()!.todaySales | inr:true }}</strong>
           <small>{{ summary()!.todayInvoices }} paid invoices today</small>
         </div>
 
-        <div class="card kpi-card">
+        <div class="card kpi-card" [class.kpi-emerald]="summary()!.monthSales >= 0" [class.kpi-danger]="summary()!.monthSales < 0">
           <div class="kpi-top">
             <span>This Month</span>
-            <lucide-icon [img]="Receipt" [size]="18" />
+            <span class="kpi-ico"><lucide-icon [img]="Receipt" [size]="17" /></span>
           </div>
-          <strong>{{ summary()!.monthSales | inr:true }}</strong>
+          <strong [class.val-neg]="summary()!.monthSales < 0">{{ summary()!.monthSales | inr:true }}</strong>
           <small>{{ summary()!.monthInvoices }} paid invoices this month</small>
         </div>
 
-        <div class="card kpi-card">
+        <div
+          class="card kpi-card"
+          [class.kpi-danger]="(summary()!.expiringSoonCount ?? 0) > 0"
+          [class.kpi-amber]="(summary()!.expiringSoonCount ?? 0) === 0 && summary()!.lowStockCount > 0"
+          [class.kpi-sky]="(summary()!.expiringSoonCount ?? 0) === 0 && summary()!.lowStockCount === 0">
           <div class="kpi-top">
             <span>Active Products</span>
-            <lucide-icon [img]="Package" [size]="18" />
+            <span class="kpi-ico"><lucide-icon [img]="Package" [size]="17" /></span>
           </div>
           <strong>{{ summary()!.totalProducts }}</strong>
-          <small [class.warn]="summary()!.lowStockCount > 0">
+          <small [class.warn]="summary()!.lowStockCount > 0" [class.val-neg]="(summary()!.expiringSoonCount ?? 0) > 0">
             {{ summary()!.lowStockCount }} low-stock alert(s)
           </small>
         </div>
 
-        <div class="card kpi-card">
+        <div class="card kpi-card" [class.kpi-amber]="summary()!.totalPendingDues > 0" [class.kpi-sky]="summary()!.totalPendingDues <= 0">
           <div class="kpi-top">
             <span>Customers</span>
-            <lucide-icon [img]="Users" [size]="18" />
+            <span class="kpi-ico"><lucide-icon [img]="Users" [size]="17" /></span>
           </div>
           <strong>{{ summary()!.totalCustomers }}</strong>
-          <small [class.warn]="summary()!.totalPendingDues > 0">
+          <small [class.val-neg]="summary()!.totalPendingDues > 0">
             @if (summary()!.totalPendingDues > 0) {
               Pending Credit: {{ summary()!.totalPendingDues | inr:true }} ({{ summary()!.pendingDueCustomers }})
             } @else {
-              Saved customer profiles
+              All accounts settled
             }
           </small>
         </div>
       </div>
 
-      <div class="card target-card">
-        <div class="target-head">
-          <div>
-            <span class="target-title"><lucide-icon [img]="Target" [size]="16" /> Monthly Sales Goal &amp; Outflow</span>
-            @if ((summary()!.monthlySalesTarget ?? 0) > 0) {
-              <small>
-                {{ summary()!.monthSales | inr:true }} achieved of {{ summary()!.monthlySalesTarget! | inr:true }} target
-                ({{ targetProgressPct() }}%)
-              </small>
-            } @else {
-              <small>Set a monthly revenue goal in Store Settings to track counter pace.</small>
-            }
-          </div>
-          <div class="target-stats">
-            <div class="target-stat">
-              <small>This Month Expenses</small>
-              <strong style="color:#b91c1c">{{ (summary()!.currentMonthExpenses ?? 0) | inr:true }}</strong>
-            </div>
-            @if ((summary()!.monthlySalesTarget ?? 0) > 0) {
-              <div class="target-stat">
-                <small>{{ summary()!.monthSales >= summary()!.monthlySalesTarget! ? 'Above Goal' : 'Remaining' }}</small>
-                <strong [style.color]="summary()!.monthSales >= summary()!.monthlySalesTarget! ? '#059669' : '#1e3a8a'">
-                  {{ Math.abs(summary()!.monthlySalesTarget! - summary()!.monthSales) | inr:true }}
-                </strong>
+      <!-- Visual Analytics Row -->
+      <div class="charts-grid">
+        @if (auth.hasPermission('reports.view')) {
+          <div class="card chart-card">
+            <div class="card-head">
+              <div class="title-with-ico">
+                <span class="head-ico indigo"><lucide-icon [img]="Activity" [size]="16" /></span>
+                <div>
+                  <h2>Monthly Revenue Trend</h2>
+                  <small>Last {{ trendPoints().length }} active trading day(s)</small>
+                </div>
               </div>
+              <div class="mini-seg" role="group" aria-label="Chart display mode">
+                <button type="button" [class.active]="trendMode() === 'area'" (click)="trendMode.set('area')">Area</button>
+                <button type="button" [class.active]="trendMode() === 'bar'" (click)="trendMode.set('bar')">Bars</button>
+              </div>
+            </div>
+            <app-area-trend-chart
+              [points]="trendPoints()"
+              [chartMode]="trendMode()"
+              [isCurrency]="true"
+              primaryColor="#4f46e5"
+              secondaryColor="#0284c7"
+              emptyText="No paid invoices recorded this month yet."
+              ariaLabel="This month daily sales trend" />
+          </div>
+        }
+
+        <div class="card chart-card">
+          <div class="card-head">
+            <div class="title-with-ico">
+              <span class="head-ico emerald"><lucide-icon [img]="PieChart" [size]="16" /></span>
+              <div>
+                <h2>{{ paymentDonutItems().length > 0 ? 'Payment & Stock Mix' : 'Inventory Health Mix' }}</h2>
+                <small>{{ paymentDonutItems().length > 0 ? 'This month collections by channel' : 'Catalog stock readiness snapshot' }}</small>
+              </div>
+            </div>
+          </div>
+          @if (paymentDonutItems().length > 0) {
+            <app-donut-chart
+              [items]="paymentDonutItems()"
+              centerLabel="Collected"
+              [isCurrency]="true"
+              [size]="164"
+              [thickness]="22"
+              ariaLabel="Payment method share" />
+          } @else {
+            <app-donut-chart
+              [items]="stockHealthItems()"
+              centerLabel="SKUs"
+              centerSubtext="Catalog"
+              [isCurrency]="false"
+              [size]="164"
+              [thickness]="22"
+              emptyText="Add products to see stock health."
+              ariaLabel="Inventory stock health chart" />
+          }
+        </div>
+      </div>
+
+      <!-- Goal & Stock Pulse Row -->
+      <div class="pulse-grid">
+        <div class="card target-card">
+          <div class="target-body">
+            @if ((summary()!.monthlySalesTarget ?? 0) > 0) {
+              <app-radial-gauge
+                [percentage]="targetProgressPct()"
+                [size]="104"
+                [strokeWidth]="11"
+                [color]="goalColors().color"
+                [accentColor]="goalColors().accent"
+                [valueText]="targetProgressPct() >= 100 ? 'Achieved' : 'of Goal'" />
             }
-            @if (auth.hasPermission('settings.edit')) {
-              <a routerLink="/app/settings" class="btn btn-outline btn-sm">
-                {{ (summary()!.monthlySalesTarget ?? 0) > 0 ? 'Update Goal' : 'Set Target' }}
-              </a>
-            }
+            <div class="target-copy">
+              <div class="target-head">
+                <div>
+                  <span class="target-title"><lucide-icon [img]="Target" [size]="16" /> Monthly Sales Goal &amp; Outflow</span>
+                  @if ((summary()!.monthlySalesTarget ?? 0) > 0) {
+                    <small>
+                      {{ summary()!.monthSales | inr:true }} achieved of {{ summary()!.monthlySalesTarget! | inr:true }} target
+                    </small>
+                  } @else {
+                    <small>Set a monthly revenue goal in Store Settings to unlock your live progress ring.</small>
+                  }
+                </div>
+                @if (auth.hasPermission('settings.edit')) {
+                  <a routerLink="/app/settings" class="btn btn-outline btn-sm">
+                    {{ (summary()!.monthlySalesTarget ?? 0) > 0 ? 'Update Goal' : 'Set Target' }}
+                  </a>
+                }
+              </div>
+
+              <div class="target-stats">
+                <div class="stat-chip" [class.rose]="(summary()!.currentMonthExpenses ?? 0) > 0">
+                  <small>This Month Expenses</small>
+                  <strong [class.val-neg]="(summary()!.currentMonthExpenses ?? 0) > 0">{{ (summary()!.currentMonthExpenses ?? 0) | inr:true }}</strong>
+                </div>
+                @if ((summary()!.monthlySalesTarget ?? 0) > 0) {
+                  <div class="stat-chip" [class.emerald]="summary()!.monthSales >= summary()!.monthlySalesTarget!" [class.indigo]="summary()!.monthSales < summary()!.monthlySalesTarget!">
+                    <small>{{ summary()!.monthSales >= summary()!.monthlySalesTarget! ? 'Above Goal' : 'Remaining to Goal' }}</small>
+                    <strong>{{ Math.abs(summary()!.monthlySalesTarget! - summary()!.monthSales) | inr:true }}</strong>
+                  </div>
+                }
+              </div>
+            </div>
           </div>
         </div>
-        @if ((summary()!.monthlySalesTarget ?? 0) > 0) {
-          <div class="target-track">
-            <div
-              class="target-fill"
-              [class.done]="targetProgressPct() >= 100"
-              [style.width.%]="Math.min(100, targetProgressPct())"></div>
+
+        @if (paymentDonutItems().length > 0 && stockHealthItems().length > 0) {
+          <div class="card chart-card">
+            <div class="card-head" style="margin-bottom: 0.75rem">
+              <div class="title-with-ico">
+                <span class="head-ico amber"><lucide-icon [img]="Boxes" [size]="16" /></span>
+                <div>
+                  <h2>Stock Health Snapshot</h2>
+                  <small>Healthy vs Low-Stock vs Expiring SKUs</small>
+                </div>
+              </div>
+            </div>
+            <app-donut-chart
+              [items]="stockHealthItems()"
+              centerLabel="Active"
+              centerSubtext="SKUs"
+              [compact]="true"
+              [isCurrency]="false"
+              [size]="136"
+              [thickness]="19"
+              ariaLabel="Stock health breakdown" />
+          </div>
+        } @else if (topProductBars().length > 0) {
+          <div class="card chart-card">
+            <div class="card-head" style="margin-bottom: 0.75rem">
+              <div class="title-with-ico">
+                <span class="head-ico violet"><lucide-icon [img]="BarChart3" [size]="16" /></span>
+                <div>
+                  <h2>Top Products This Month</h2>
+                  <small>Ranked by net billed value</small>
+                </div>
+              </div>
+            </div>
+            <app-hbar-chart
+              [items]="topProductBars()"
+              [maxItems]="4"
+              [isCurrency]="true"
+              ariaLabel="Top selling products this month" />
           </div>
         }
       </div>
@@ -263,9 +402,13 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
                         <div class="sub">{{ inv.invoiceDate | date:'dd MMM, h:mm a' }}</div>
                       </td>
                       <td>{{ inv.customerName }}</td>
-                      <td>{{ inv.paymentMethodsSummary }}</td>
                       <td>
-                        <span class="badge" [class.badge-success]="inv.status === 'Paid'" [class.badge-danger]="inv.status === 'Cancelled'">
+                        <span class="badge" [class]="paymentBadgeClass(inv.paymentMethodsSummary)">
+                          {{ inv.paymentMethodsSummary }}
+                        </span>
+                      </td>
+                      <td>
+                        <span class="badge" [class.badge-success]="inv.status === 'Paid'" [class.badge-danger]="inv.status === 'Cancelled'" [class.badge-warning]="inv.status !== 'Paid' && inv.status !== 'Cancelled'">
                           {{ inv.status }}
                         </span>
                       </td>
@@ -286,7 +429,7 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
           @if ((summary()!.expiringProducts ?? []).length > 0) {
             <div class="low-list" style="margin-bottom:0.85rem">
               @for (p of summary()!.expiringProducts!; track p.id) {
-                <div class="low-item">
+                <div class="low-item exp-item">
                   <div>
                     <strong>{{ p.name }}</strong>
                     <small>{{ p.batchNumber ? 'Batch ' + p.batchNumber + ' • ' : '' }}Exp: {{ p.expiryDate }}</small>
@@ -328,66 +471,10 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
       align-items: center;
       flex-wrap: wrap;
       gap: 1rem;
-      margin-bottom: 1.5rem;
+      margin-bottom: 1.25rem;
 
       h1 { margin: 0 0 0.25rem; font-size: 1.55rem; color: #0f172a; }
       p { margin: 0; color: #64748b; font-size: 0.92rem; }
-    }
-
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 1rem;
-      margin-bottom: 1.5rem;
-
-      @media (max-width: 1024px) { grid-template-columns: repeat(2, 1fr); }
-      @media (max-width: 560px) { grid-template-columns: 1fr; }
-    }
-
-    .target-card {
-      margin-bottom: 1.25rem;
-      padding: 1rem 1.15rem;
-    }
-    .target-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 0.85rem;
-      small { color: #64748b; font-size: 0.8rem; }
-    }
-    .target-title {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.45rem;
-      font-weight: 700;
-      color: #0f172a;
-      font-size: 0.96rem;
-      margin-right: 0.5rem;
-    }
-    .target-stats {
-      display: flex;
-      align-items: center;
-      gap: 1.15rem;
-      flex-wrap: wrap;
-    }
-    .target-stat {
-      small { display: block; font-size: 0.72rem; color: #64748b; }
-      strong { font-size: 1rem; }
-    }
-    .target-track {
-      margin-top: 0.75rem;
-      height: 10px;
-      border-radius: 999px;
-      background: #e2e8f0;
-      overflow: hidden;
-    }
-    .target-fill {
-      height: 100%;
-      background: linear-gradient(90deg, #1e3a8a, #7c3aed);
-      border-radius: 999px;
-      transition: width 0.3s ease;
-      &.done { background: linear-gradient(90deg, #059669, #10b981); }
     }
 
     .quick-actions {
@@ -401,31 +488,68 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
       display: inline-flex;
       align-items: center;
       gap: 0.45rem;
-      padding: 0.45rem 0.85rem;
+      padding: 0.4rem 0.85rem 0.4rem 0.48rem;
       border-radius: 999px;
       border: 1px solid #e2e8f0;
       background: #ffffff;
       color: #1e293b;
       font-size: 0.83rem;
       font-weight: 600;
-      transition: border-color 0.14s ease, color 0.14s ease;
+      transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+
+      .pill-ico {
+        width: 24px;
+        height: 24px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      &.pill-indigo .pill-ico { background: #e0e7ff; color: #4338ca; }
+      &.pill-sky .pill-ico { background: #e0f2fe; color: #0369a1; }
+      &.pill-amber .pill-ico { background: #fef3c7; color: #b45309; }
+      &.pill-emerald .pill-ico { background: #d1fae5; color: #047857; }
 
       &:hover {
-        border-color: #6d28d9;
-        color: #6d28d9;
+        transform: translateY(-1px);
+        box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06);
+        border-color: #6366f1;
       }
     }
 
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+
+      @media (max-width: 1024px) { grid-template-columns: repeat(2, 1fr); }
+      @media (max-width: 560px) { grid-template-columns: 1fr; }
+    }
+
     .kpi-card {
+      position: relative;
+      overflow: hidden;
+      border-top: 3px solid transparent;
+
       .kpi-top {
         display: flex;
         justify-content: space-between;
-        color: #64748b;
+        align-items: center;
+        color: #475569;
         font-size: 0.84rem;
         font-weight: 600;
         margin-bottom: 0.5rem;
+      }
 
-        lucide-icon { color: #6d28d9; }
+      .kpi-ico {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
       }
 
       strong {
@@ -437,6 +561,157 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 
       small { color: #64748b; font-size: 0.8rem; }
       small.warn { color: #d97706; font-weight: 600; }
+      .val-neg { color: #dc2626 !important; font-weight: 700; }
+
+      &.kpi-indigo {
+        border-top-color: #4f46e5;
+        background: linear-gradient(180deg, #ffffff 0%, #f5f7ff 100%);
+        .kpi-ico { background: linear-gradient(135deg, #4f46e5, #4338ca); color: #ffffff; }
+      }
+      &.kpi-sky {
+        border-top-color: #0284c7;
+        background: linear-gradient(180deg, #ffffff 0%, #f0f9ff 100%);
+        .kpi-ico { background: linear-gradient(135deg, #0284c7, #0369a1); color: #ffffff; }
+      }
+      &.kpi-emerald {
+        border-top-color: #059669;
+        background: linear-gradient(180deg, #ffffff 0%, #f0fdf8 100%);
+        .kpi-ico { background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; }
+      }
+      &.kpi-amber {
+        border-top-color: #d97706;
+        background: linear-gradient(180deg, #ffffff 0%, #fffbeb 100%);
+        .kpi-ico { background: linear-gradient(135deg, #f59e0b, #d97706); color: #ffffff; }
+      }
+      &.kpi-danger {
+        border-top-color: #dc2626;
+        background: linear-gradient(180deg, #ffffff 0%, #fef2f2 100%);
+        .kpi-ico { background: linear-gradient(135deg, #ef4444, #dc2626); color: #ffffff; }
+      }
+    }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 0.9fr;
+      gap: 1.25rem;
+      margin-bottom: 1.25rem;
+
+      @media (max-width: 1080px) { grid-template-columns: 1fr; }
+    }
+
+    .pulse-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 0.9fr;
+      gap: 1.25rem;
+      margin-bottom: 1.25rem;
+
+      @media (max-width: 1080px) { grid-template-columns: 1fr; }
+      & > .target-card:only-child { grid-column: 1 / -1; }
+    }
+
+    .chart-card .card-head {
+      margin-bottom: 0.9rem;
+    }
+
+    .title-with-ico {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+
+      h2 { margin: 0; font-size: 1.04rem; color: #0f172a; }
+      small { display: block; font-size: 0.76rem; color: #64748b; }
+    }
+
+    .head-ico {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+
+      &.indigo { background: #e0e7ff; color: #4338ca; }
+      &.emerald { background: #d1fae5; color: #047857; }
+      &.amber { background: #fef3c7; color: #b45309; }
+      &.violet { background: #ede9fe; color: #6d28d9; }
+    }
+
+    .mini-seg {
+      display: inline-flex;
+      padding: 0.2rem;
+      border-radius: 8px;
+      background: #f1f5f9;
+      gap: 0.15rem;
+
+      button {
+        border: none;
+        background: transparent;
+        padding: 0.25rem 0.6rem;
+        border-radius: 6px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: #64748b;
+        cursor: pointer;
+
+        &.active {
+          background: #ffffff;
+          color: #4338ca;
+          box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+        }
+      }
+    }
+
+    .target-card {
+      padding: 1.15rem 1.25rem;
+      background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+    }
+    .target-body {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+      flex-wrap: wrap;
+    }
+    .target-copy {
+      flex: 1;
+      min-width: 220px;
+    }
+    .target-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-bottom: 0.85rem;
+      small { display: block; color: #64748b; font-size: 0.8rem; margin-top: 0.2rem; }
+    }
+    .target-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-weight: 700;
+      color: #0f172a;
+      font-size: 0.98rem;
+    }
+    .target-stats {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .stat-chip {
+      flex: 1;
+      min-width: 140px;
+      padding: 0.55rem 0.8rem;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+
+      small { display: block; font-size: 0.73rem; color: #64748b; font-weight: 600; }
+      strong { font-size: 1rem; color: #0f172a; }
+
+      &.rose { border-color: #fecdd3; background: #fff1f2; strong { color: #be123c; } }
+      &.emerald { border-color: #a7f3d0; background: #ecfdf5; strong { color: #047857; } }
+      &.indigo { border-color: #c7d2fe; background: #eef2ff; strong { color: #4338ca; } }
     }
 
     .dash-grid {
@@ -452,8 +727,9 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
       justify-content: space-between;
       align-items: center;
       margin-bottom: 1rem;
+      gap: 0.65rem;
 
-      h2 { margin: 0; font-size: 1.1rem; color: #0f172a; }
+      h2 { margin: 0; font-size: 1.08rem; color: #0f172a; }
       .link-btn { font-size: 0.85rem; font-weight: 600; color: #6d28d9; }
     }
 
@@ -476,14 +752,20 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
       background: #fffbeb;
       border: 1px solid #fde68a;
 
+      &.exp-item {
+        background: #fff1f2;
+        border-color: #fecdd3;
+        small { color: #9f1239; }
+      }
+
       strong { display: block; font-size: 0.9rem; color: #0f172a; }
       small { font-size: 0.78rem; color: #78350f; }
     }
 
     .ai-dash-card {
-      margin-bottom: 1.5rem;
-      background: linear-gradient(135deg, #ffffff 0%, #f5f3ff 100%);
-      border-color: #ddd6fe;
+      margin-bottom: 1.25rem;
+      background: linear-gradient(135deg, #ffffff 0%, #f5f3ff 55%, #eff6ff 100%);
+      border-color: #c7d2fe;
     }
 
     .ai-dash-head {
@@ -494,7 +776,7 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
       gap: 1rem;
       margin-bottom: 0.85rem;
       padding-bottom: 0.75rem;
-      border-bottom: 1px solid #ede9fe;
+      border-bottom: 1px solid #e0e7ff;
     }
 
     .ai-title {
@@ -504,7 +786,7 @@ import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
         gap: 0.4rem;
         padding: 0.28rem 0.75rem;
         border-radius: 999px;
-        background: #6d28d9;
+        background: linear-gradient(135deg, #6366f1, #8b5cf6);
         color: #ffffff;
         font-size: 0.78rem;
         font-weight: 700;
@@ -582,8 +864,10 @@ export class DashboardComponent implements OnInit {
   readonly loading = signal(true);
   readonly loadError = signal(false);
   readonly summary = signal<DashboardSummary | null>(null);
+  readonly monthlyReport = signal<SalesReport | null>(null);
   readonly aiInsights = signal<AiInsights | null>(null);
   readonly branchFilter = signal('');
+  readonly trendMode = signal<'area' | 'bar'>('area');
   private lastSyncedAt = '';
 
   readonly ShoppingCart = ShoppingCart;
@@ -596,13 +880,67 @@ export class DashboardComponent implements OnInit {
   readonly Boxes = Boxes;
   readonly Sparkles = Sparkles;
   readonly Target = Target;
+  readonly Activity = Activity;
+  readonly PieChart = PieChart;
   readonly Math = Math;
+
+  private readonly shortDateFmt = new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short' });
 
   readonly targetProgressPct = computed(() => {
     const s = this.summary();
     const target = s?.monthlySalesTarget ?? 0;
     if (!s || target <= 0) return 0;
     return Math.round((s.monthSales / target) * 100);
+  });
+
+  readonly goalColors = computed(() => getGoalColors(this.targetProgressPct()));
+
+  readonly trendPoints = computed<TrendChartPoint[]>(() => {
+    const series = this.monthlyReport()?.dailySeries ?? [];
+    return series.slice(-14).map((d) => {
+      const parsed = new Date(d.date);
+      const label = Number.isNaN(parsed.getTime()) ? d.date : this.shortDateFmt.format(parsed);
+      return {
+        label,
+        value: d.totalSales,
+        secondaryLabel: `${d.invoiceCount} bill(s)`
+      };
+    });
+  });
+
+  readonly paymentDonutItems = computed<DonutChartItem[]>(() => {
+    const list = this.monthlyReport()?.paymentBreakdown ?? [];
+    return list
+      .filter((p) => p.amount > 0)
+      .map((p, idx) => ({
+        label: p.paymentMethod,
+        value: p.amount,
+        subtitle: `${p.count} txns`,
+        color: getPaymentMethodColor(p.paymentMethod, idx)
+      }));
+  });
+
+  readonly stockHealthItems = computed<DonutChartItem[]>(() => {
+    const s = this.summary();
+    if (!s || s.totalProducts <= 0) return [];
+    const low = Math.max(0, s.lowStockCount);
+    const exp = Math.max(0, s.expiringSoonCount ?? 0);
+    const healthy = Math.max(0, s.totalProducts - low - exp);
+    return [
+      { label: 'Healthy Stock', value: healthy, subtitle: 'Above reorder level', color: SEMANTIC_COLORS.positive },
+      { label: 'Low Stock', value: low, subtitle: 'Needs restocking', color: SEMANTIC_COLORS.warning },
+      { label: 'Expiring Soon', value: exp, subtitle: 'Batch expiry check', color: SEMANTIC_COLORS.negative }
+    ].filter((item) => item.value > 0);
+  });
+
+  readonly topProductBars = computed<HBarChartItem[]>(() => {
+    const prods = this.monthlyReport()?.topProducts ?? [];
+    return prods.slice(0, 4).map((p, idx) => ({
+      label: p.productName,
+      value: p.revenue,
+      subLabel: `${p.quantitySold} units sold`,
+      color: pickChartColor(idx)
+    }));
   });
 
   constructor() {
@@ -622,9 +960,19 @@ export class DashboardComponent implements OnInit {
     this.loadDashboard();
   }
 
+  paymentBadgeClass(methodSummary: string): string {
+    const m = methodSummary.toLowerCase();
+    if (m.includes('upi')) return 'badge-indigo';
+    if (m.includes('cash')) return 'badge-teal';
+    if (m.includes('card')) return 'badge-sky';
+    return 'badge-purple';
+  }
+
   loadDashboard(): void {
     this.loading.set(true);
     this.loadError.set(false);
+    const branchId = this.branchFilter();
+
     if (this.auth.hasFeature('ai') && this.auth.hasPermission('inventory.view')) {
       this.api.getAiInsights().subscribe({
         next: (ai) => this.aiInsights.set(ai),
@@ -633,7 +981,18 @@ export class DashboardComponent implements OnInit {
     } else {
       this.aiInsights.set(null);
     }
-    this.api.getDashboard(this.branchFilter()).subscribe({
+
+    if (this.auth.hasPermission('reports.view')) {
+      const now = new Date();
+      this.api.getMonthlyReport(now.getFullYear(), now.getMonth() + 1, branchId).subscribe({
+        next: (rep) => this.monthlyReport.set(rep),
+        error: () => this.monthlyReport.set(null)
+      });
+    } else {
+      this.monthlyReport.set(null);
+    }
+
+    this.api.getDashboard(branchId).subscribe({
       next: (res) => {
         this.summary.set(res);
         this.loading.set(false);
@@ -645,4 +1004,3 @@ export class DashboardComponent implements OnInit {
     });
   }
 }
-

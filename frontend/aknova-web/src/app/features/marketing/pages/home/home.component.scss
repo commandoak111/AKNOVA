@@ -289,6 +289,13 @@
   }
 }
 
+.mini-spark-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin-bottom: 0.75rem;
+}
+
 .bar-list { display: flex; flex-direction: column; gap: 0.65rem; }
 
 .bar-row {
@@ -310,6 +317,9 @@
     height: 100%;
     border-radius: 999px;
     background: $color-purple-600;
+    &.indigo { background: linear-gradient(90deg, #6366f1, #8b5cf6); }
+    &.emerald { background: linear-gradient(90deg, #10b981, #14b8a6); }
+    &.sky { background: linear-gradient(90deg, #0ea5e9, #3b82f6); }
     &.navy { background: $color-navy-700; }
     &.slate { background: $color-text-muted; }
   }

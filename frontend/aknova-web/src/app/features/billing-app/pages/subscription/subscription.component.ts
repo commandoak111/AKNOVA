@@ -10,12 +10,14 @@ import { extractApiError } from '../../../../core/utils/api-error';
 import { CheckoutOrder, SubscriptionPayment, SubscriptionPlan, TenantSubscription } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
 import { ModalComponent } from '../../../../shared/components/modal/modal.component';
+import { RadialGaugeComponent } from '../../../../shared/components/charts/radial-gauge.component';
+import { getQuotaColors } from '../../../../shared/components/charts/chart-palette';
 
 @Component({
   selector: 'app-subscription',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent],
+  imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, RadialGaugeComponent],
   template: `
     <div class="page-head">
       <div>
@@ -66,13 +68,31 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
         </div>
 
         <div class="usage-grid">
-          <div class="usage-box">
-            <small>Active Users</small>
-            <strong>{{ current()!.currentUsers }} / {{ current()!.maxUsers }}</strong>
+          @let userPct = usagePct(current()!.currentUsers, current()!.maxUsers);
+          @let userColors = quotaColors(userPct);
+          <div class="usage-box" [class.usage-danger]="userPct >= 90" [class.usage-warn]="userPct >= 70 && userPct < 90" [class.usage-ok]="userPct < 70">
+            <app-radial-gauge
+              [percentage]="userPct"
+              [size]="88"
+              [strokeWidth]="10"
+              [color]="userColors.color"
+              [accentColor]="userColors.accent"
+              [valueText]="current()!.currentUsers + '/' + current()!.maxUsers"
+              label="Active Users Quota"
+              [subText]="quotaRemaining(current()!.currentUsers, current()!.maxUsers) + ' seat(s) remaining'" />
           </div>
-          <div class="usage-box">
-            <small>Active Products</small>
-            <strong>{{ current()!.currentProducts }} / {{ current()!.maxProducts }}</strong>
+          @let prodPct = usagePct(current()!.currentProducts, current()!.maxProducts);
+          @let prodColors = quotaColors(prodPct);
+          <div class="usage-box" [class.usage-danger]="prodPct >= 90" [class.usage-warn]="prodPct >= 70 && prodPct < 90" [class.usage-ok]="prodPct < 70">
+            <app-radial-gauge
+              [percentage]="prodPct"
+              [size]="88"
+              [strokeWidth]="10"
+              [color]="prodColors.color"
+              [accentColor]="prodColors.accent"
+              [valueText]="current()!.currentProducts + '/' + current()!.maxProducts"
+              label="Active Products Quota"
+              [subText]="quotaRemaining(current()!.currentProducts, current()!.maxProducts) + ' SKU slot(s) left'" />
           </div>
         </div>
       </div>
@@ -193,7 +213,15 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
     .curr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.25rem; h2 { margin: 0.45rem 0 0.2rem; } p { margin: 0; color: #64748b; font-size: 0.9rem; } }
     .curr-price { text-align: right; strong { font-size: 1.8rem; color: #1e3a8a; } span { color: #64748b; font-size: 0.85rem; } }
     .usage-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; @media (max-width: 600px) { grid-template-columns: 1fr; } }
-    .usage-box { padding: 0.85rem 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; small { display: block; color: #64748b; font-size: 0.8rem; } strong { font-size: 1.2rem; color: #0f172a; } }
+    .usage-box {
+      padding: 0.9rem 1rem;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      &.usage-ok { background: linear-gradient(135deg, #ffffff 0%, #ecfdf5 100%); border-color: #a7f3d0; }
+      &.usage-warn { background: linear-gradient(135deg, #ffffff 0%, #fffbeb 100%); border-color: #fde68a; }
+      &.usage-danger { background: linear-gradient(135deg, #ffffff 0%, #fef2f2 100%); border-color: #fecaca; }
+    }
     .plans-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; @media (max-width: 1024px) { grid-template-columns: repeat(2, 1fr); } @media (max-width: 600px) { grid-template-columns: 1fr; } }
     .plan-card { display: flex; flex-direction: column; &.active-plan { border-color: #6d28d9; } h3 { margin: 0 0 0.4rem; } }
     .plan-price { font-size: 1.6rem; font-weight: 800; color: #0f172a; span { font-size: 0.82rem; font-weight: 500; color: #64748b; } }
@@ -230,6 +258,19 @@ export class SubscriptionComponent implements OnInit {
 
   get isOwner(): boolean {
     return this.auth.hasPermission('settings.edit');
+  }
+
+  usagePct(current: number, max: number): number {
+    if (max <= 0) return 0;
+    return Math.min(100, Math.round((current / max) * 100));
+  }
+
+  quotaRemaining(current: number, max: number): number {
+    return Math.max(0, max - current);
+  }
+
+  quotaColors(pct: number): { color: string; accent: string } {
+    return getQuotaColors(pct);
   }
 
   ngOnInit(): void {

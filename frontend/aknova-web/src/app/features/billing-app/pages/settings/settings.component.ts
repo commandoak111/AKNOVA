@@ -137,8 +137,19 @@ type SettingsTab = 'profile' | 'tax' | 'invoicing' | 'pos';
 
               <div class="logo-row">
                 <div class="form-group" style="flex:1">
-                  <label>Logo Image URL (Optional)</label>
-                  <input type="url" class="form-control" formControlName="logoUrl" placeholder="https://..." />
+                  <label>Store Logo (Upload Image or Paste URL)</label>
+                  <div style="display:flex;gap:0.45rem;align-items:center;flex-wrap:wrap">
+                    <input type="text" class="form-control" style="flex:1;min-width:180px" formControlName="logoUrl" placeholder="https://... or upload PNG/JPG" />
+                    @if (canEdit) {
+                      <label class="btn btn-outline btn-sm" style="cursor:pointer;margin:0">
+                        <span>Upload Logo</span>
+                        <input type="file" accept="image/png,image/jpeg,image/webp" hidden (change)="onLogoFileSelected($event)" />
+                      </label>
+                      @if (form.controls.logoUrl.value) {
+                        <button type="button" class="btn btn-ghost btn-sm" (click)="clearLogo()">Remove</button>
+                      }
+                    }
+                  </div>
                 </div>
                 @if (form.controls.logoUrl.value) {
                   <img [src]="form.controls.logoUrl.value" alt="Store logo preview" class="logo-preview" />
@@ -232,8 +243,18 @@ type SettingsTab = 'profile' | 'tax' | 'invoicing' | 'pos';
               </div>
 
               <div class="form-group">
-                <label>Invoice Footer Note</label>
+                <label>Invoice Footer &amp; Return / Exchange Policy Note</label>
                 <textarea rows="3" class="form-control" formControlName="invoiceFooterNote" placeholder="Thank you for your business!"></textarea>
+                @if (canEdit) {
+                  <div style="display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.35rem">
+                    <button type="button" class="btn btn-outline btn-sm" style="font-size:0.72rem;padding:0.18rem 0.55rem" (click)="applyFooterTemplate('Exchange within 7 days with original bill & intact tag. No cash refund.')">
+                      + 7-Day Exchange Policy
+                    </button>
+                    <button type="button" class="btn btn-outline btn-sm" style="font-size:0.72rem;padding:0.18rem 0.55rem" (click)="applyFooterTemplate('Goods once sold will not be taken back or exchanged. Thank you for shopping!')">
+                      + No Return Policy
+                    </button>
+                  </div>
+                }
               </div>
             }
 
@@ -634,5 +655,55 @@ export class BusinessSettingsComponent implements OnInit {
     this.form.controls.shopType.setValue(type);
     this.form.controls.shopType.markAsDirty();
     this.shopProfile.setShopType(type);
+  }
+
+  applyFooterTemplate(text: string): void {
+    this.form.controls.invoiceFooterNote.setValue(text);
+    this.form.controls.invoiceFooterNote.markAsDirty();
+  }
+
+  clearLogo(): void {
+    this.form.controls.logoUrl.setValue('');
+    this.form.controls.logoUrl.markAsDirty();
+  }
+
+  onLogoFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      this.toast.error('Unsupported format', 'Please select a PNG, JPG, or WebP logo image.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 240;
+        const maxH = 120;
+        const ratio = Math.min(1, maxW / img.width, maxH / img.height);
+        const w = Math.max(1, Math.round(img.width * ratio));
+        const h = Math.max(1, Math.round(img.height * ratio));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/webp', 0.86);
+        const finalUrl = dataUrl.startsWith('data:image/webp') ? dataUrl : canvas.toDataURL('image/png');
+        if (finalUrl.length > 44_000) {
+          this.toast.error('Image too large', 'Please pick a simpler or smaller logo file.');
+          return;
+        }
+        this.form.controls.logoUrl.setValue(finalUrl);
+        this.form.controls.logoUrl.markAsDirty();
+        this.toast.success('Logo loaded', 'Click Save Settings to apply your uploaded logo.');
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+    input.value = '';
   }
 }

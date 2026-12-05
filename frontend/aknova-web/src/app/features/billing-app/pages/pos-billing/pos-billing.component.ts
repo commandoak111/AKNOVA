@@ -357,6 +357,8 @@ interface HeldBill {
                     [ngModel]="line.discountAmount"
                     (focus)="selectInputText($event)"
                     (ngModelChange)="setItemDiscount(line.product.id, $event)" />
+                  <button type="button" class="pct-mini-btn" appTooltip="Apply 5% Line Discount" (click)="applyLineDiscountPct(line.product.id, 5)">5%</button>
+                  <button type="button" class="pct-mini-btn" appTooltip="Apply 10% Line Discount" (click)="applyLineDiscountPct(line.product.id, 10)">10%</button>
                 </div>
               </div>
               @if (isLengthUnit(line.product.unit)) {
@@ -402,14 +404,26 @@ interface HeldBill {
           <div class="extras-body">
             <div class="bill-adjustments">
               <div class="form-group">
-                <label>Extra Discount (₹)</label>
+                <div class="disc-lbl-row">
+                  <label>Extra Discount ({{ invoiceDiscountMode() === 'pct' ? '%' : '₹' }})</label>
+                  <div class="disc-mode-seg" role="group" aria-label="Discount mode">
+                    <button type="button" [class.active]="invoiceDiscountMode() === 'flat'" (click)="setInvoiceDiscountMode('flat')">₹</button>
+                    <button type="button" [class.active]="invoiceDiscountMode() === 'pct'" (click)="setInvoiceDiscountMode('pct')">%</button>
+                  </div>
+                </div>
                 <input
                   type="number"
                   min="0"
+                  [max]="invoiceDiscountMode() === 'pct' ? 100 : null"
                   class="form-control"
-                  [ngModel]="invoiceDiscount()"
+                  [ngModel]="invoiceDiscountMode() === 'pct' ? invoiceDiscountPct() : invoiceDiscount()"
                   (focus)="selectInputText($event)"
-                  (ngModelChange)="onInvoiceDiscountChange(+$event || 0)" />
+                  (ngModelChange)="onInvoiceDiscountInput(+$event || 0)" />
+                <div class="cut-chips" style="margin-top:0.25rem">
+                  @for (pct of [5, 10, 15]; track pct) {
+                    <button type="button" (click)="applyQuickBillDiscountPct(pct)">{{ pct }}% off</button>
+                  }
+                </div>
               </div>
               <div class="form-group">
                 <label>Bill Notes (Optional)</label>
@@ -919,11 +933,17 @@ interface HeldBill {
       @if (createdInvoice()) {
         <div class="modal-actions no-print">
           <div class="format-toggle">
-            <button type="button" [class.active]="!thermalPreview()" appTooltip="A4 Full Invoice Format" (click)="thermalPreview.set(false)">
+            <button type="button" [class.active]="receiptFormat() === 'a4'" appTooltip="A4 Full Invoice Format" (click)="receiptFormat.set('a4')">
               <lucide-icon [img]="FileText" [size]="15" />
+              <span>A4</span>
             </button>
-            <button type="button" [class.active]="thermalPreview()" appTooltip="80mm Thermal Receipt Format" (click)="thermalPreview.set(true)">
+            <button type="button" [class.active]="receiptFormat() === '80mm'" appTooltip="80mm Thermal Receipt" (click)="receiptFormat.set('80mm')">
               <lucide-icon [img]="ScrollText" [size]="15" />
+              <span>80mm</span>
+            </button>
+            <button type="button" [class.active]="receiptFormat() === '58mm'" appTooltip="58mm Compact Thermal Receipt" (click)="receiptFormat.set('58mm')">
+              <lucide-icon [img]="ScrollText" [size]="14" />
+              <span>58mm</span>
             </button>
           </div>
           <button type="button" class="btn btn-primary btn-icon" appTooltip="Print Invoice" (click)="printInvoice()">
@@ -945,7 +965,10 @@ interface HeldBill {
             <lucide-icon [img]="CirclePlus" [size]="17" />
           </button>
         </div>
-        <app-invoice-sheet [invoice]="createdInvoice()" [thermalMode]="thermalPreview()" />
+        <app-invoice-sheet
+          [invoice]="createdInvoice()"
+          [thermalMode]="receiptFormat() !== 'a4'"
+          [thermalWidth]="receiptFormat() === '58mm' ? '58mm' : '80mm'" />
       }
     </app-modal>
 
@@ -1345,6 +1368,39 @@ interface HeldBill {
       }
     }
 
+    .pct-mini-btn {
+      border: none;
+      background: #eef2ff;
+      color: #4338ca;
+      border-radius: 4px;
+      padding: 0.08rem 0.28rem;
+      font-size: 0.66rem;
+      font-weight: 700;
+      cursor: pointer;
+      &:hover { background: #4f46e5; color: #fff; }
+    }
+    .disc-lbl-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .disc-mode-seg {
+      display: inline-flex;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      overflow: hidden;
+      button {
+        border: none;
+        background: #fff;
+        color: #475569;
+        padding: 0.08rem 0.42rem;
+        font-size: 0.72rem;
+        font-weight: 700;
+        cursor: pointer;
+        &.active { background: #4f46e5; color: #fff; }
+      }
+    }
     .remove-btn {
       display: inline-flex;
       align-items: center;
@@ -1964,7 +2020,9 @@ export class PosBillingComponent implements OnInit, OnDestroy {
 
   readonly invoiceModalOpen = signal(false);
   readonly createdInvoice = signal<InvoiceDetail | null>(null);
-  readonly thermalPreview = signal(false);
+  readonly receiptFormat = signal<'a4' | '80mm' | '58mm'>('a4');
+  readonly invoiceDiscountMode = signal<'flat' | 'pct'>('flat');
+  readonly invoiceDiscountPct = signal(0);
 
   readonly aiSuggestions = signal<AiPosRecommendation[]>([]);
   readonly pasteOrderModalOpen = signal(false);
@@ -1995,6 +2053,39 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     this.customQty.set(1);
     this.customRate.set(rate);
     this.customTaxRate.set(taxRate);
+  }
+
+  applyLineDiscountPct(productId: string, pct: number): void {
+    const line = this.cart().find((l) => l.product.id === productId);
+    if (!line) return;
+    const gross = line.quantity * this.effectiveUnitPrice(line);
+    const amount = Number(((gross * pct) / 100).toFixed(2));
+    this.setItemDiscount(productId, amount);
+  }
+
+  setInvoiceDiscountMode(mode: 'flat' | 'pct'): void {
+    this.invoiceDiscountMode.set(mode);
+    if (mode === 'pct') {
+      const base = this.totals().netBeforeInv;
+      const pct = base > 0 ? Number(((this.invoiceDiscount() / base) * 100).toFixed(2)) : 0;
+      this.invoiceDiscountPct.set(pct);
+    }
+  }
+
+  onInvoiceDiscountInput(val: number): void {
+    if (this.invoiceDiscountMode() === 'pct') {
+      const clampedPct = Math.max(0, Math.min(100, val));
+      this.invoiceDiscountPct.set(clampedPct);
+      const base = this.totals().netBeforeInv;
+      this.onInvoiceDiscountChange(Number(((base * clampedPct) / 100).toFixed(2)));
+    } else {
+      this.onInvoiceDiscountChange(val);
+    }
+  }
+
+  applyQuickBillDiscountPct(pct: number): void {
+    this.invoiceDiscountMode.set('pct');
+    this.onInvoiceDiscountInput(pct);
   }
 
   applyShowroomNotes(): void {

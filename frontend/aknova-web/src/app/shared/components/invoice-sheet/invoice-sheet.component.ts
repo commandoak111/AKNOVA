@@ -10,7 +10,7 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
   template: `
     @if (invoice) {
       @if (thermalMode) {
-        <div class="invoice-sheet thermal-sheet card">
+        <div class="invoice-sheet thermal-sheet card" [class.thermal-58]="thermalWidth === '58mm'">
           <div class="t-center">
             <strong>{{ invoice.businessName }}</strong>
             <div>{{ invoice.businessAddress }}</div>
@@ -377,9 +377,20 @@ import { InrCurrencyPipe } from '../../pipes/inr-currency.pipe';
       font-size: 0.84rem;
       color: #64748b;
     }
+
+    .thermal-sheet.thermal-58 {
+      max-width: 224px;
+      font-size: 10.5px;
+      padding: 0.65rem 0.5rem;
+      margin-inline: auto;
+      .t-center strong { font-size: 12px; }
+      .t-table th, .t-table td { padding: 2px 1px; font-size: 10px; }
+      .t-grand { font-size: 11.5px; }
+    }
   `]
 })
 export class InvoiceSheetComponent {
   @Input() invoice: InvoiceDetail | null = null;
   @Input() thermalMode = false;
+  @Input() thermalWidth: '80mm' | '58mm' = '80mm';
 }

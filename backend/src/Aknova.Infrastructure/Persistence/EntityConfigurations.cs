@@ -27,7 +27,7 @@ internal static class EntityConfigurations
             b.Property(x => x.Address).HasMaxLength(350).IsRequired();
             b.Property(x => x.Phone).HasMaxLength(25).IsRequired();
             b.Property(x => x.Email).HasMaxLength(180).IsRequired();
-            b.Property(x => x.LogoUrl).HasMaxLength(500);
+            b.Property(x => x.LogoUrl).HasMaxLength(50000);
             b.Property(x => x.Gstin).HasMaxLength(20);
             b.Property(x => x.TaxLabel).HasMaxLength(30).IsRequired();
             b.Property(x => x.DefaultTaxRate).HasPrecision(5, 2);

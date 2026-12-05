@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { LucideAngularModule, Plus, Trash2, PieChart, Wallet } from 'lucide-angular';
+import { LucideAngularModule, Plus, Trash2, PieChart, Wallet, Search, RotateCcw } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
@@ -34,6 +34,31 @@ import { getPaymentMethodColor, pickChartColor } from '../../../../shared/compon
       }
     </div>
 
+    <div class="card filter-bar">
+      <div class="search-wrap">
+        <lucide-icon [img]="Search" [size]="15" class="search-icon" />
+        <input
+          type="text"
+          class="form-control"
+          placeholder="Search description, category, or staff..."
+          [ngModel]="search()"
+          (ngModelChange)="search.set($event)" />
+      </div>
+      <select class="form-control cat-sel" aria-label="Filter category" [ngModel]="filterCategory()" (ngModelChange)="filterCategory.set($event)">
+        <option value="">All Categories</option>
+        @for (cat of categories; track cat) {
+          <option [value]="cat">{{ cat }}</option>
+        }
+      </select>
+      <label class="dt-grp"><span>From</span><input type="date" class="form-control" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)" /></label>
+      <label class="dt-grp"><span>To</span><input type="date" class="form-control" [ngModel]="toDate()" (ngModelChange)="toDate.set($event)" /></label>
+      @if (search() || filterCategory() || fromDate() || toDate()) {
+        <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Reset Filters" (click)="resetFilters()">
+          <lucide-icon [img]="RotateCcw" [size]="14" />
+        </button>
+      }
+    </div>
+
     <div class="kpi-row">
       <div class="card kpi" [class.kpi-danger]="totalExpenses() > 0">
         <small>Total Expenses</small>
@@ -44,12 +69,12 @@ import { getPaymentMethodColor, pickChartColor } from '../../../../shared/compon
         <strong [class.val-neg]="cashExpenses() > 0">{{ cashExpenses() > 0 ? '-' : '' }}{{ cashExpenses() | inr:true }}</strong>
       </div>
       <div class="card kpi kpi-indigo">
-        <small>Entries Logged</small>
-        <strong>{{ expenses().length }}</strong>
+        <small>Entries Shown</small>
+        <strong>{{ visibleExpenses().length }}</strong>
       </div>
     </div>
 
-    @if (!loading() && !loadError() && expenses().length > 0) {
+    @if (!loading() && !loadError() && visibleExpenses().length > 0) {
       <div class="charts-row">
         <div class="card">
           <h2><lucide-icon [img]="PieChart" [size]="17" /> Spend by Category</h2>
@@ -104,7 +129,7 @@ import { getPaymentMethodColor, pickChartColor } from '../../../../shared/compon
               <tr><td colspan="8"><span class="skeleton skeleton-line"></span></td></tr>
             }
           } @else {
-          @for (e of expenses(); track e.id) {
+          @for (e of visibleExpenses(); track e.id) {
             <tr>
               <td>{{ e.expenseDate | date:'dd MMM yyyy' }}</td>
               <td><span class="badge" [class]="categoryBadgeClass(e.category)">{{ e.category }}</span></td>
@@ -170,7 +195,11 @@ import { getPaymentMethodColor, pickChartColor } from '../../../../shared/compon
     </app-modal>
   `,
   styles: [`
-    .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.1rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
+    .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
+    .filter-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; padding: 0.75rem 0.95rem; margin-bottom: 1rem; }
+    .search-wrap { position: relative; flex: 1; min-width: 190px; .search-icon { position: absolute; left: 0.7rem; top: 50%; transform: translateY(-50%); color: #64748b; } input { padding-left: 2.1rem; } }
+    .cat-sel { width: auto; min-width: 145px; }
+    .dt-grp { display: inline-flex; align-items: center; gap: 0.35rem; span { font-size: 0.76rem; font-weight: 600; color: #64748b; } input { width: auto; } }
     .kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.15rem; @media (max-width: 640px) { grid-template-columns: 1fr; } }
     .kpi {
       border-top: 3px solid #cbd5e1;
@@ -221,6 +250,10 @@ export class ExpensesComponent implements OnInit {
   readonly expenses = signal<Expense[]>([]);
   readonly loading = signal(true);
   readonly loadError = signal(false);
+  readonly search = signal('');
+  readonly filterCategory = signal('');
+  readonly fromDate = signal('');
+  readonly toDate = signal('');
   readonly modalOpen = signal(false);
   readonly saving = signal(false);
 
@@ -234,13 +267,34 @@ export class ExpensesComponent implements OnInit {
   readonly Trash2 = Trash2;
   readonly PieChart = PieChart;
   readonly Wallet = Wallet;
+  readonly Search = Search;
+  readonly RotateCcw = RotateCcw;
 
-  readonly totalExpenses = computed(() => this.expenses().reduce((s, e) => s + e.amount, 0));
-  readonly cashExpenses = computed(() => this.expenses().filter((e) => e.paymentMethod === 'Cash').reduce((s, e) => s + e.amount, 0));
+  readonly visibleExpenses = computed(() => {
+    const q = this.search().trim().toLowerCase();
+    const cat = this.filterCategory();
+    const from = this.fromDate();
+    const to = this.toDate();
+    return this.expenses().filter((e) => {
+      if (cat && e.category !== cat) return false;
+      const day = (e.expenseDate || '').slice(0, 10);
+      if (from && day && day < from) return false;
+      if (to && day && day > to) return false;
+      if (!q) return true;
+      return (
+        e.description.toLowerCase().includes(q) ||
+        e.category.toLowerCase().includes(q) ||
+        (e.createdByName?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  });
+
+  readonly totalExpenses = computed(() => this.visibleExpenses().reduce((s, e) => s + e.amount, 0));
+  readonly cashExpenses = computed(() => this.visibleExpenses().filter((e) => e.paymentMethod === 'Cash').reduce((s, e) => s + e.amount, 0));
 
   readonly categoryChartItems = computed<DonutChartItem[]>(() => {
     const grouped = new Map<string, { amount: number; count: number }>();
-    for (const e of this.expenses()) {
+    for (const e of this.visibleExpenses()) {
       const curr = grouped.get(e.category) ?? { amount: 0, count: 0 };
       grouped.set(e.category, { amount: curr.amount + e.amount, count: curr.count + 1 });
     }
@@ -256,7 +310,7 @@ export class ExpensesComponent implements OnInit {
 
   readonly methodChartItems = computed<DonutChartItem[]>(() => {
     const grouped = new Map<string, { amount: number; count: number }>();
-    for (const e of this.expenses()) {
+    for (const e of this.visibleExpenses()) {
       const curr = grouped.get(e.paymentMethod) ?? { amount: 0, count: 0 };
       grouped.set(e.paymentMethod, { amount: curr.amount + e.amount, count: curr.count + 1 });
     }
@@ -267,6 +321,13 @@ export class ExpensesComponent implements OnInit {
       color: getPaymentMethodColor(m, idx)
     }));
   });
+
+  resetFilters(): void {
+    this.search.set('');
+    this.filterCategory.set('');
+    this.fromDate.set('');
+    this.toDate.set('');
+  }
 
   ngOnInit(): void {
     this.initialized = true;

@@ -302,8 +302,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<string>("LogoUrl")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
+                        .HasMaxLength(50000)
+                        .HasColumnType("character varying(50000)");
 
                     b.Property<decimal>("LoyaltyEarnPer100")
                         .HasPrecision(10, 2)

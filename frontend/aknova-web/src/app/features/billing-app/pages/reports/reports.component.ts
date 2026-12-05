@@ -11,7 +11,8 @@ import {
   Building2,
   FileCheck,
   PieChart,
-  Award
+  Award,
+  Printer
 } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
@@ -46,6 +47,9 @@ import { getPaymentMethodColor, pickChartColor } from '../../../../shared/compon
         <p>Inspect net revenue after returns, visual analytics, GST slab split, payment mix, and CA exports.</p>
       </div>
       <div class="head-actions">
+        <button type="button" class="btn btn-outline btn-icon" appTooltip="Print / Save PDF Summary Report" [disabled]="!report()" (click)="printReportSummary()">
+          <lucide-icon [img]="Printer" [size]="17" />
+        </button>
         <button type="button" class="btn btn-primary btn-icon" appTooltip="Export Sales Report CSV" (click)="exportCsv()">
           <lucide-icon [img]="FileSpreadsheet" [size]="17" />
         </button>
@@ -535,6 +539,7 @@ export class ReportsComponent implements OnInit {
   readonly FileCheck = FileCheck;
   readonly PieChart = PieChart;
   readonly Award = Award;
+  readonly Printer = Printer;
 
   private readonly shortDateFmt = new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short' });
 
@@ -745,5 +750,47 @@ export class ReportsComponent implements OnInit {
       next: (blob) => downloadBlob(blob, `aknova-backup-${new Date().toISOString().slice(0, 10)}.json`),
       error: () => this.toast.error('Backup failed', 'Could not download JSON backup.')
     });
+  }
+
+  printReportSummary(): void {
+    const r = this.report();
+    if (!r) return;
+    const win = window.open('', '_blank', 'width=900,height=720');
+    if (!win) {
+      window.print();
+      return;
+    }
+    const fmt = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const netProfit = r.netProfitAfterExpenses ?? r.estimatedProfit;
+    const payRows = (r.paymentBreakdown ?? []).map((p) => `<tr><td>${esc(p.paymentMethod)}</td><td class="num">${p.count}</td><td class="num">${fmt(p.amount)}</td></tr>`).join('');
+    const prodRows = (r.topProducts ?? []).slice(0, 10).map((p) => `<tr><td>${esc(p.productName)}</td><td class="num">${p.quantitySold}</td><td class="num">${fmt(p.revenue)}</td></tr>`).join('');
+    win.document.write(`<!doctype html><html><head><title>Sales Report — ${esc(r.periodLabel)}</title><style>
+      body { font-family: Inter, -apple-system, sans-serif; color: #0f172a; padding: 24px; max-width: 820px; margin: 0 auto; }
+      h1 { margin: 0 0 4px; font-size: 20px; } p.sub { margin: 0 0 18px; color: #64748b; font-size: 13px; }
+      .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
+      .box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; }
+      .box small { display: block; color: #64748b; font-size: 11px; } .box strong { font-size: 16px; }
+      .neg { color: #dc2626; } .pos { color: #059669; }
+      h2 { font-size: 14px; margin: 18px 0 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+      table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      th, td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+      th.num, td.num { text-align: right; }
+    </style></head><body>
+      <h1>Sales &amp; Profit Summary — ${esc(r.periodLabel)}</h1>
+      <p class="sub">${esc(this.auth.user()?.businessName || 'Workspace')} • Generated ${new Date().toLocaleString('en-IN')}</p>
+      <div class="grid">
+        <div class="box"><small>Net Revenue</small><strong>${fmt(r.netRevenue)}</strong></div>
+        <div class="box"><small>Tax Collected</small><strong>${fmt(r.totalTax)}</strong></div>
+        <div class="box"><small>Store Expenses</small><strong class="${(r.totalExpenses ?? 0) > 0 ? 'neg' : ''}">${fmt(r.totalExpenses ?? 0)}</strong></div>
+        <div class="box"><small>Net Profit</small><strong class="${netProfit < 0 ? 'neg' : 'pos'}">${fmt(netProfit)}</strong></div>
+      </div>
+      <h2>Payment Methods Mix</h2>
+      <table><thead><tr><th>Method</th><th class="num">Txns</th><th class="num">Amount</th></tr></thead><tbody>${payRows || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
+      <h2>Top Products</h2>
+      <table><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Revenue</th></tr></thead><tbody>${prodRows || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
+      <script>window.onload=function(){window.print();};</script>
+    </body></html>`);
+    win.document.close();
   }
 }

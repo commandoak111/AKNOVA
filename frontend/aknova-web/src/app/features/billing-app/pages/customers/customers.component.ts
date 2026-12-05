@@ -251,6 +251,14 @@ import { UpiQrComponent } from '../../../../shared/components/upi-qr/upi-qr.comp
         </div>
         <app-invoice-sheet [invoice]="selectedInvoice()" [thermalMode]="thermalPreview()" />
       } @else {
+        @if (historyInvoices().length > 0 && historyCustomer()) {
+          <div style="display:flex;justify-content:flex-end;margin-bottom:0.65rem">
+            <button type="button" class="btn btn-outline btn-sm" (click)="printCustomerStatement()">
+              <lucide-icon [img]="Printer" [size]="14" />
+              <span>Print / PDF Khata Statement</span>
+            </button>
+          </div>
+        }
         <div class="table-wrapper">
           <table class="data-table">
             <thead>
@@ -538,6 +546,48 @@ export class CustomersComponent implements OnInit {
 
   printSheet(): void {
     window.print();
+  }
+
+  printCustomerStatement(): void {
+    const cust = this.historyCustomer();
+    const list = this.historyInvoices();
+    if (!cust) return;
+    const win = window.open('', '_blank', 'width=860,height=700');
+    if (!win) {
+      window.print();
+      return;
+    }
+    const fmt = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const rows = list.map((inv) => `<tr>
+      <td><strong>${esc(inv.invoiceNumber)}</strong></td>
+      <td>${new Date(inv.invoiceDate).toLocaleDateString('en-IN')}</td>
+      <td>${esc(inv.status)}</td>
+      <td class="num">${fmt(inv.grandTotal)}</td>
+      <td class="num">${fmt(inv.paidAmount)}</td>
+      <td class="num" style="color:${inv.dueAmount > 0 ? '#dc2626' : '#059669'};font-weight:700">${fmt(inv.dueAmount)}</td>
+    </tr>`).join('');
+    win.document.write(`<!doctype html><html><head><title>Customer Statement — ${esc(cust.name)}</title><style>
+      body { font-family: Inter, -apple-system, sans-serif; color: #0f172a; padding: 24px; max-width: 800px; margin: 0 auto; }
+      h1 { margin: 0 0 4px; font-size: 20px; } p.sub { margin: 0 0 16px; color: #64748b; font-size: 13px; }
+      .summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+      .box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; }
+      .box small { display: block; color: #64748b; font-size: 11px; } .box strong { font-size: 16px; }
+      table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      th, td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+      th.num, td.num { text-align: right; }
+    </style></head><body>
+      <h1>Customer Ledger / Khata Statement</h1>
+      <p class="sub">${esc(cust.name)} (${esc(cust.phone)}) • Generated ${new Date().toLocaleString('en-IN')}</p>
+      <div class="summary">
+        <div class="box"><small>Total Invoices</small><strong>${cust.invoiceCount}</strong></div>
+        <div class="box"><small>Total Billed</small><strong>${fmt(cust.totalSpent)}</strong></div>
+        <div class="box"><small>Pending Balance Due</small><strong style="color:${cust.pendingDue > 0 ? '#dc2626' : '#059669'}">${fmt(cust.pendingDue)}</strong></div>
+      </div>
+      <table><thead><tr><th>Invoice #</th><th>Date</th><th>Status</th><th class="num">Total</th><th class="num">Paid</th><th class="num">Due</th></tr></thead><tbody>${rows}</tbody></table>
+      <script>window.onload=function(){window.print();};</script>
+    </body></html>`);
+    win.document.close();
   }
 
   shareOnWhatsApp(invoice: InvoiceDetail): void {

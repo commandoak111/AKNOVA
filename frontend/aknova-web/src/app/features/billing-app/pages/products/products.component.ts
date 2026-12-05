@@ -1,6 +1,6 @@
 import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, RotateCcw, RefreshCw, Sparkles, Barcode, Printer, Layers, Trash2 } from 'lucide-angular';
+import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, RotateCcw, RefreshCw, Sparkles, Barcode, Printer, Layers, Trash2, Copy } from 'lucide-angular';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
@@ -39,6 +39,9 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           </button>
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Load Industry Starter Catalog Pack" (click)="openStarterModal()">
             <lucide-icon [img]="Sparkles" [size]="17" />
+          </button>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Export Products Catalog CSV" (click)="exportProductsCsv()">
+            <lucide-icon [img]="FileDown" [size]="17" />
           </button>
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Import Products from CSV" (click)="openImportModal()">
             <lucide-icon [img]="FileUp" [size]="17" />
@@ -181,6 +184,9 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                       </button>
                       <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="View FEFO Batch Lots" (click)="openBatches(p)">
                         <lucide-icon [img]="Layers" [size]="15" />
+                      </button>
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Clone / Duplicate Product" (click)="cloneProduct(p)">
+                        <lucide-icon [img]="Copy" [size]="15" />
                       </button>
                       <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Edit Product" (click)="openEdit(p)">
                         <lucide-icon [img]="Pencil" [size]="15" />
@@ -991,6 +997,7 @@ export class ProductsComponent implements OnInit {
   readonly Printer = Printer;
   readonly Layers = Layers;
   readonly Trash2 = Trash2;
+  readonly Copy = Copy;
 
   get canEdit(): boolean {
     return this.auth.hasPermission('products.edit');
@@ -1287,6 +1294,54 @@ export class ProductsComponent implements OnInit {
       isActive: true
     });
     this.modalOpen.set(true);
+  }
+
+  cloneProduct(p: Product): void {
+    this.editingId.set(null);
+    this.form.reset({
+      categoryId: p.categoryId,
+      name: `${p.name} (Copy)`,
+      sku: '',
+      barcode: '',
+      hsnSacCode: p.hsnSacCode || '',
+      unit: p.unit,
+      costPrice: p.costPrice,
+      sellingPrice: p.sellingPrice,
+      wholesalePrice: p.wholesalePrice ?? null,
+      wholesaleMinQty: p.wholesaleMinQty ?? null,
+      variantLabel: p.variantLabel || '',
+      bulkUnitName: p.bulkUnitName || '',
+      unitsPerBulk: p.unitsPerBulk ?? null,
+      taxRate: p.taxRate,
+      initialStock: 0,
+      reorderLevel: p.reorderLevel,
+      batchNumber: '',
+      expiryDate: '',
+      isActive: true
+    });
+    this.modalOpen.set(true);
+  }
+
+  exportProductsCsv(): void {
+    const list = this.visibleProducts();
+    if (list.length === 0) {
+      this.toast.info('Nothing to export', 'No products match the current filter.');
+      return;
+    }
+    const esc = (v: unknown) => {
+      const s = String(v ?? '');
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const header = ['Name', 'Category', 'SKU', 'Barcode', 'HSN/SAC', 'Unit', 'CostPrice', 'SellingPrice', 'TaxRate', 'Stock', 'ReorderLevel', 'Variant', 'WholesalePrice'];
+    const rows = list.map((p) =>
+      [p.name, p.categoryName, p.sku ?? '', p.barcode ?? '', p.hsnSacCode ?? '', p.unit, p.costPrice, p.sellingPrice, p.taxRate, p.currentStock, p.reorderLevel, p.variantLabel ?? '', p.wholesalePrice ?? '']
+        .map(esc)
+        .join(',')
+    );
+    const csv = [header.join(','), ...rows].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    downloadBlob(blob, `aknova-products-${new Date().toISOString().slice(0, 10)}.csv`);
   }
 
   openEdit(p: Product): void {

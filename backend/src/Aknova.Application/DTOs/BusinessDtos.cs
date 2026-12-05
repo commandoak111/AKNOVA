@@ -39,7 +39,7 @@ public sealed record UpdateBusinessSettingsRequest(
     [Required, MaxLength(350)] string Address,
     [Required, MaxLength(25)] string Phone,
     [Required, EmailAddress, MaxLength(180)] string Email,
-    [MaxLength(500)] string? LogoUrl,
+    [MaxLength(50000)] string? LogoUrl,
     bool IsGstRegistered,
     bool IsTaxInclusive,
     [MaxLength(20)] string? Gstin,

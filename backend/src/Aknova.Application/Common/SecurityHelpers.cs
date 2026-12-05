@@ -68,6 +68,16 @@ internal static class UrlValidationHelper
         if (string.IsNullOrWhiteSpace(url)) return null;
         var trimmed = url.Trim();
 
+        // Allow safe raster data URIs (PNG/JPEG/WebP, never SVG) for direct logo uploads
+        if (trimmed.StartsWith("data:image/png;base64,", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("data:image/jpeg;base64,", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("data:image/webp;base64,", StringComparison.OrdinalIgnoreCase))
+        {
+            if (trimmed.Length > 45_000)
+                throw new Domain.Exceptions.DomainException("Uploaded logo image is too large. Please use a smaller image.");
+            return trimmed;
+        }
+
         // Allow safe root-relative asset paths (e.g. /assets/logo.png), reject protocol-relative //evil.com
         if (trimmed.StartsWith('/') && !trimmed.StartsWith("//", StringComparison.Ordinal))
         {
@@ -80,7 +90,7 @@ internal static class UrlValidationHelper
             return trimmed;
         }
 
-        throw new Domain.Exceptions.DomainException("Logo URL must be a valid http(s) URL or relative path.");
+        throw new Domain.Exceptions.DomainException("Logo URL must be a valid http(s) URL, relative path, or uploaded PNG/JPEG/WebP image.");
     }
 }
 

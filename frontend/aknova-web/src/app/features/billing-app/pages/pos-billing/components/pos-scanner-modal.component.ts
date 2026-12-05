@@ -1,10 +1,11 @@
-import { Component, ElementRef, OnDestroy, ViewChild, effect, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, NgZone, OnDestroy, ViewChild, effect, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ModalComponent } from '../../../../../shared/components/modal/modal.component';
 
 @Component({
   selector: 'app-pos-scanner-modal',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, ModalComponent],
   template: `
     <app-modal
@@ -25,9 +26,10 @@ import { ModalComponent } from '../../../../../shared/components/modal/modal.com
           </div>
         }
         <div class="form-group" style="margin-bottom:0">
-          <label>Manual Barcode / SKU Entry</label>
+          <label for="manual-barcode-input">Manual Barcode / SKU Entry</label>
           <div style="display:flex;gap:0.5rem">
             <input
+              id="manual-barcode-input"
               type="text"
               class="form-control"
               placeholder="Scan or type barcode..."
@@ -48,6 +50,7 @@ import { ModalComponent } from '../../../../../shared/components/modal/modal.com
   `]
 })
 export class PosScannerModalComponent implements OnDestroy {
+  private readonly ngZone = inject(NgZone);
   readonly open = input.required<boolean>();
   readonly closed = output<void>();
   readonly codeScanned = output<string>();
@@ -134,21 +137,23 @@ export class PosScannerModalComponent implements OnDestroy {
     let lastCode = '';
     let lastScannedAt = 0;
 
-    this.barcodePollTimer = setInterval(async () => {
-      if (videoEl.readyState < 2) return;
-      try {
-        const codes = await detector.detect(videoEl);
-        const raw = codes[0]?.rawValue?.trim();
-        if (!raw) return;
-        const now = Date.now();
-        if (raw === lastCode && now - lastScannedAt < 1200) return;
-        lastCode = raw;
-        lastScannedAt = now;
-        this.codeScanned.emit(raw);
-      } catch {
-        // Ignore transient decode frame failures
-      }
-    }, 260);
+    this.ngZone.runOutsideAngular(() => {
+      this.barcodePollTimer = setInterval(async () => {
+        if (videoEl.readyState < 2) return;
+        try {
+          const codes = await detector.detect(videoEl);
+          const raw = codes[0]?.rawValue?.trim();
+          if (!raw) return;
+          const now = Date.now();
+          if (raw === lastCode && now - lastScannedAt < 1200) return;
+          lastCode = raw;
+          lastScannedAt = now;
+          this.ngZone.run(() => this.codeScanned.emit(raw));
+        } catch {
+          // Ignore transient decode frame failures
+        }
+      }, 260);
+    });
   }
 
   private stopCameraStream(): void {

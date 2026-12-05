@@ -8,7 +8,10 @@ namespace Aknova.API.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public sealed class AuthController(IAuthService authService) : ControllerBase
+public sealed class AuthController(
+    IAuthService authService,
+    IConfiguration configuration,
+    IWebHostEnvironment environment) : ControllerBase
 {
     private const string RefreshCookieName = "aknova_refresh_token";
 
@@ -22,7 +25,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     {
         var result = await authService.RegisterBusinessAsync(request, ct);
         SetRefreshCookie(result.RefreshToken);
-        return CreatedAtAction(nameof(Me), result);
+        return CreatedAtAction(nameof(Me), result with { RefreshToken = null });
     }
 
     [HttpPost("login")]
@@ -35,7 +38,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     {
         var result = await authService.LoginAsync(request, ct);
         SetRefreshCookie(result.RefreshToken);
-        return Ok(result);
+        return Ok(result with { RefreshToken = null });
     }
 
     [HttpPost("demo-login")]
@@ -44,9 +47,14 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<AuthResponse>> DemoLogin(CancellationToken ct)
     {
+        if (!configuration.GetValue("Features:EnableDemoLogin", environment.IsDevelopment()))
+        {
+            return NotFound(new { message = "Demo login is disabled in this environment." });
+        }
+
         var result = await authService.DemoLoginAsync(ct);
         SetRefreshCookie(result.RefreshToken);
-        return Ok(result);
+        return Ok(result with { RefreshToken = null });
     }
 
     [HttpGet("me")]
@@ -60,6 +68,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
 
     [HttpPost("change-password")]
     [Authorize]
+    [EnableRateLimiting("auth-strict")]
     [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<AuthResponse>> ChangePassword(
         [FromBody] ChangeOwnPasswordRequest request,
@@ -67,11 +76,12 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     {
         var result = await authService.ChangeOwnPasswordAsync(request, ct);
         SetRefreshCookie(result.RefreshToken);
-        return Ok(result);
+        return Ok(result with { RefreshToken = null });
     }
 
     [HttpPost("set-pin")]
     [Authorize]
+    [EnableRateLimiting("auth-strict")]
     public async Task<IActionResult> SetCounterPin([FromBody] SetCounterPinRequest request, CancellationToken ct)
     {
         await authService.SetOwnCounterPinAsync(request, ct);
@@ -88,7 +98,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     {
         var result = await authService.QuickSwitchCounterAsync(request, ct);
         SetRefreshCookie(result.RefreshToken);
-        return Ok(result);
+        return Ok(result with { RefreshToken = null });
     }
 
     [HttpPost("forgot-password")]
@@ -110,7 +120,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     {
         var result = await authService.ResetPasswordAsync(request, ct);
         SetRefreshCookie(result.RefreshToken);
-        return Ok(result);
+        return Ok(result with { RefreshToken = null });
     }
 
     [HttpPost("refresh")]
@@ -126,7 +136,7 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
             : Request.Cookies[RefreshCookieName];
         var result = await authService.RefreshSessionAsync(token ?? string.Empty, ct);
         SetRefreshCookie(result.RefreshToken);
-        return Ok(result);
+        return Ok(result with { RefreshToken = null });
     }
 
     [HttpPost("logout")]
@@ -139,17 +149,19 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
             ? request.RefreshToken
             : Request.Cookies[RefreshCookieName];
         await authService.LogoutAsync(token, ct);
-        Response.Cookies.Delete(RefreshCookieName);
+        Response.Cookies.Delete(RefreshCookieName, BuildCookieOptions(expires: null));
         return NoContent();
     }
 
     [HttpPost("resend-verification")]
     [Authorize]
+    [EnableRateLimiting("auth-strict")]
     public async Task<ActionResult<VerificationCodeResponse>> ResendVerification(CancellationToken ct)
         => Ok(await authService.ResendVerificationAsync(ct));
 
     [HttpPost("verify-email")]
     [Authorize]
+    [EnableRateLimiting("auth-strict")]
     public async Task<ActionResult<UserProfileDto>> VerifyEmail(
         [FromBody] VerifyEmailRequest request,
         CancellationToken ct)
@@ -158,14 +170,16 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     private void SetRefreshCookie(string? refreshToken)
     {
         if (string.IsNullOrWhiteSpace(refreshToken)) return;
-        Response.Cookies.Append(RefreshCookieName, refreshToken, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = Request.IsHttps,
-            SameSite = SameSiteMode.Lax,
-            Expires = DateTimeOffset.UtcNow.AddDays(14),
-            Path = "/api/auth"
-        });
+        Response.Cookies.Append(RefreshCookieName, refreshToken, BuildCookieOptions(DateTimeOffset.UtcNow.AddDays(14)));
     }
+
+    private CookieOptions BuildCookieOptions(DateTimeOffset? expires) => new()
+    {
+        HttpOnly = true,
+        Secure = Request.IsHttps,
+        SameSite = Request.IsHttps ? SameSiteMode.None : SameSiteMode.Lax,
+        Expires = expires,
+        Path = "/api/auth"
+    };
 }
 

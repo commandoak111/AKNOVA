@@ -90,11 +90,23 @@ public sealed class TenantUserService(
             .FirstOrDefaultAsync(u => u.Id == id && u.BusinessId == businessId, ct)
             ?? throw new NotFoundException("User not found in your business.");
 
-        var invoiceAgg = await db.Invoices
+        var invoiceQuery = db.Invoices
             .AsNoTracking()
-            .Where(i => i.CreatedByUserId == id && i.Status != InvoiceStatus.Cancelled)
-            .Select(i => new { i.Id, i.InvoiceNumber, i.InvoiceDate, i.GrandTotal, i.ReturnedAmount, i.Status })
+            .Where(i => i.CreatedByUserId == id && i.Status != InvoiceStatus.Cancelled);
+
+        var invoiceStats = await invoiceQuery
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Count = g.Count(),
+                Volume = g.Sum(i => i.GrandTotal - i.ReturnedAmount)
+            })
+            .FirstOrDefaultAsync(ct);
+
+        var recentInvoices = await invoiceQuery
             .OrderByDescending(i => i.InvoiceDate)
+            .Take(10)
+            .Select(i => new StaffRecentInvoiceDto(i.Id, i.InvoiceNumber, i.InvoiceDate, i.GrandTotal, i.Status.ToString()))
             .ToListAsync(ct);
 
         var shiftCount = await db.ShiftCloses
@@ -110,17 +122,13 @@ public sealed class TenantUserService(
             .ToListAsync(ct);
 
         var roleName = user.UserRoles.Select(ur => ur.Role.Name).FirstOrDefault() ?? RoleNames.Cashier;
-        var recentInvoices = invoiceAgg
-            .Take(10)
-            .Select(i => new StaffRecentInvoiceDto(i.Id, i.InvoiceNumber, i.InvoiceDate, i.GrandTotal, i.Status.ToString()))
-            .ToList();
 
         return new StaffActivitySummaryDto(
             user.Id,
             user.FullName,
             roleName,
-            invoiceAgg.Count,
-            invoiceAgg.Sum(i => Math.Max(0m, i.GrandTotal - i.ReturnedAmount)),
+            invoiceStats?.Count ?? 0,
+            Math.Max(0m, invoiceStats?.Volume ?? 0m),
             shiftCount,
             recentInvoices,
             recentShifts);
@@ -371,13 +379,16 @@ public interface ITenantSubscriptionService
     Task<CheckoutOrderDto> CreateCheckoutAsync(CreateCheckoutRequest request, CancellationToken ct = default);
     Task<TenantSubscriptionDto> VerifyPaymentAsync(VerifySubscriptionPaymentRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<SubscriptionPaymentDto>> GetPaymentsAsync(CancellationToken ct = default);
+    Task<object> ProcessRazorpayWebhookAsync(string rawBody, string? providedSignature, CancellationToken ct = default);
 }
 
 public sealed class TenantSubscriptionService(
     IAppDbContext db,
     ITenantContext tenantContext,
     IAuditService auditService,
-    IPaymentGatewaySettings? gateway = null) : ITenantSubscriptionService
+    IPaymentGatewaySettings? gateway = null,
+    IRazorpayOrderGateway? razorpayOrderGateway = null,
+    IRealtimeEventBus? eventBus = null) : ITenantSubscriptionService
 {
     public async Task<TenantSubscriptionDto> GetCurrentAsync(CancellationToken ct = default)
     {
@@ -491,7 +502,7 @@ public sealed class TenantSubscriptionService(
         var keyId = gateway?.RazorpayKeyId;
         var keySecret = gateway?.RazorpayKeySecret;
         var useGateway = !string.IsNullOrWhiteSpace(keyId) && !string.IsNullOrWhiteSpace(keySecret) && plan.MonthlyPrice > 0m;
-        var allowSandbox = gateway?.AllowSandboxCheckout ?? true;
+        var allowSandbox = gateway?.AllowSandboxCheckout ?? false;
         if (!useGateway && !allowSandbox && plan.MonthlyPrice > 0m)
         {
             throw new DomainException("Online payment gateway is not configured. Please contact AKNOVA support to renew or upgrade.");
@@ -499,7 +510,9 @@ public sealed class TenantSubscriptionService(
 
         var provider = useGateway ? "Razorpay" : "SandboxCheckout";
         var orderId = useGateway
-            ? await CreateRazorpayOrderAsync(keyId!, keySecret!, plan, ct)
+            ? await (razorpayOrderGateway is not null
+                ? razorpayOrderGateway.CreateOrderAsync(keyId!, keySecret!, plan.Code, plan.MonthlyPrice, ct)
+                : CreateRazorpayOrderFallbackAsync(keyId!, keySecret!, plan, ct))
             : $"ord_{Guid.NewGuid():N}"[..18];
 
         db.SubscriptionPayments.Add(new SubscriptionPayment
@@ -518,15 +531,23 @@ public sealed class TenantSubscriptionService(
         return new CheckoutOrderDto(orderId, plan.Code, plan.Name, plan.MonthlyPrice, "INR", provider, useGateway ? keyId : null, useGateway);
     }
 
-    private static async Task<string> CreateRazorpayOrderAsync(
+    private static readonly HttpClient FallbackRazorpayClient = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(15)
+    };
+
+    private static async Task<string> CreateRazorpayOrderFallbackAsync(
         string keyId,
         string keySecret,
         SubscriptionPlan plan,
         CancellationToken ct)
     {
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         var authBytes = System.Text.Encoding.ASCII.GetBytes($"{keyId}:{keySecret}");
-        client.DefaultRequestHeaders.Authorization =
+        using var requestMessage = new HttpRequestMessage(HttpMethod.Post, "https://api.razorpay.com/v1/orders");
+        requestMessage.Headers.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", Convert.ToBase64String(authBytes));
 
         var amountPaise = (long)Math.Round(plan.MonthlyPrice * 100m, MidpointRounding.AwayFromZero);
@@ -537,8 +558,8 @@ public sealed class TenantSubscriptionService(
             receipt = $"aknova_{plan.Code}_{Guid.NewGuid():N}"[..32]
         });
 
-        using var content = new StringContent(payload, System.Text.Encoding.UTF8, "application/json");
-        using var response = await client.PostAsync("https://api.razorpay.com/v1/orders", content, ct);
+        requestMessage.Content = new StringContent(payload, System.Text.Encoding.UTF8, "application/json");
+        using var response = await FallbackRazorpayClient.SendAsync(requestMessage, ct);
         if (!response.IsSuccessStatusCode)
         {
             throw new DomainException("Could not initialize Razorpay checkout order. Please try again shortly.", 502);
@@ -558,12 +579,15 @@ public sealed class TenantSubscriptionService(
     public async Task<TenantSubscriptionDto> VerifyPaymentAsync(VerifySubscriptionPaymentRequest request, CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
         var order = await db.SubscriptionPayments
             .FirstOrDefaultAsync(p => p.BusinessId == businessId && p.ProviderOrderId == request.OrderId.Trim(), ct)
             ?? throw new NotFoundException("Subscription checkout order not found.");
 
         if (order.Status == "Paid")
         {
+            await tx.CommitAsync(ct);
             return await GetCurrentAsync(ct);
         }
 
@@ -594,6 +618,7 @@ public sealed class TenantSubscriptionService(
             {
                 order.Status = "Failed";
                 await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
                 throw new DomainException("Invalid payment signature.");
             }
         }
@@ -605,11 +630,126 @@ public sealed class TenantSubscriptionService(
         var plan = await db.SubscriptionPlans.FirstOrDefaultAsync(p => p.Code == order.PlanCode, ct)
             ?? throw new NotFoundException("Requested subscription plan not found.");
 
-        await ActivatePlanInternalAsync(businessId, plan, ct);
+        var result = await ActivatePlanInternalAsync(businessId, plan, ct);
         await auditService.LogAsync("SubscriptionPaymentVerified", nameof(SubscriptionPayment), order.Id.ToString(),
             null, new { order.PlanCode, order.Amount, order.ProviderOrderId, order.ProviderPaymentId }, businessId, ct);
+        await tx.CommitAsync(ct);
 
-        return await GetCurrentAsync(ct);
+        return result;
+    }
+
+    public async Task<object> ProcessRazorpayWebhookAsync(string rawBody, string? providedSignature, CancellationToken ct = default)
+    {
+        var secret = gateway?.RazorpayWebhookSecret;
+        if (string.IsNullOrWhiteSpace(secret))
+        {
+            throw new DomainException("Razorpay webhook secret is not configured.", 503);
+        }
+
+        if (string.IsNullOrWhiteSpace(providedSignature))
+        {
+            throw new UnauthorizedAppException("Missing Razorpay webhook signature.");
+        }
+
+        var computedBytes = System.Security.Cryptography.HMACSHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(secret),
+            System.Text.Encoding.UTF8.GetBytes(rawBody));
+        var computedHex = Convert.ToHexString(computedBytes).ToLowerInvariant();
+
+        if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                System.Text.Encoding.UTF8.GetBytes(computedHex),
+                System.Text.Encoding.UTF8.GetBytes(providedSignature.Trim().ToLowerInvariant())))
+        {
+            throw new UnauthorizedAppException("Invalid Razorpay webhook signature.");
+        }
+
+        using var doc = JsonDocument.Parse(rawBody);
+        var root = doc.RootElement;
+        var eventName = root.TryGetProperty("event", out var evtEl) ? evtEl.GetString() : null;
+        if (!string.Equals(eventName, "payment.captured", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(eventName, "order.paid", StringComparison.OrdinalIgnoreCase))
+        {
+            return new { ignored = true, eventName };
+        }
+
+        if (!root.TryGetProperty("payload", out var payloadEl) ||
+            !payloadEl.TryGetProperty("payment", out var payWrap) ||
+            !payWrap.TryGetProperty("entity", out var payEntity))
+        {
+            return new { ignored = true };
+        }
+
+        var orderId = payEntity.TryGetProperty("order_id", out var oidEl) ? oidEl.GetString() : null;
+        var paymentId = payEntity.TryGetProperty("id", out var pidEl) ? pidEl.GetString() : null;
+        if (string.IsNullOrWhiteSpace(orderId))
+        {
+            return new { ignored = true };
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        var subPayment = await db.SubscriptionPayments
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(p => p.ProviderOrderId == orderId, ct);
+
+        if (subPayment is null)
+        {
+            return new { ignored = true, orderId };
+        }
+
+        var expectedPaise = (long)Math.Round(subPayment.Amount * 100m, MidpointRounding.AwayFromZero);
+        var paidPaise = payEntity.TryGetProperty("amount", out var amtEl) && amtEl.TryGetInt64(out var parsedAmt) ? parsedAmt : -1L;
+        var paidCurrency = payEntity.TryGetProperty("currency", out var curEl) ? curEl.GetString() : null;
+        if (paidPaise < expectedPaise || !string.Equals(paidCurrency, subPayment.Currency, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainException("Webhook payment amount or currency mismatch.", 400);
+        }
+
+        if (!string.Equals(subPayment.Status, "Paid", StringComparison.OrdinalIgnoreCase))
+        {
+            subPayment.Status = "Paid";
+            subPayment.ProviderPaymentId = paymentId;
+            subPayment.PaidAt = DateTime.UtcNow;
+
+            var plan = await db.SubscriptionPlans.FirstOrDefaultAsync(p => p.Code == subPayment.PlanCode, ct);
+            if (plan is not null)
+            {
+                var sub = await db.Subscriptions
+                    .IgnoreQueryFilters()
+                    .OrderByDescending(s => s.CreatedAt)
+                    .FirstOrDefaultAsync(s => s.BusinessId == subPayment.BusinessId, ct);
+
+                if (sub is not null)
+                {
+                    sub.PlanId = plan.Id;
+                    sub.Status = SubscriptionStatus.Active;
+                    sub.StartDate = DateTime.UtcNow;
+                    sub.EndDate = DateTime.UtcNow.AddMonths(1);
+                    sub.AmountPaid = plan.MonthlyPrice;
+                }
+                else
+                {
+                    db.Subscriptions.Add(new Subscription
+                    {
+                        BusinessId = subPayment.BusinessId,
+                        PlanId = plan.Id,
+                        Status = SubscriptionStatus.Active,
+                        StartDate = DateTime.UtcNow,
+                        EndDate = DateTime.UtcNow.AddMonths(1),
+                        AmountPaid = plan.MonthlyPrice,
+                        AutoRenew = true
+                    });
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+            await auditService.LogAsync("SubscriptionActivatedViaWebhook", nameof(SubscriptionPayment), subPayment.Id.ToString(),
+                null, new { subPayment.PlanCode, orderId, paymentId }, subPayment.BusinessId, ct);
+            await tx.CommitAsync(ct);
+            eventBus?.Publish(subPayment.BusinessId, "subscription.updated", new { subPayment.PlanCode, Status = "Active" });
+        }
+
+        return new { received = true, orderId };
     }
 
     public async Task<IReadOnlyList<SubscriptionPaymentDto>> GetPaymentsAsync(CancellationToken ct = default)

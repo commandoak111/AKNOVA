@@ -65,7 +65,14 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       } @else {
         <div class="branches-grid">
           @for (b of branches(); track b.id) {
-            <div class="card branch-card" [class.selected]="selectedBranch()?.id === b.id" (click)="selectBranch(b)">
+            <div
+              class="card branch-card"
+              role="button"
+              tabindex="0"
+              [class.selected]="selectedBranch()?.id === b.id"
+              (click)="selectBranch(b)"
+              (keydown.enter)="selectBranch(b)"
+              (keydown.space)="$event.preventDefault(); selectBranch(b)">
               <div class="branch-top">
                 <div>
                   <span class="badge badge-navy">{{ b.code }}</span>

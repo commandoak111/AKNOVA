@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Building2, CreditCard, LucideAngularModule, Package, PackagePlus, Pencil, Save, Trash2 } from 'lucide-angular';
@@ -17,6 +17,7 @@ type AdminConfigTab = 'brand' | 'packages';
 @Component({
   selector: 'app-admin-config',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
@@ -28,6 +29,16 @@ type AdminConfigTab = 'brand' | 'packages';
         <lucide-icon [img]="CreditCard" [size]="17" />
       </a>
     </div>
+
+    @if (loadError()) {
+      <div class="card load-error-card" style="margin-bottom: 1rem;">
+        <div>
+          <strong>Could not load site configuration</strong>
+          <small>The server took too long or returned an error. Please retry.</small>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" (click)="loadAll()">Retry</button>
+      </div>
+    }
 
     <div class="app-tabs" role="tablist" aria-label="Site settings sections">
       <button
@@ -189,6 +200,8 @@ export class AdminConfigComponent implements OnInit {
 
   readonly activeTab = signal<AdminConfigTab>('brand');
   readonly packages = signal<WebsitePackageConfig[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
   readonly savingBrand = signal(false);
   readonly pkgModalOpen = signal(false);
   readonly editingPkgId = signal<string | null>(null);
@@ -232,8 +245,22 @@ export class AdminConfigComponent implements OnInit {
   }
 
   loadAll(): void {
-    this.adminApi.getPlatformConfig().subscribe((cfg) => this.brandForm.reset(cfg));
-    this.adminApi.getWebsitePackages().subscribe((list) => this.packages.set(list));
+    this.loading.set(true);
+    this.loadError.set(false);
+    this.adminApi.getPlatformConfig().subscribe({
+      next: (cfg) => {
+        this.brandForm.reset(cfg);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
+    this.adminApi.getWebsitePackages().subscribe({
+      next: (list) => this.packages.set(list),
+      error: () => this.loadError.set(true)
+    });
   }
 
   saveBrand(): void {

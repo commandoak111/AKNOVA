@@ -17,11 +17,29 @@ export class RealtimeSyncService implements OnDestroy {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private activeBizId: string | null = null;
   private activeToken: string | null = null;
+  private retryAttempt = 0;
 
   readonly connected = signal(false);
   readonly lastEvent = signal<RealtimeStoreEvent | null>(null);
 
+  private readonly onOnline = (): void => {
+    const token = this.auth.token();
+    if (token && this.activeBizId && !this.connected()) {
+      this.retryAttempt = 0;
+      this.connect(token);
+    }
+  };
+
+  private readonly onOffline = (): void => {
+    this.disconnect();
+  };
+
   constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.onOnline);
+      window.addEventListener('offline', this.onOffline);
+    }
+
     effect(() => {
       const token = this.auth.token();
       const bizId = this.auth.user()?.businessId ?? null;
@@ -29,6 +47,7 @@ export class RealtimeSyncService implements OnDestroy {
         if (this.activeBizId !== bizId || this.activeToken !== token || !this.controller) {
           this.activeBizId = bizId;
           this.activeToken = token;
+          this.retryAttempt = 0;
           this.connect(token);
         }
       } else {
@@ -41,27 +60,52 @@ export class RealtimeSyncService implements OnDestroy {
 
   private connect(token: string): void {
     this.disconnect();
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return;
+    }
+
     const ctrl = new AbortController();
     this.controller = ctrl;
 
-    void this.pumpStream(token, ctrl).catch(async (err) => {
-      if (!ctrl.signal.aborted && this.auth.token()) {
-        this.connected.set(false);
-        const isAuthErr = err instanceof Error && err.message.includes('status 401');
-        if (isAuthErr) {
-          try {
-            await firstValueFrom(this.auth.refreshSession());
-            return;
-          } catch {
-            // Fall through to retry/auth guard handling
-          }
+    void this.pumpStream(token, ctrl)
+      .then(() => {
+        // Reconnect if server/proxy closed an idle SSE stream cleanly
+        if (!ctrl.signal.aborted && this.auth.token() && this.activeBizId) {
+          this.scheduleReconnect();
         }
-        this.reconnectTimer = setTimeout(() => {
-          const fresh = this.auth.token();
-          if (fresh && this.activeBizId) this.connect(fresh);
-        }, 5000);
+      })
+      .catch(async (err) => {
+        if (!ctrl.signal.aborted && this.auth.token() && this.activeBizId) {
+          this.connected.set(false);
+          const isAuthErr = err instanceof Error && err.message.includes('status 401');
+          if (isAuthErr) {
+            try {
+              await firstValueFrom(this.auth.refreshSession());
+              return;
+            } catch {
+              return;
+            }
+          }
+          this.scheduleReconnect();
+        }
+      });
+  }
+
+  private scheduleReconnect(): void {
+    if (this.reconnectTimer || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      return;
+    }
+    const baseMs = Math.min(60_000, 2000 * Math.pow(2, this.retryAttempt));
+    const jitterMs = Math.floor(Math.random() * 1000);
+    this.retryAttempt = Math.min(this.retryAttempt + 1, 5);
+
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      const fresh = this.auth.token();
+      if (fresh && this.activeBizId) {
+        this.connect(fresh);
       }
-    });
+    }, baseMs + jitterMs);
   }
 
   private async pumpStream(token: string, ctrl: AbortController): Promise<void> {
@@ -74,6 +118,7 @@ export class RealtimeSyncService implements OnDestroy {
     }
 
     this.connected.set(true);
+    this.retryAttempt = 0;
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -139,6 +184,10 @@ export class RealtimeSyncService implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this.onOnline);
+      window.removeEventListener('offline', this.onOffline);
+    }
     this.disconnect();
   }
 }

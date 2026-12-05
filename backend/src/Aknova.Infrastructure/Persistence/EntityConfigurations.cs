@@ -5,7 +5,7 @@ namespace Aknova.Infrastructure.Persistence;
 
 internal static class EntityConfigurations
 {
-    public static void Configure(ModelBuilder modelBuilder)
+    public static void Configure(ModelBuilder modelBuilder, bool isNpgsql = false)
     {
         modelBuilder.Entity<Business>(b =>
         {
@@ -39,7 +39,7 @@ internal static class EntityConfigurations
             b.Property(x => x.LoyaltyEarnPer100).HasPrecision(10, 2);
             b.Property(x => x.LoyaltyPointValue).HasPrecision(10, 2);
             b.Property(x => x.MaxCashierDiscountPercent).HasPrecision(5, 2);
-            b.Property(x => x.ManagerOverridePin).HasMaxLength(20);
+            b.Property(x => x.ManagerOverridePin).HasMaxLength(500);
             b.Property(x => x.MonthlySalesTarget).HasPrecision(18, 2);
             b.HasIndex(x => x.BusinessId).IsUnique();
             b.HasOne(x => x.Business)
@@ -190,6 +190,7 @@ internal static class EntityConfigurations
             b.HasIndex(x => new { x.BusinessId, x.BranchId, x.InvoiceDate });
             b.HasIndex(x => new { x.BusinessId, x.Status, x.DueAmount });
             b.HasIndex(x => new { x.BusinessId, x.CustomerId, x.InvoiceDate });
+            b.HasIndex(x => new { x.BusinessId, x.CreatedByUserId });
             b.HasIndex(x => x.PublicToken).IsUnique().HasFilter("\"PublicToken\" IS NOT NULL");
             b.HasOne(x => x.Branch)
                 .WithMany()
@@ -387,6 +388,7 @@ internal static class EntityConfigurations
             b.Property(x => x.Notes).HasMaxLength(500);
             b.HasIndex(x => new { x.BusinessId, x.QuotationNumber }).IsUnique();
             b.HasIndex(x => new { x.BusinessId, x.QuotationDate });
+            b.HasIndex(x => new { x.BusinessId, x.Status });
             b.HasOne(x => x.Customer)
                 .WithMany()
                 .HasForeignKey(x => x.CustomerId)
@@ -433,6 +435,7 @@ internal static class EntityConfigurations
             b.Property(x => x.Notes).HasMaxLength(400);
             b.HasIndex(x => new { x.BusinessId, x.ClosedAt });
             b.HasIndex(x => new { x.BusinessId, x.BranchId, x.ClosedAt });
+            b.HasIndex(x => new { x.BusinessId, x.ClosedByUserId });
             b.HasOne(x => x.Branch)
                 .WithMany()
                 .HasForeignKey(x => x.BranchId)
@@ -468,6 +471,7 @@ internal static class EntityConfigurations
             b.Property(x => x.ReplacedByTokenHash).HasMaxLength(128);
             b.HasIndex(x => x.TokenHash).IsUnique();
             b.HasIndex(x => new { x.UserId, x.ExpiresAt });
+            b.HasIndex(x => new { x.UserId, x.RevokedAt });
             b.HasOne(x => x.User)
                 .WithMany()
                 .HasForeignKey(x => x.UserId)
@@ -535,6 +539,7 @@ internal static class EntityConfigurations
             b.Property(x => x.GrandTotal).HasPrecision(18, 2);
             b.Property(x => x.Notes).HasMaxLength(400);
             b.HasIndex(x => new { x.BusinessId, x.OrderNumber }).IsUnique();
+            b.HasIndex(x => new { x.BusinessId, x.Status });
             b.HasOne(x => x.Supplier).WithMany().HasForeignKey(x => x.SupplierId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.CreatedByUser).WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -592,6 +597,19 @@ internal static class EntityConfigurations
             b.HasIndex(x => new { x.BusinessId, x.Code }).IsUnique();
             b.HasIndex(x => new { x.BusinessId, x.IsActive });
         });
+
+        if (isNpgsql)
+        {
+            modelBuilder.Entity<BusinessSettings>().Property<uint>("xmin").IsRowVersion();
+            modelBuilder.Entity<Product>().Property<uint>("xmin").IsRowVersion();
+            modelBuilder.Entity<BranchProductStock>().Property<uint>("xmin").IsRowVersion();
+            modelBuilder.Entity<Coupon>().Property<uint>("xmin").IsRowVersion();
+            modelBuilder.Entity<Customer>().Property<uint>("xmin").IsRowVersion();
+            modelBuilder.Entity<Invoice>().Property<uint>("xmin").IsRowVersion();
+            modelBuilder.Entity<PurchaseBill>().Property<uint>("xmin").IsRowVersion();
+            modelBuilder.Entity<SubscriptionPayment>().Property<uint>("xmin").IsRowVersion();
+            modelBuilder.Entity<RefreshToken>().Property<uint>("xmin").IsRowVersion();
+        }
     }
 }
 

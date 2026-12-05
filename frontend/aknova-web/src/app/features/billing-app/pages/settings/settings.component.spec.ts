@@ -30,7 +30,8 @@ describe('BusinessSettingsComponent', () => {
     loyaltyEarnPer100: 0,
     loyaltyPointValue: 0,
     maxCashierDiscountPercent: 10,
-    managerOverridePin: '1234'
+    managerOverridePin: null,
+    hasManagerOverridePin: true
   };
 
   let updateSpy: jasmine.Spy;

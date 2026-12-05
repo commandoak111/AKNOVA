@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Search, ShieldCheck, ShieldOff, SlidersHorizontal, X } from 'lucide-angular';
@@ -14,6 +14,7 @@ import { AdminClientControlModalComponent } from '../components/admin-client-con
 @Component({
   selector: 'app-admin-businesses',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, TooltipDirective, AdminClientControlModalComponent],
   template: `
     <div class="page-head">
@@ -46,6 +47,16 @@ import { AdminClientControlModalComponent } from '../components/admin-client-con
       </div>
     </div>
 
+    @if (loadError()) {
+      <div class="card load-error-card" style="margin-bottom: 1rem;">
+        <div>
+          <strong>Could not load businesses</strong>
+          <small>The server took too long or returned an error. Please retry.</small>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" (click)="load()">Retry</button>
+      </div>
+    }
+
     <div class="table-wrapper">
       <table class="data-table">
         <thead>
@@ -60,6 +71,11 @@ import { AdminClientControlModalComponent } from '../components/admin-client-con
           </tr>
         </thead>
         <tbody>
+          @if (loading()) {
+            @for (i of [1, 2, 3, 4]; track i) {
+              <tr><td colspan="7"><span class="skeleton skeleton-line"></span></td></tr>
+            }
+          } @else {
           @for (b of visibleBusinesses(); track b.id) {
             <tr>
               <td>
@@ -119,6 +135,7 @@ import { AdminClientControlModalComponent } from '../components/admin-client-con
           } @empty {
             <tr><td colspan="7" class="empty-row">No matching client businesses found.</td></tr>
           }
+          }
         </tbody>
       </table>
     </div>
@@ -148,6 +165,8 @@ export class AdminBusinessesComponent implements OnInit {
 
   readonly businesses = signal<AdminBusiness[]>([]);
   readonly plans = signal<SubscriptionPlan[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
   readonly search = signal('');
   readonly filterMode = signal<'all' | 'active' | 'inactive' | 'restricted'>('all');
   readonly controlOpen = signal(false);
@@ -182,6 +201,8 @@ export class AdminBusinessesComponent implements OnInit {
   }
 
   load(): void {
+    this.loading.set(true);
+    this.loadError.set(false);
     forkJoin({
       businesses: this.api.getBusinesses(),
       plans: this.api.getPlans()
@@ -189,6 +210,11 @@ export class AdminBusinessesComponent implements OnInit {
       next: ({ businesses, plans }) => {
         this.businesses.set(businesses);
         this.plans.set(plans);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
       }
     });
   }

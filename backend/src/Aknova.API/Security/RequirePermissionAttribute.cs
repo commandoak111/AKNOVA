@@ -56,9 +56,8 @@ public sealed class RequireFeatureAttribute(string moduleKey) : Attribute, IAsyn
         var tenantContext = context.HttpContext.RequestServices.GetRequiredService<ITenantContext>();
         if (tenantContext.IsSuperAdmin || !tenantContext.BusinessId.HasValue) return;
 
-        var db = context.HttpContext.RequestServices.GetRequiredService<IAppDbContext>();
-        var disabled = await RolePermissionService.GetDisabledModulesAsync(
-            db,
+        var permissionService = context.HttpContext.RequestServices.GetRequiredService<IRolePermissionService>();
+        var disabled = await permissionService.GetDisabledModulesAsync(
             tenantContext.BusinessId,
             context.HttpContext.RequestAborted);
 

@@ -1,15 +1,38 @@
-import { Directive, ElementRef, HostListener, Input, OnDestroy, inject } from '@angular/core';
+import { Directive, ElementRef, HostListener, Input, OnChanges, OnDestroy, SimpleChanges, inject } from '@angular/core';
 
 @Directive({
   selector: '[appTooltip]',
   standalone: true
 })
-export class TooltipDirective implements OnDestroy {
+export class TooltipDirective implements OnChanges, OnDestroy {
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
   private tooltipEl: HTMLDivElement | null = null;
+  private managedAriaLabel = false;
 
   @Input('appTooltip') text = '';
   @Input() tooltipPosition: 'top' | 'bottom' = 'top';
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['text']) {
+      this.syncAriaLabel();
+    }
+  }
+
+  private syncAriaLabel(): void {
+    const label = this.text?.trim();
+    const host = this.el.nativeElement;
+    if (!label) {
+      if (this.managedAriaLabel) {
+        host.removeAttribute('aria-label');
+        this.managedAriaLabel = false;
+      }
+      return;
+    }
+    if (!host.hasAttribute('aria-label') || this.managedAriaLabel) {
+      host.setAttribute('aria-label', label);
+      this.managedAriaLabel = true;
+    }
+  }
 
   @HostListener('mouseenter')
   @HostListener('focusin')
@@ -17,10 +40,7 @@ export class TooltipDirective implements OnDestroy {
     const label = this.text?.trim();
     if (!label) return;
 
-    if (!this.el.nativeElement.getAttribute('aria-label')) {
-      this.el.nativeElement.setAttribute('aria-label', label);
-    }
-
+    this.syncAriaLabel();
     this.destroyTooltip();
 
     const tip = document.createElement('div');
@@ -70,4 +90,3 @@ export class TooltipDirective implements OnDestroy {
     }
   }
 }
-

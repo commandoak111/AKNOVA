@@ -1,14 +1,15 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { Observable, catchError, finalize, shareReplay, tap, throwError } from 'rxjs';
+import { Observable, catchError, finalize, map, of, shareReplay, tap, throwError } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AuthResponse, RegisterBusinessPayload, UserProfile, UserRole } from '../models/api.models';
 import { ToastService } from './toast.service';
 
-const TOKEN_KEY = 'aknova_access_token';
-const REFRESH_KEY = 'aknova_refresh_token';
+const LEGACY_TOKEN_KEY = 'aknova_access_token';
+const LEGACY_REFRESH_KEY = 'aknova_refresh_token';
 const USER_KEY = 'aknova_user_profile';
+const SESSION_HINT_KEY = 'aknova_has_session';
 
 const DEFAULT_ROLE_PERMISSIONS: Record<string, string[]> = {
   Manager: ['pos.view', 'pos.edit', 'invoices.view', 'invoices.edit', 'customers.view', 'customers.edit', 'products.view', 'products.edit', 'inventory.view', 'inventory.edit', 'purchases.view', 'purchases.edit', 'expenses.view', 'expenses.edit', 'register.view', 'register.edit', 'reports.view', 'users.view', 'settings.view'],
@@ -17,6 +18,19 @@ const DEFAULT_ROLE_PERMISSIONS: Record<string, string[]> = {
   Accountant: ['invoices.view', 'products.view', 'inventory.view', 'purchases.view', 'purchases.edit', 'expenses.view', 'register.view', 'reports.view', 'settings.view']
 };
 
+function parseJwtExpiryMs(token: string): number | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly http = inject(HttpClient);
@@ -24,26 +38,60 @@ export class AuthService {
   private readonly toast = inject(ToastService);
   private readonly apiUrl = `${environment.apiUrl}/auth`;
 
-  private readonly _token = signal<string | null>(localStorage.getItem(TOKEN_KEY));
-  private readonly _refreshToken = signal<string | null>(localStorage.getItem(REFRESH_KEY));
+  // Access token is kept strictly in memory; refresh token is managed by HttpOnly cookie.
+  private readonly _token = signal<string | null>(null);
   private readonly _user = signal<UserProfile | null>(this.readStoredUser());
   private refreshInFlight$: Observable<AuthResponse> | null = null;
 
+  constructor() {
+    // Purge legacy localStorage token keys from earlier versions on startup
+    localStorage.removeItem(LEGACY_TOKEN_KEY);
+    localStorage.removeItem(LEGACY_REFRESH_KEY);
+  }
+
   readonly token = this._token.asReadonly();
   readonly user = this._user.asReadonly();
-  readonly isAuthenticated = computed(() => Boolean(this._token() && this._user()));
+  readonly isAuthenticated = computed(() => Boolean(this._token() && this._user() && !this.isTokenExpired()));
   readonly isSuperAdmin = computed(() => this._user()?.roles.includes('SuperAdmin') ?? false);
   readonly primaryRole = computed(() => this._user()?.roles[0] ?? null);
 
+  hasSessionHint(): boolean {
+    return localStorage.getItem(SESSION_HINT_KEY) === '1';
+  }
+
+  isTokenExpired(bufferSeconds = 15): boolean {
+    const tok = this._token();
+    if (!tok) return true;
+    const expMs = parseJwtExpiryMs(tok);
+    if (expMs === null) return false;
+    return Date.now() + bufferSeconds * 1000 >= expMs;
+  }
+
+  restoreSession(): Observable<boolean> {
+    if (this.isAuthenticated()) {
+      return of(true);
+    }
+    if (!this.hasSessionHint()) {
+      return of(false);
+    }
+    return this.refreshSession().pipe(
+      map(() => true),
+      catchError(() => {
+        this.clearLocalSession();
+        return of(false);
+      })
+    );
+  }
+
   login(email: string, password: string): Observable<AuthResponse> {
     return this.http
-      .post<AuthResponse>(`${this.apiUrl}/login`, { email, password })
+      .post<AuthResponse>(`${this.apiUrl}/login`, { email, password }, { withCredentials: true })
       .pipe(tap((res) => this.setSession(res)));
   }
 
   demoLogin(): Observable<AuthResponse> {
     return this.http
-      .post<AuthResponse>(`${this.apiUrl}/demo-login`, {})
+      .post<AuthResponse>(`${this.apiUrl}/demo-login`, {}, { withCredentials: true })
       .pipe(tap((res) => this.setSession(res)));
   }
 
@@ -66,13 +114,13 @@ export class AuthService {
 
   registerBusiness(payload: RegisterBusinessPayload): Observable<AuthResponse> {
     return this.http
-      .post<AuthResponse>(`${this.apiUrl}/register-business`, payload)
+      .post<AuthResponse>(`${this.apiUrl}/register-business`, payload, { withCredentials: true })
       .pipe(tap((res) => this.setSession(res)));
   }
 
   changeOwnPassword(currentPassword: string, newPassword: string): Observable<AuthResponse> {
     return this.http
-      .post<AuthResponse>(`${this.apiUrl}/change-password`, { currentPassword, newPassword })
+      .post<AuthResponse>(`${this.apiUrl}/change-password`, { currentPassword, newPassword }, { withCredentials: true })
       .pipe(tap((res) => this.setSession(res)));
   }
 
@@ -82,7 +130,7 @@ export class AuthService {
 
   quickSwitchCounter(userId: string, pin: string): Observable<AuthResponse> {
     return this.http
-      .post<AuthResponse>(`${this.apiUrl}/quick-switch`, { userId, pin })
+      .post<AuthResponse>(`${this.apiUrl}/quick-switch`, { userId, pin }, { withCredentials: true })
       .pipe(tap((res) => this.setSession(res)));
   }
 
@@ -92,7 +140,7 @@ export class AuthService {
 
   resetPassword(email: string, resetCode: string, newPassword: string): Observable<AuthResponse> {
     return this.http
-      .post<AuthResponse>(`${this.apiUrl}/reset-password`, { email, resetCode, newPassword })
+      .post<AuthResponse>(`${this.apiUrl}/reset-password`, { email, resetCode, newPassword }, { withCredentials: true })
       .pipe(tap((res) => this.setSession(res)));
   }
 
@@ -100,16 +148,15 @@ export class AuthService {
     if (this.refreshInFlight$) {
       return this.refreshInFlight$;
     }
-    const rt = this._refreshToken() ?? localStorage.getItem(REFRESH_KEY);
-    if (!rt) {
-      return throwError(() => new Error('No refresh token available.'));
-    }
 
     this.refreshInFlight$ = this.http
-      .post<AuthResponse>(`${this.apiUrl}/refresh`, { refreshToken: rt }, { withCredentials: true })
+      .post<AuthResponse>(`${this.apiUrl}/refresh`, {}, { withCredentials: true })
       .pipe(
         tap((res) => this.setSession(res)),
-        catchError((err) => throwError(() => err)),
+        catchError((err) => {
+          this.clearLocalSession();
+          return throwError(() => err);
+        }),
         finalize(() => {
           this.refreshInFlight$ = null;
         }),
@@ -162,17 +209,17 @@ export class AuthService {
   }
 
   logout(redirectToLogin = true): void {
-    const rt = this._refreshToken() ?? localStorage.getItem(REFRESH_KEY);
-    if (rt) {
-      this.http.post(`${this.apiUrl}/logout`, { refreshToken: rt }, { withCredentials: true }).subscribe({ error: () => {} });
+    const hadSession = Boolean(this._token() || this._user() || this.hasSessionHint());
+    if (!hadSession) {
+      if (redirectToLogin) {
+        this.router.navigate(['/auth/login']);
+      }
+      return;
     }
-    this._token.set(null);
-    this._refreshToken.set(null);
-    this._user.set(null);
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(REFRESH_KEY);
-    localStorage.removeItem(USER_KEY);
-    localStorage.removeItem('aknova_active_branch_id');
+
+    this.clearLocalSession();
+    this.http.post(`${this.apiUrl}/logout`, {}, { withCredentials: true }).subscribe({ error: () => {} });
+
     if (redirectToLogin) {
       this.router.navigate(['/auth/login']);
     }
@@ -181,15 +228,22 @@ export class AuthService {
   private setSession(res: AuthResponse): void {
     this._token.set(res.accessToken);
     this._user.set(res.user);
-    localStorage.setItem(TOKEN_KEY, res.accessToken);
+    localStorage.setItem(SESSION_HINT_KEY, '1');
     localStorage.setItem(USER_KEY, JSON.stringify(res.user));
-    if (res.refreshToken) {
-      this._refreshToken.set(res.refreshToken);
-      localStorage.setItem(REFRESH_KEY, res.refreshToken);
-    }
+  }
+
+  private clearLocalSession(): void {
+    this._token.set(null);
+    this._user.set(null);
+    localStorage.removeItem(SESSION_HINT_KEY);
+    localStorage.removeItem(LEGACY_TOKEN_KEY);
+    localStorage.removeItem(LEGACY_REFRESH_KEY);
+    localStorage.removeItem(USER_KEY);
+    localStorage.removeItem('aknova_active_branch_id');
   }
 
   private readStoredUser(): UserProfile | null {
+    if (!this.hasSessionHint()) return null;
     const raw = localStorage.getItem(USER_KEY);
     if (!raw) return null;
     try {
@@ -199,4 +253,3 @@ export class AuthService {
     }
   }
 }
-

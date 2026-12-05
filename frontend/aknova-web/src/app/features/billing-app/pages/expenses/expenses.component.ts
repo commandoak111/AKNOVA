@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Plus, Trash2 } from 'lucide-angular';
@@ -16,6 +16,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 @Component({
   selector: 'app-expenses',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
@@ -46,6 +47,16 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       </div>
     </div>
 
+    @if (loadError()) {
+      <div class="card load-error-card" style="margin-bottom: 1rem;">
+        <div>
+          <strong>Could not load expenses</strong>
+          <small>The server took too long or returned an error. Please retry.</small>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" (click)="load()">Retry</button>
+      </div>
+    }
+
     <div class="table-wrapper">
       <table class="data-table">
         <thead>
@@ -61,6 +72,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
           </tr>
         </thead>
         <tbody>
+          @if (loading()) {
+            @for (i of [1, 2, 3, 4]; track i) {
+              <tr><td colspan="8"><span class="skeleton skeleton-line"></span></td></tr>
+            }
+          } @else {
           @for (e of expenses(); track e.id) {
             <tr>
               <td>{{ e.expenseDate | date:'dd MMM yyyy' }}</td>
@@ -80,6 +96,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             </tr>
           } @empty {
             <tr><td colspan="8" class="empty-row">No expenses recorded yet.</td></tr>
+          }
           }
         </tbody>
       </table>
@@ -159,6 +176,8 @@ export class ExpensesComponent implements OnInit {
   }
 
   readonly expenses = signal<Expense[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
   readonly modalOpen = signal(false);
   readonly saving = signal(false);
 
@@ -180,8 +199,19 @@ export class ExpensesComponent implements OnInit {
   }
 
   load(): void {
+    this.loading.set(true);
+    this.loadError.set(false);
     const branchId = this.branchCtx.selectedBranchId() ?? '';
-    this.api.getExpenses('', '', branchId).subscribe((res) => this.expenses.set(res));
+    this.api.getExpenses('', '', branchId).subscribe({
+      next: (res) => {
+        this.expenses.set(res);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
   }
 
   openModal(): void {

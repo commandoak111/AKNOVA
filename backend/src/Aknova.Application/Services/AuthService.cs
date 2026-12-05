@@ -6,6 +6,8 @@ using Aknova.Domain.Entities;
 using Aknova.Domain.Enums;
 using Aknova.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 
 namespace Aknova.Application.Services;
 
@@ -33,7 +35,9 @@ public sealed class AuthService(
     ITenantContext tenantContext,
     IAuditService auditService,
     ISessionValidationCache? sessionCache = null,
-    IEmailSender? emailSender = null) : IAuthService
+    IEmailSender? emailSender = null,
+    IMemoryCache? memoryCache = null,
+    ILogger<AuthService>? logger = null) : IAuthService
 {
     public async Task<AuthResponse> RegisterBusinessAsync(RegisterBusinessRequest request, CancellationToken ct = default)
     {
@@ -175,9 +179,9 @@ public sealed class AuthService(
                 var verifyBody = $"Welcome to AKNOVA!\n\nYour email verification code is: {rawVerifyCode}\nThis code is valid for 24 hours.";
                 await emailSender.SendAsync(user.Email, "Verify your AKNOVA email", verifyBody, ct);
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Account registration already committed; user can resend verification later.
+                logger?.LogWarning(ex, "Failed to send verification email during business registration for {Email}.", user.Email);
             }
         }
 
@@ -421,11 +425,19 @@ public sealed class AuthService(
             throw new ForbiddenAppException("Staff cannot counter-switch into the Business Owner account.");
         }
 
+        var pinAttemptKey = $"auth:pin-fail:{target.Id:N}";
+        if (IsLockedOut(pinAttemptKey))
+        {
+            throw new ForbiddenAppException("Too many invalid counter PIN attempts. Please wait 15 minutes or sign in with password.");
+        }
+
         if (string.IsNullOrEmpty(target.CounterPinHash) ||
             !passwordService.VerifyPassword(target, target.CounterPinHash, request.Pin.Trim()))
         {
+            RecordFailedAttempt(pinAttemptKey, TimeSpan.FromMinutes(15));
             throw new UnauthorizedAppException("Invalid counter PIN.");
         }
+        ClearFailedAttempts(pinAttemptKey);
 
         if (target.Business is { IsActive: false })
         {
@@ -492,12 +504,23 @@ public sealed class AuthService(
             throw new DomainException("Invalid or expired password reset code.");
         }
 
+        var resetAttemptKey = $"auth:reset-fail:{user.Id:N}";
         var incomingHash = Convert.FromHexString(HashResetCode(request.ResetCode.Trim().ToUpperInvariant()));
         var storedHash = Convert.FromHexString(user.PasswordResetTokenHash);
         if (!CryptographicOperations.FixedTimeEquals(incomingHash, storedHash))
         {
+            var fails = RecordFailedAttempt(resetAttemptKey, TimeSpan.FromMinutes(20));
+            if (fails >= 5)
+            {
+                // Invalidate the 32-bit reset code after 5 wrong guesses to prevent brute-force
+                user.PasswordResetTokenHash = null;
+                user.PasswordResetExpiresAt = null;
+                await db.SaveChangesAsync(ct);
+                ClearFailedAttempts(resetAttemptKey);
+            }
             throw new DomainException("Invalid or expired password reset code.");
         }
+        ClearFailedAttempts(resetAttemptKey);
 
         user.PasswordHash = passwordService.HashPassword(user, request.NewPassword);
         user.PasswordResetTokenHash = null;
@@ -551,7 +574,7 @@ public sealed class AuthService(
 
         if (stored.RevokedAt.HasValue)
         {
-            // Token reuse detected — revoke all active refresh tokens for this user.
+            // Token reuse detected — revoke all active refresh tokens and invalidate active access tokens.
             var active = await db.RefreshTokens
                 .Where(rt => rt.UserId == stored.UserId && rt.RevokedAt == null)
                 .ToListAsync(ct);
@@ -559,7 +582,12 @@ public sealed class AuthService(
             {
                 item.RevokedAt = DateTime.UtcNow;
             }
+            if (stored.User is not null)
+            {
+                stored.User.TokenVersion += 1;
+            }
             await db.SaveChangesAsync(ct);
+            sessionCache?.Invalidate(stored.UserId);
             throw new UnauthorizedAppException("Refresh token has already been used. Please sign in again.");
         }
 
@@ -643,10 +671,22 @@ public sealed class AuthService(
             throw new DomainException("Invalid or expired verification code.");
         }
 
+        var verifyAttemptKey = $"auth:verify-fail:{user.Id:N}";
         var incoming = Convert.FromHexString(HashResetCode(request.Code.Trim().ToUpperInvariant()));
         var stored = Convert.FromHexString(user.VerificationCodeHash);
         if (!CryptographicOperations.FixedTimeEquals(incoming, stored))
+        {
+            var fails = RecordFailedAttempt(verifyAttemptKey, TimeSpan.FromMinutes(30));
+            if (fails >= 5)
+            {
+                user.VerificationCodeHash = null;
+                user.VerificationExpiresAt = null;
+                await db.SaveChangesAsync(ct);
+                ClearFailedAttempts(verifyAttemptKey);
+            }
             throw new DomainException("Invalid or expired verification code.");
+        }
+        ClearFailedAttempts(verifyAttemptKey);
 
         user.EmailVerified = true;
         user.VerificationCodeHash = null;
@@ -656,5 +696,18 @@ public sealed class AuthService(
         await auditService.LogAsync("EmailVerified", nameof(User), user.Id.ToString(), null, new { user.Email }, user.BusinessId, ct);
         return await GetCurrentUserAsync(ct);
     }
+
+    private bool IsLockedOut(string key) =>
+        memoryCache is not null && memoryCache.TryGetValue(key, out int count) && count >= 5;
+
+    private int RecordFailedAttempt(string key, TimeSpan window)
+    {
+        if (memoryCache is null) return 1;
+        var next = (memoryCache.TryGetValue(key, out int current) ? current : 0) + 1;
+        memoryCache.Set(key, next, window);
+        return next;
+    }
+
+    private void ClearFailedAttempts(string key) => memoryCache?.Remove(key);
 }
 

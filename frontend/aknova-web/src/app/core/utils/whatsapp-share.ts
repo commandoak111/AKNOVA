@@ -1,5 +1,5 @@
 import { Customer, InvoiceDetail } from '../models/api.models';
-import { buildUpiPaymentUri } from '../../shared/components/upi-qr/upi-qr.component';
+import { buildUpiPaymentUri } from './upi-uri';
 
 function formatInr(amount: number): string {
   return `₹${amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

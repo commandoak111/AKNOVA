@@ -17,8 +17,10 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Restore & Build API
         run: dotnet build backend/src/Aknova.API/Aknova.API.csproj -c Release -m:1
+      - name: Verify EF Core Migrations Sync
+        run: dotnet tool install --global dotnet-ef --version 10.0.* && dotnet ef migrations has-pending-model-changes --project backend/src/Aknova.Infrastructure --startup-project backend/src/Aknova.Infrastructure --no-build
       - name: Run Backend Unit Tests
-        run: dotnet test backend/tests/Aknova.UnitTests/Aknova.UnitTests.csproj -c Release -m:1
+        run: dotnet test backend/tests/Aknova.UnitTests/Aknova.UnitTests.csproj -c Release -m:1 --collect:"XPlat Code Coverage"
 
   frontend:
     name: Frontend Build & Karma Tests

@@ -28,22 +28,25 @@ public sealed class InventoryService(
         if (effectiveBranchId.HasValue)
         {
             var targetBranch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, effectiveBranchId, ct);
-            var branchStockMap = await db.BranchProductStocks
-                .AsNoTracking()
-                .Where(s => s.BranchId == targetBranch.Id)
-                .ToDictionaryAsync(s => s.ProductId, s => s.Quantity, ct);
-
-            var activeProducts = await db.Products
+            var isDefault = targetBranch.IsDefault;
+            var lowItems = await db.Products
                 .AsNoTracking()
                 .Include(p => p.Category)
                 .Where(p => p.IsActive)
+                .Select(p => new
+                {
+                    Product = p,
+                    Stock = db.BranchProductStocks
+                        .Where(s => s.BranchId == targetBranch.Id && s.ProductId == p.Id)
+                        .Select(s => (decimal?)s.Quantity)
+                        .FirstOrDefault() ?? (isDefault ? p.CurrentStock : 0m)
+                })
+                .Where(x => x.Stock <= x.Product.ReorderLevel)
+                .OrderBy(x => x.Stock)
+                .Take(250)
                 .ToListAsync(ct);
 
-            return activeProducts
-                .Select(p => ProductService.MapForBranch(p, branchStockMap.GetValueOrDefault(p.Id, targetBranch.IsDefault ? p.CurrentStock : 0m)))
-                .Where(p => p.CurrentStock <= p.ReorderLevel)
-                .OrderBy(p => p.CurrentStock)
-                .ToList();
+            return lowItems.Select(x => ProductService.MapForBranch(x.Product, x.Stock)).ToList();
         }
 
         var items = await db.Products

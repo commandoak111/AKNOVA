@@ -625,7 +625,7 @@ export class DashboardComponent implements OnInit {
   loadDashboard(): void {
     this.loading.set(true);
     this.loadError.set(false);
-    if (this.auth.hasFeature('ai')) {
+    if (this.auth.hasFeature('ai') && this.auth.hasPermission('inventory.view')) {
       this.api.getAiInsights().subscribe({
         next: (ai) => this.aiInsights.set(ai),
         error: () => this.aiInsights.set(null)

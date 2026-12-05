@@ -1,7 +1,7 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { LucideAngularModule, Layers, Building2, AlertTriangle, ArrowLeft, PackagePlus } from 'lucide-angular';
+import { LucideAngularModule, Layers, Building2, AlertTriangle, ArrowLeft } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
 import { BillingApiService } from '../../../core/services/billing-api.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
@@ -249,7 +249,6 @@ export class RegisterBusinessComponent implements OnInit {
   readonly Building2 = Building2;
   readonly AlertTriangle = AlertTriangle;
   readonly ArrowLeft = ArrowLeft;
-  readonly PackagePlus = PackagePlus;
 
   readonly starterPacks = signal<StarterPack[]>([]);
   readonly loading = signal(false);

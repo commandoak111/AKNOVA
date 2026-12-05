@@ -34,18 +34,23 @@
 }
 
 :root {
-  --app-vh: 1.25vh;
-  --app-vw: 1.25vw;
+  --app-vh: 1vh;
+  --app-vw: 1vw;
+}
+
+@supports (height: 1dvh) {
+  :root {
+    --app-vh: 1dvh;
+    --app-vw: 1dvw;
+  }
 }
 
 html {
-  font-size: 10.4px;
+  font-size: 13px;
   min-height: 100%;
 
   &:has(app-marketing-layout) {
     font-size: 15px;
-    --app-vh: 1vh;
-    --app-vw: 1vw;
   }
 }
 
@@ -61,20 +66,46 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-body {
-  zoom: 0.8;
+body:has(app-marketing-layout) {
+  .form-control {
+    min-height: 38px;
+    padding: 0.5rem 0.8rem;
+  }
 
-  &:has(app-marketing-layout) {
-    zoom: 1;
+  textarea.form-control {
+    min-height: 84px;
+  }
+}
 
-    .form-control {
-      min-height: 38px;
-      padding: 0.5rem 0.8rem;
-    }
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 1rem;
+  z-index: 4000;
+  padding: 0.6rem 1rem;
+  border-radius: $radius-md;
+  background: $color-navy-900;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 0.875rem;
+  box-shadow: $shadow-md;
+  transition: top 0.15s ease;
 
-    textarea.form-control {
-      min-height: 84px;
-    }
+  &:focus {
+    top: 0.75rem;
+    outline: 3px solid $color-purple-500;
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

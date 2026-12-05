@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { guestGuard } from './core/guards/auth.guards';
 
 export const routes: Routes = [
   {
@@ -7,11 +8,13 @@ export const routes: Routes = [
   },
   {
     path: 'auth/login',
+    canActivate: [guestGuard],
     loadComponent: () => import('./features/auth/login/login.component').then((m) => m.LoginComponent),
     title: 'Login — AKNOVA'
   },
   {
     path: 'auth/register',
+    canActivate: [guestGuard],
     loadComponent: () =>
       import('./features/auth/register/register-business.component').then((m) => m.RegisterBusinessComponent),
     title: 'Register Business — AKNOVA'

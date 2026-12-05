@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, HostListener, OnDestroy, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -171,7 +171,9 @@ interface NavGroup {
               class="bell-btn"
               appTooltip="Store Notifications & Alerts"
               tooltipPosition="bottom"
-              (click)="toggleAlerts()">
+              aria-haspopup="true"
+              [attr.aria-expanded]="alertsOpen()"
+              (click)="toggleAlerts(); $event.stopPropagation()">
               <lucide-icon [img]="Bell" [size]="18" />
               @if (alerts().length > 0) {
                 <span class="bell-count" [class.has-danger]="hasDangerAlert()">{{ alerts().length }}</span>
@@ -230,7 +232,7 @@ interface NavGroup {
             <button type="button" class="btn btn-outline btn-icon" appTooltip="Switch Counter (PIN) / Security" tooltipPosition="bottom" (click)="accountModalOpen.set(true)">
               <lucide-icon [img]="ArrowLeftRight" [size]="16" />
             </button>
-            @if (auth.hasFeature('ai')) {
+            @if (auth.hasFeature('ai') && auth.hasPermission('reports.view')) {
               <button type="button" class="btn btn-accent btn-icon" appTooltip="AI Store Copilot" tooltipPosition="bottom" (click)="copilotOpen.set(true)">
                 <lucide-icon [img]="Sparkles" [size]="17" />
               </button>
@@ -251,7 +253,8 @@ interface NavGroup {
           </div>
         }
 
-        <main class="content-area">
+        <a href="#main-content" class="skip-link">Skip to main content</a>
+        <main id="main-content" tabindex="-1" class="content-area">
           <router-outlet />
         </main>
       </div>
@@ -701,7 +704,7 @@ interface NavGroup {
     }
   `]
 })
-export class BillingShellComponent {
+export class BillingShellComponent implements OnDestroy {
   readonly auth = inject(AuthService);
   private readonly api = inject(BillingApiService);
   readonly branchCtx = inject(BranchContextService);
@@ -711,6 +714,23 @@ export class BillingShellComponent {
   readonly AlertTriangle = AlertTriangle;
   readonly alerts = signal<DashboardAlert[]>([]);
   readonly alertsOpen = signal(false);
+  private alertsDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.alertsOpen()) {
+      this.alertsOpen.set(false);
+    }
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.alertsOpen()) return;
+    const target = event.target as HTMLElement | null;
+    if (target && !target.closest('.topbar-alerts')) {
+      this.alertsOpen.set(false);
+    }
+  }
 
   hasDangerAlert(): boolean {
     return this.alerts().some((a) => a.severity === 'danger');
@@ -821,14 +841,23 @@ export class BillingShellComponent {
     }, { allowSignalWrites: true });
     effect(() => {
       const bid = this.branchCtx.selectedBranchId();
-      this.realtime.lastEvent();
+      const evt = this.realtime.lastEvent();
       const bizId = this.auth.user()?.businessId;
       if (bizId) {
         untracked(() => {
-          this.api.getDashboardAlerts(bid || '').subscribe({
-            next: (res) => this.alerts.set(res),
-            error: () => {}
-          });
+          if (evt) {
+            this.api.clearCache();
+          }
+          if (this.alertsDebounceTimer) {
+            clearTimeout(this.alertsDebounceTimer);
+          }
+          this.alertsDebounceTimer = setTimeout(() => {
+            this.alertsDebounceTimer = null;
+            this.api.getDashboardAlerts(bid || '').subscribe({
+              next: (res) => this.alerts.set(res),
+              error: () => {}
+            });
+          }, evt ? 450 : 0);
         });
       }
     });
@@ -876,6 +905,12 @@ export class BillingShellComponent {
     this.branchCtx.reload(this.auth.user()?.businessId);
     this.openGroups.set(new Set(['sales']));
     void this.router.navigate(['/app/dashboard']);
+  }
+
+  ngOnDestroy(): void {
+    if (this.alertsDebounceTimer) {
+      clearTimeout(this.alertsDebounceTimer);
+    }
   }
 }
 

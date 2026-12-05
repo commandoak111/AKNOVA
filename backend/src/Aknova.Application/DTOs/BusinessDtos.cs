@@ -29,7 +29,8 @@ public sealed record BusinessSettingsDto(
     string? ManagerOverridePin = null,
     bool AutoDueRemindersEnabled = false,
     bool EnableAutoRoundOff = false,
-    decimal? MonthlySalesTarget = null
+    decimal? MonthlySalesTarget = null,
+    bool HasManagerOverridePin = false
 );
 
 public sealed record UpdateBusinessSettingsRequest(
@@ -56,6 +57,7 @@ public sealed record UpdateBusinessSettingsRequest(
     [MaxLength(20)] string? ManagerOverridePin = null,
     bool AutoDueRemindersEnabled = false,
     bool EnableAutoRoundOff = false,
-    [Range(0, 1000000000)] decimal? MonthlySalesTarget = null
+    [Range(0, 1000000000)] decimal? MonthlySalesTarget = null,
+    bool ClearManagerOverridePin = false
 );
 

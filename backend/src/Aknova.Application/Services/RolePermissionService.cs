@@ -5,6 +5,7 @@ using Aknova.Domain.Entities;
 using Aknova.Domain.Enums;
 using Aknova.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Aknova.Application.Services;
 
@@ -17,14 +18,18 @@ public interface IRolePermissionService
     Task<RolePermissionConfigDto> UpdateRolePermissionsAsync(string roleName, UpdateRolePermissionsRequest request, CancellationToken ct = default);
     Task<RolePermissionConfigDto> ResetRolePermissionsAsync(string roleName, CancellationToken ct = default);
     Task<bool> HasPermissionAsync(Guid? businessId, IEnumerable<string> roles, string permissionKey, CancellationToken ct = default);
+    Task<IReadOnlyList<string>> GetDisabledModulesAsync(Guid? businessId, CancellationToken ct = default);
+    void InvalidateTenantCache(Guid businessId);
 }
 
 public sealed class RolePermissionService(
     IAppDbContext db,
     ITenantContext tenantContext,
     IAuditService auditService,
-    ISessionValidationCache? sessionCache = null) : IRolePermissionService
+    ISessionValidationCache? sessionCache = null,
+    IMemoryCache? memoryCache = null) : IRolePermissionService
 {
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(30);
     public async Task<RolePermissionMatrixDto> GetMatrixAsync(CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
@@ -112,6 +117,7 @@ public sealed class RolePermissionService(
         });
 
         await db.SaveChangesAsync(ct);
+        InvalidateTenantCache(businessId);
         await auditService.LogAsync("CustomRoleCreated", nameof(Role), cleanName, null,
             new { Name = cleanName, Description = desc, Permissions = normalized }, businessId, ct);
 
@@ -186,6 +192,7 @@ public sealed class RolePermissionService(
         }
 
         await db.SaveChangesAsync(ct);
+        InvalidateTenantCache(businessId);
         foreach (var uid in invalidatedUserIds)
         {
             sessionCache?.Invalidate(uid);
@@ -224,6 +231,7 @@ public sealed class RolePermissionService(
 
         db.Roles.Remove(role);
         await db.SaveChangesAsync(ct);
+        InvalidateTenantCache(businessId);
         await auditService.LogAsync("CustomRoleDeleted", nameof(Role), role.Id.ToString(), null,
             new { role.Name }, businessId, ct);
     }
@@ -256,6 +264,7 @@ public sealed class RolePermissionService(
         }
 
         await db.SaveChangesAsync(ct);
+        InvalidateTenantCache(businessId);
         await auditService.LogAsync("RolePermissionsUpdated", nameof(TenantRolePermission), roleInfo.Name, null,
             new { Role = roleInfo.Name, Permissions = normalized }, businessId, ct);
 
@@ -281,6 +290,7 @@ public sealed class RolePermissionService(
         {
             db.TenantRolePermissions.Remove(existing);
             await db.SaveChangesAsync(ct);
+            InvalidateTenantCache(businessId);
             await auditService.LogAsync("RolePermissionsReset", nameof(TenantRolePermission), canonicalBuiltIn, null,
                 new { Role = canonicalBuiltIn }, businessId, ct);
         }
@@ -306,16 +316,32 @@ public sealed class RolePermissionService(
         string permissionKey,
         CancellationToken ct = default)
     {
-        var granted = await ResolveEffectivePermissionsAsync(db, businessId, roles, ct);
+        var granted = await ResolveEffectivePermissionsAsync(db, businessId, roles, ct, memoryCache);
         return granted.Contains(permissionKey, StringComparer.Ordinal);
+    }
+
+    public Task<IReadOnlyList<string>> GetDisabledModulesAsync(Guid? businessId, CancellationToken ct = default) =>
+        GetDisabledModulesAsync(db, businessId, ct, memoryCache);
+
+    public void InvalidateTenantCache(Guid businessId)
+    {
+        memoryCache?.Remove($"tenant-disabled-modules:{businessId:N}");
+        memoryCache?.Remove($"tenant-role-overrides:{businessId:N}");
     }
 
     public static async Task<IReadOnlyList<string>> GetDisabledModulesAsync(
         IAppDbContext db,
         Guid? businessId,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IMemoryCache? memoryCache = null)
     {
         if (!businessId.HasValue) return [];
+
+        var cacheKey = $"tenant-disabled-modules:{businessId.Value:N}";
+        if (memoryCache is not null && memoryCache.TryGetValue(cacheKey, out IReadOnlyList<string>? cached) && cached is not null)
+        {
+            return cached;
+        }
 
         var bizJson = await db.Businesses
             .AsNoTracking()
@@ -331,10 +357,13 @@ public sealed class RolePermissionService(
             .Select(s => s.Plan.DisabledModulesJson)
             .FirstOrDefaultAsync(ct);
 
-        return ParseModuleKeys(bizJson)
+        IReadOnlyList<string> result = ParseModuleKeys(bizJson)
             .Concat(ParseModuleKeys(planJson))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        memoryCache?.Set(cacheKey, result, CacheTtl);
+        return result;
     }
 
     internal static IReadOnlyList<string> ParseModuleKeys(string? json)
@@ -358,10 +387,11 @@ public sealed class RolePermissionService(
         IAppDbContext db,
         Guid? businessId,
         IEnumerable<string> roles,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IMemoryCache? memoryCache = null)
     {
         var roleList = roles.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.Ordinal).ToList();
-        var disabledModules = (await GetDisabledModulesAsync(db, businessId, ct))
+        var disabledModules = (await GetDisabledModulesAsync(db, businessId, ct, memoryCache))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         if (roleList.Contains(RoleNames.SuperAdmin))
@@ -379,17 +409,30 @@ public sealed class RolePermissionService(
             return [];
         }
 
-        var overrides = await db.TenantRolePermissions
-            .AsNoTracking()
-            .IgnoreQueryFilters()
-            .Where(x => x.BusinessId == businessId.Value && roleList.Contains(x.RoleName))
-            .ToDictionaryAsync(x => x.RoleName, StringComparer.Ordinal, ct);
+        var overrideCacheKey = $"tenant-role-overrides:{businessId.Value:N}";
+        Dictionary<string, IReadOnlyList<string>>? allOverrides = null;
+        if (memoryCache is not null && memoryCache.TryGetValue(overrideCacheKey, out Dictionary<string, IReadOnlyList<string>>? cachedOverrides) && cachedOverrides is not null)
+        {
+            allOverrides = cachedOverrides;
+        }
+        else
+        {
+            var rows = await db.TenantRolePermissions
+                .AsNoTracking()
+                .IgnoreQueryFilters()
+                .Where(x => x.BusinessId == businessId.Value)
+                .Select(x => new { x.RoleName, x.PermissionsJson })
+                .ToListAsync(ct);
+
+            allOverrides = rows.ToDictionary(x => x.RoleName, x => DeserializePermissions(x.PermissionsJson), StringComparer.Ordinal);
+            memoryCache?.Set(overrideCacheKey, allOverrides, CacheTtl);
+        }
 
         var combined = new HashSet<string>(StringComparer.Ordinal);
         foreach (var role in roleList)
         {
-            var perms = overrides.TryGetValue(role, out var custom)
-                ? DeserializePermissions(custom.PermissionsJson)
+            var perms = allOverrides.TryGetValue(role, out var custom)
+                ? custom
                 : RolePermissionCatalog.GetDefaultPermissions(role);
 
             foreach (var p in perms)

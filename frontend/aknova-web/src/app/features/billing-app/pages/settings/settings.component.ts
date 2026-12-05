@@ -241,8 +241,14 @@ type SettingsTab = 'profile' | 'tax' | 'invoicing' | 'pos';
                     <input type="number" step="0.5" min="0" max="100" class="form-control" formControlName="maxCashierDiscountPercent" />
                   </div>
                   <div class="form-group">
-                    <label>Manager Override PIN</label>
-                    <input type="password" class="form-control" formControlName="managerOverridePin" placeholder="e.g. 1234" />
+                    <label for="settings-manager-pin">Manager Override PIN</label>
+                    <input
+                      id="settings-manager-pin"
+                      type="password"
+                      autocomplete="new-password"
+                      class="form-control"
+                      formControlName="managerOverridePin"
+                      [placeholder]="hasManagerPin() ? 'PIN configured (leave blank to keep)' : 'Enter 4-8 digit PIN (optional)'" />
                   </div>
                 </div>
               </div>
@@ -351,6 +357,7 @@ export class BusinessSettingsComponent implements OnInit {
   readonly verifyingEmail = signal(false);
   readonly verifyCodeInput = signal('');
   readonly devVerifyCode = signal<string | null>(null);
+  readonly hasManagerPin = signal(false);
 
   readonly Save = Save;
   readonly AlertCircle = AlertCircle;
@@ -381,7 +388,7 @@ export class BusinessSettingsComponent implements OnInit {
     loyaltyEarnPer100: [1, [Validators.min(0), Validators.max(100)]],
     loyaltyPointValue: [1, [Validators.min(0), Validators.max(1000)]],
     maxCashierDiscountPercent: [10, [Validators.min(0), Validators.max(100)]],
-    managerOverridePin: ['1234', [Validators.maxLength(20)]],
+    managerOverridePin: ['', [Validators.maxLength(20)]],
     autoDueRemindersEnabled: [false],
     enableAutoRoundOff: [false],
     monthlySalesTarget: [null as number | null, [Validators.min(0)]]
@@ -391,6 +398,7 @@ export class BusinessSettingsComponent implements OnInit {
     this.loading.set(true);
     this.api.getBusinessSettings().subscribe({
       next: (s) => {
+        this.hasManagerPin.set(Boolean(s.hasManagerOverridePin));
         this.form.reset({
           businessDisplayName: s.businessDisplayName,
           address: s.address,
@@ -412,11 +420,14 @@ export class BusinessSettingsComponent implements OnInit {
           loyaltyEarnPer100: s.loyaltyEarnPer100 ?? 1,
           loyaltyPointValue: s.loyaltyPointValue ?? 1,
           maxCashierDiscountPercent: s.maxCashierDiscountPercent ?? 10,
-          managerOverridePin: s.managerOverridePin || '1234',
+          managerOverridePin: '',
           autoDueRemindersEnabled: s.autoDueRemindersEnabled ?? false,
           enableAutoRoundOff: s.enableAutoRoundOff ?? false,
           monthlySalesTarget: s.monthlySalesTarget ?? null
         });
+        if (!this.canEdit) {
+          this.form.disable({ emitEvent: false });
+        }
         this.loading.set(false);
       },
       error: () => {
@@ -502,10 +513,16 @@ export class BusinessSettingsComponent implements OnInit {
     }
 
     this.saving.set(true);
-    this.api.updateBusinessSettings(val).subscribe({
-      next: () => {
+    const payload = {
+      ...val,
+      managerOverridePin: val.managerOverridePin.trim() || null
+    };
+    this.api.updateBusinessSettings(payload).subscribe({
+      next: (saved) => {
         this.saving.set(false);
         this.saveError.set(null);
+        this.hasManagerPin.set(Boolean(saved.hasManagerOverridePin));
+        this.form.controls.managerOverridePin.setValue('', { emitEvent: false });
         this.form.markAsPristine();
         this.toast.success('Business settings updated');
       },

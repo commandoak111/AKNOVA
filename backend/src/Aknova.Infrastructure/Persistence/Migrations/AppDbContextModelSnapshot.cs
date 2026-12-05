@@ -148,6 +148,12 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BranchId");
@@ -308,8 +314,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(10,2)");
 
                     b.Property<string>("ManagerOverridePin")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<decimal>("MaxCashierDiscountPercent")
                         .HasPrecision(5, 2)
@@ -343,6 +349,12 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Property<string>("UpiId")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 
@@ -492,6 +504,12 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly?>("ValidUntil")
                         .HasColumnType("date");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BusinessId", "Code")
@@ -545,6 +563,12 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 
@@ -798,6 +822,12 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BranchId");
@@ -809,6 +839,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.HasIndex("PublicToken")
                         .IsUnique()
                         .HasFilter("\"PublicToken\" IS NOT NULL");
+
+                    b.HasIndex("BusinessId", "CreatedByUserId");
 
                     b.HasIndex("BusinessId", "InvoiceDate");
 
@@ -1074,6 +1106,12 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CategoryId");
@@ -1198,6 +1236,12 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 
@@ -1341,6 +1385,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BusinessId", "OrderNumber")
                         .IsUnique();
+
+                    b.HasIndex("BusinessId", "Status");
 
                     b.ToTable("PurchaseOrders");
                 });
@@ -1565,6 +1611,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.HasIndex("BusinessId", "QuotationNumber")
                         .IsUnique();
 
+                    b.HasIndex("BusinessId", "Status");
+
                     b.ToTable("Quotations");
                 });
 
@@ -1657,12 +1705,20 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
 
                     b.HasIndex("UserId", "ExpiresAt");
+
+                    b.HasIndex("UserId", "RevokedAt");
 
                     b.ToTable("RefreshTokens");
                 });
@@ -1791,6 +1847,8 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                     b.HasIndex("ClosedByUserId");
 
                     b.HasIndex("BusinessId", "ClosedAt");
+
+                    b.HasIndex("BusinessId", "ClosedByUserId");
 
                     b.HasIndex("BusinessId", "BranchId", "ClosedAt");
 
@@ -2058,6 +2116,12 @@ namespace Aknova.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 

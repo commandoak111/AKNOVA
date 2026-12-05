@@ -430,7 +430,7 @@ export class AdminClientControlModalComponent implements OnChanges {
   setLoyaltyEarn = 1;
   setLoyaltyValue = 1;
   setMaxCashierDiscount = 10;
-  setManagerPin = '1234';
+  setManagerPin = '';
   setAutoReminders = false;
 
   // Tab 4: User drafts & reset password
@@ -502,7 +502,7 @@ export class AdminClientControlModalComponent implements OnChanges {
     this.setLoyaltyEarn = s?.loyaltyEarnPer100 ?? 1;
     this.setLoyaltyValue = s?.loyaltyPointValue ?? 1;
     this.setMaxCashierDiscount = s?.maxCashierDiscountPercent ?? 10;
-    this.setManagerPin = s?.managerOverridePin ?? '';
+    this.setManagerPin = '';
     this.setAutoReminders = s?.autoDueRemindersEnabled ?? false;
 
     const drafts: Record<string, { role: string; branchId: string; verified: boolean }> = {};

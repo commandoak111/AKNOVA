@@ -136,26 +136,33 @@ public sealed class ProductService(
         if (effectiveBranchId.HasValue)
         {
             var targetBranch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, effectiveBranchId, ct);
-            var branchStockMap = await db.BranchProductStocks
-                .AsNoTracking()
-                .Where(s => s.BranchId == targetBranch.Id)
-                .ToDictionaryAsync(s => s.ProductId, s => s.Quantity, ct);
-
-            var allMatching = await query.OrderBy(p => p.Name).ToListAsync(ct);
-            var mapped = allMatching.Select(p =>
-            {
-                var stock = branchStockMap.GetValueOrDefault(p.Id, targetBranch.IsDefault ? p.CurrentStock : 0m);
-                return MapForBranch(p, stock);
-            });
+            var isDefault = targetBranch.IsDefault;
+            var branchScoped = query
+                .Select(p => new
+                {
+                    Product = p,
+                    BranchQty = db.BranchProductStocks
+                        .Where(s => s.BranchId == targetBranch.Id && s.ProductId == p.Id)
+                        .Select(s => (decimal?)s.Quantity)
+                        .FirstOrDefault()
+                })
+                .Select(x => new
+                {
+                    x.Product,
+                    EffectiveStock = x.BranchQty ?? (isDefault ? x.Product.CurrentStock : 0m)
+                });
 
             if (lowStockOnly)
             {
-                mapped = mapped.Where(p => p.IsActive && p.CurrentStock <= p.ReorderLevel);
+                branchScoped = branchScoped.Where(x => x.Product.IsActive && x.EffectiveStock <= x.Product.ReorderLevel);
             }
 
-            if (skip is > 0) mapped = mapped.Skip(skip.Value);
-            if (take is > 0) mapped = mapped.Take(Math.Min(take.Value, 1000));
-            return mapped.ToList();
+            var paged = await branchScoped
+                .OrderBy(x => x.Product.Name)
+                .ApplyPaging(skip, take)
+                .ToListAsync(ct);
+
+            return paged.Select(x => MapForBranch(x.Product, x.EffectiveStock)).ToList();
         }
 
         var list = await query
@@ -400,6 +407,7 @@ public sealed class ProductService(
         tenantContext.RequireBusinessId();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var batches = await db.ProductBatches
+            .AsNoTracking()
             .Where(b => b.ProductId == productId && b.RemainingQuantity > 0m)
             .OrderBy(b => b.ExpiryDate ?? DateOnly.MaxValue)
             .ThenBy(b => b.CreatedAt)

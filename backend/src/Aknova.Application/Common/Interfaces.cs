@@ -212,7 +212,12 @@ public interface IPaymentGatewaySettings
     string? RazorpayKeyId { get; }
     string? RazorpayKeySecret { get; }
     string? RazorpayWebhookSecret => null;
-    bool AllowSandboxCheckout => true;
+    bool AllowSandboxCheckout => false;
+}
+
+public interface IRazorpayOrderGateway
+{
+    Task<string> CreateOrderAsync(string keyId, string keySecret, string planCode, decimal amountInr, CancellationToken ct = default);
 }
 
 public sealed record RealtimeStoreEvent(string EventType, object? Payload, DateTime OccurredAtUtc);
@@ -220,6 +225,12 @@ public sealed record RealtimeStoreEvent(string EventType, object? Payload, DateT
 public interface IRealtimeEventBus
 {
     void Publish(Guid businessId, string eventType, object? payload = null);
+}
+
+public interface IRealtimeEventStream : IRealtimeEventBus
+{
+    (Guid SubscriptionId, System.Threading.Channels.ChannelReader<RealtimeStoreEvent> Reader) Subscribe(Guid businessId);
+    void Unsubscribe(Guid businessId, Guid subscriptionId);
 }
 
 public sealed record TransferChallanItemPdfData(

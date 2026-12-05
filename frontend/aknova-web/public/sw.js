@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aknova-shell-v1';
+const CACHE_NAME = 'aknova-shell-v2';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -22,6 +22,22 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // SPA navigation requests: network-first with /index.html offline fallback
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', clone));
+          }
+          return response;
+        })
+        .catch(() => caches.match('/index.html').then((cached) => cached || Response.error()))
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(request)
       .then((response) => {
@@ -31,6 +47,6 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(request))
+      .catch(() => caches.match(request).then((cached) => cached || Response.error()))
   );
 });

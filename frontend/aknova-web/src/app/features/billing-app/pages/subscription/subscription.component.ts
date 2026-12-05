@@ -1,7 +1,8 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AlertTriangle, Check, CreditCard, LucideAngularModule, Receipt } from 'lucide-angular';
+import { forkJoin } from 'rxjs';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -13,6 +14,7 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
 @Component({
   selector: 'app-subscription',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent],
   template: `
     <div class="page-head">
@@ -21,6 +23,21 @@ import { ModalComponent } from '../../../../shared/components/modal/modal.compon
         <p>Monitor seat/product limits, renew or upgrade via checkout, and view payment history.</p>
       </div>
     </div>
+
+    @if (loadError()) {
+      <div class="card load-error-card" style="margin-bottom: 1rem;">
+        <div>
+          <strong>Could not load subscription details</strong>
+          <small>The server took too long or returned an error. Please retry.</small>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" (click)="load()">Retry</button>
+      </div>
+    } @else if (loading()) {
+      <div class="card current-card">
+        <span class="skeleton skeleton-title" style="margin-bottom: 0.75rem;"></span>
+        <span class="skeleton skeleton-line" style="width: 60%;"></span>
+      </div>
+    }
 
     @if (current()?.isExpired) {
       <div class="expired-banner" role="alert">
@@ -197,7 +214,10 @@ export class SubscriptionComponent implements OnInit {
   readonly current = signal<TenantSubscription | null>(null);
   readonly plans = signal<SubscriptionPlan[]>([]);
   readonly payments = signal<SubscriptionPayment[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
   readonly switching = signal(false);
+  private razorpayScriptPromise: Promise<boolean> | null = null;
 
   readonly checkoutOrder = signal<CheckoutOrder | null>(null);
   readonly gatewayPaymentId = signal('');
@@ -217,9 +237,24 @@ export class SubscriptionComponent implements OnInit {
   }
 
   load(): void {
-    this.api.getCurrentSubscription().subscribe((res) => this.current.set(res));
-    this.api.getAvailablePlans().subscribe((res) => this.plans.set(res));
-    this.api.getSubscriptionPayments().subscribe((res) => this.payments.set(res));
+    this.loading.set(true);
+    this.loadError.set(false);
+    forkJoin({
+      current: this.api.getCurrentSubscription(),
+      plans: this.api.getAvailablePlans(),
+      payments: this.api.getSubscriptionPayments()
+    }).subscribe({
+      next: ({ current, plans, payments }) => {
+        this.current.set(current);
+        this.plans.set(plans);
+        this.payments.set(payments);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
   }
 
   startCheckout(code: string): void {
@@ -242,13 +277,29 @@ export class SubscriptionComponent implements OnInit {
     if (typeof window !== 'undefined' && (window as unknown as { Razorpay?: unknown }).Razorpay) {
       return Promise.resolve(true);
     }
-    return new Promise((resolve) => {
+    if (this.razorpayScriptPromise) {
+      return this.razorpayScriptPromise;
+    }
+    this.razorpayScriptPromise = new Promise<boolean>((resolve) => {
       const script = document.createElement('script');
       script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-      script.onload = () => resolve(true);
-      script.onerror = () => resolve(false);
+      script.async = true;
+      const timer = setTimeout(() => {
+        this.razorpayScriptPromise = null;
+        resolve(false);
+      }, 15_000);
+      script.onload = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      script.onerror = () => {
+        clearTimeout(timer);
+        this.razorpayScriptPromise = null;
+        resolve(false);
+      };
       document.body.appendChild(script);
     });
+    return this.razorpayScriptPromise;
   }
 
   async launchRazorpayPopup(): Promise<void> {

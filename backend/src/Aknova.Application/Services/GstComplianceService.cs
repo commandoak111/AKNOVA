@@ -381,7 +381,7 @@ public sealed class GstComplianceService(IAppDbContext db, ITenantContext tenant
 
     private static XElement LedgerEntry(string ledgerName, bool isDeemedPositive, decimal amount) =>
         new("ALLLEDGERENTRIES.LIST",
-            new XElement("LEDGERNAME", SecurityElement.Escape(ledgerName)),
+            new XElement("LEDGERNAME", ledgerName),
             new XElement("ISDEEMEDPOSITIVE", isDeemedPositive ? "Yes" : "No"),
             new XElement("AMOUNT", amount.ToString("F2")));
 }

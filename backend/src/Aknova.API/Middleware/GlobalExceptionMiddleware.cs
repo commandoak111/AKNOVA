@@ -27,7 +27,8 @@ public sealed class GlobalExceptionMiddleware(
         catch (DbUpdateException ex)
         {
             logger.LogWarning(ex, "Database update error on {Method} {Path}", context.Request.Method, context.Request.Path);
-            await WriteProblemAsync(context, StatusCodes.Status409Conflict, "Operation conflicted with an existing record or constraint. Please review and try again.");
+            var (statusCode, detail) = ClassifyDbUpdateException(ex);
+            await WriteProblemAsync(context, statusCode, detail);
         }
         catch (Exception ex)
         {
@@ -36,8 +37,25 @@ public sealed class GlobalExceptionMiddleware(
         }
     }
 
+    private static (int StatusCode, string Detail) ClassifyDbUpdateException(DbUpdateException ex)
+    {
+        var sqlState = ex.InnerException?.GetType().GetProperty("SqlState")?.GetValue(ex.InnerException) as string;
+        return sqlState switch
+        {
+            "22001" => (StatusCodes.Status400BadRequest, "One or more fields exceed the maximum allowed length."),
+            "23502" => (StatusCodes.Status400BadRequest, "A required field is missing."),
+            "23503" => (StatusCodes.Status409Conflict, "Operation failed because the referenced record does not exist or is in use."),
+            _ => (StatusCodes.Status409Conflict, "Operation conflicted with an existing record or constraint. Please review and try again.")
+        };
+    }
+
     private static Task WriteProblemAsync(HttpContext context, int statusCode, string detail)
     {
+        if (context.Response.HasStarted)
+        {
+            return Task.CompletedTask;
+        }
+
         context.Response.StatusCode = statusCode;
         context.Response.ContentType = "application/problem+json";
         var problem = new ProblemDetails
@@ -55,7 +73,7 @@ public sealed class GlobalExceptionMiddleware(
             Detail = detail,
             Instance = context.Request.Path
         };
+        problem.Extensions["traceId"] = context.TraceIdentifier;
         return context.Response.WriteAsJsonAsync(problem);
     }
 }
-

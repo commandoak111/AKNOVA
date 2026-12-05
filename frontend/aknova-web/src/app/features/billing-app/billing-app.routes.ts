@@ -17,6 +17,7 @@ export const BILLING_APP_ROUTES: Routes = [
       {
         path: 'pos',
         canActivate: [permissionGuard('pos.view')],
+        canDeactivate: [unsavedChangesGuard],
         loadComponent: () => import('./pages/pos-billing/pos-billing.component').then((m) => m.PosBillingComponent),
         title: 'POS Billing — AKNOVA'
       },

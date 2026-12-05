@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Aknova.Application.DTOs;
 
 public record AiReorderPredictionDto(
@@ -39,7 +41,7 @@ public record AiInsightsDto(
     IReadOnlyList<string> ExecutiveSummaryBullets,
     bool LlmEnhanced);
 
-public record AiChatRequest(string Question);
+public record AiChatRequest([Required, MaxLength(500)] string Question);
 
 public record AiMetricHighlightDto(string Label, string Value);
 
@@ -49,7 +51,7 @@ public record AiChatResponse(
     IReadOnlyList<string> SuggestedFollowUps,
     bool LlmEnhanced);
 
-public record AiOrderParseRequest(string Text);
+public record AiOrderParseRequest([Required, MaxLength(4000)] string Text);
 
 public record AiParsedOrderLineDto(
     Guid ProductId,
@@ -75,4 +77,4 @@ public record AiPosRecommendationDto(
     decimal CurrentStock,
     string Reason);
 
-public record AiPosRecommendationRequest(IReadOnlyList<Guid> CartProductIds);
+public record AiPosRecommendationRequest([Required, MaxLength(50)] IReadOnlyList<Guid> CartProductIds);

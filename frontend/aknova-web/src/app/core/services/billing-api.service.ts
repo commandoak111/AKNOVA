@@ -87,6 +87,18 @@ export class BillingApiService {
       return existing.obs$;
     }
 
+    // Prune expired entries and enforce bounded LRU cap (50 entries)
+    for (const [k, entry] of this.cache.entries()) {
+      if (entry.expiresAt <= now) {
+        this.cache.delete(k);
+      }
+    }
+    while (this.cache.size >= 50) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.cache.delete(oldestKey);
+    }
+
     const obs$ = fetcher().pipe(
       shareReplay({ bufferSize: 1, refCount: false }),
       catchError((err) => {
@@ -269,26 +281,30 @@ export class BillingApiService {
     return this.http.get<InvoiceDetail>(`${this.api}/invoices/${id}`);
   }
 
-  createInvoice(payload: {
-    customerId?: string | null;
-    invoiceDiscountAmount: number;
-    notes?: string;
-    items: {
-      productId?: string | null;
-      quantity: number;
-      discountAmount: number;
-      customName?: string | null;
-      unitPrice?: number | null;
-      taxRate?: number | null;
-    }[];
-    payments: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[];
-    redeemLoyaltyPoints?: number;
-    managerPin?: string;
-    branchId?: string | null;
-    couponCode?: string | null;
-  }): Observable<InvoiceDetail> {
+  createInvoice(
+    payload: {
+      customerId?: string | null;
+      invoiceDiscountAmount: number;
+      notes?: string;
+      items: {
+        productId?: string | null;
+        quantity: number;
+        discountAmount: number;
+        customName?: string | null;
+        unitPrice?: number | null;
+        taxRate?: number | null;
+      }[];
+      payments: { paymentMethod: PaymentMethod; amount: number; referenceNumber?: string }[];
+      redeemLoyaltyPoints?: number;
+      managerPin?: string;
+      branchId?: string | null;
+      couponCode?: string | null;
+    },
+    idempotencyKey?: string
+  ): Observable<InvoiceDetail> {
+    const options = idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {};
     return this.invalidateOnSuccess(
-      this.http.post<InvoiceDetail>(`${this.api}/invoices`, payload),
+      this.http.post<InvoiceDetail>(`${this.api}/invoices`, payload, options),
       'products',
       'customers',
       'dashboard'

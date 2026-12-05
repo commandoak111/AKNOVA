@@ -54,7 +54,7 @@ public sealed class AppDbContext(
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-        EntityConfigurations.Configure(modelBuilder);
+        EntityConfigurations.Configure(modelBuilder, Database.IsNpgsql());
 
         // Tenant-level global query filters enforced at database access layer
         modelBuilder.Entity<BusinessSettings>().HasQueryFilter(e =>
@@ -114,6 +114,8 @@ public sealed class AppDbContext(
         modelBuilder.Entity<CashDrawerMovement>().HasQueryFilter(e =>
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
         modelBuilder.Entity<Coupon>().HasQueryFilter(e =>
+            _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
+        modelBuilder.Entity<AuditLog>().HasQueryFilter(e =>
             _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && e.BusinessId == _tenantContext.BusinessId));
         modelBuilder.Entity<Role>().HasQueryFilter(r =>
             r.BusinessId == null || _tenantContext.IsSuperAdmin || (_tenantContext.BusinessId != null && r.BusinessId == _tenantContext.BusinessId));

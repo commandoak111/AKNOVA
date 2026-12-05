@@ -1,8 +1,9 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { LucideAngularModule, Plus, ArrowRightLeft, MessageCircle, ShoppingCart, Ban, X, FileDown } from 'lucide-angular';
+import { forkJoin } from 'rxjs';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { ToastService } from '../../../../core/services/toast.service';
@@ -23,6 +24,7 @@ interface QuoteDraftLine {
 @Component({
   selector: 'app-quotations',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe, FormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
@@ -38,6 +40,16 @@ interface QuoteDraftLine {
       }
     </div>
 
+    @if (loadError()) {
+      <div class="card load-error-card" style="margin-bottom: 1rem;">
+        <div>
+          <strong>Could not load quotations</strong>
+          <small>The server took too long or returned an error. Please retry.</small>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" (click)="load()">Retry</button>
+      </div>
+    }
+
     <div class="table-wrapper">
       <table class="data-table">
         <thead>
@@ -52,6 +64,11 @@ interface QuoteDraftLine {
           </tr>
         </thead>
         <tbody>
+          @if (loading()) {
+            @for (i of [1, 2, 3, 4]; track i) {
+              <tr><td colspan="7"><span class="skeleton skeleton-line"></span></td></tr>
+            }
+          } @else {
           @for (q of quotations(); track q.id) {
             <tr>
               <td><strong>{{ q.quotationNumber }}</strong></td>
@@ -91,6 +108,7 @@ interface QuoteDraftLine {
             </tr>
           } @empty {
             <tr><td colspan="7" class="empty-row">No quotations created yet.</td></tr>
+          }
           }
         </tbody>
       </table>
@@ -181,6 +199,8 @@ export class QuotationsComponent implements OnInit {
   readonly quotations = signal<Quotation[]>([]);
   readonly products = signal<Product[]>([]);
   readonly customers = signal<Customer[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
   readonly modalOpen = signal(false);
   readonly saving = signal(false);
 
@@ -212,9 +232,24 @@ export class QuotationsComponent implements OnInit {
   }
 
   load(): void {
-    this.api.getQuotations().subscribe((res) => this.quotations.set(res));
-    this.api.getProducts().subscribe((res) => this.products.set(res.filter((p) => p.isActive)));
-    this.api.getCustomers().subscribe((res) => this.customers.set(res));
+    this.loading.set(true);
+    this.loadError.set(false);
+    forkJoin({
+      quotations: this.api.getQuotations(),
+      products: this.api.getProducts(),
+      customers: this.api.getCustomers()
+    }).subscribe({
+      next: ({ quotations, products, customers }) => {
+        this.quotations.set(quotations);
+        this.products.set(products.filter((p) => p.isActive));
+        this.customers.set(customers);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
   }
 
   openCreate(): void {

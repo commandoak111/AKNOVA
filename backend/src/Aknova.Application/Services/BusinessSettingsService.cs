@@ -22,6 +22,7 @@ public sealed class BusinessSettingsService(
         var businessId = tenantContext.RequireBusinessId();
 
         var settings = await db.BusinessSettings
+            .AsNoTracking()
             .Include(s => s.Business)
             .FirstOrDefaultAsync(s => s.BusinessId == businessId, ct)
             ?? throw new NotFoundException("Business settings not found.");
@@ -33,15 +34,7 @@ public sealed class BusinessSettingsService(
     {
         var businessId = tenantContext.RequireBusinessId();
 
-        if (request.IsGstRegistered && string.IsNullOrWhiteSpace(request.Gstin))
-        {
-            throw new DomainException("GSTIN is required when GST registration is enabled.");
-        }
-
-        if (request.EnableLoyaltyPoints && request.LoyaltyPointValue <= 0m)
-        {
-            throw new DomainException("Value per point must be greater than ₹0 when loyalty points are enabled.");
-        }
+        ValidateRequest(request);
 
         var settings = await db.BusinessSettings
             .Include(s => s.Business)
@@ -59,33 +52,7 @@ public sealed class BusinessSettingsService(
             settings.TimeZoneId
         };
 
-        settings.BusinessDisplayName = request.BusinessDisplayName.Trim();
-        settings.Address = request.Address.Trim();
-        settings.Phone = request.Phone.Trim();
-        settings.Email = request.Email.Trim().ToLowerInvariant();
-        settings.LogoUrl = string.IsNullOrWhiteSpace(request.LogoUrl) ? null : request.LogoUrl.Trim();
-        settings.IsGstRegistered = request.IsGstRegistered;
-        settings.IsTaxInclusive = request.IsTaxInclusive;
-        settings.Gstin = request.IsGstRegistered ? request.Gstin?.Trim().ToUpperInvariant() : null;
-        settings.TaxLabel = request.TaxLabel.Trim();
-        settings.DefaultTaxRate = request.DefaultTaxRate;
-        settings.InvoicePrefix = request.InvoicePrefix.Trim().ToUpperInvariant();
-        settings.InvoiceFooterNote = request.InvoiceFooterNote?.Trim() ?? string.Empty;
-        settings.TimeZoneId = string.IsNullOrWhiteSpace(request.TimeZoneId) ? "Asia/Kolkata" : request.TimeZoneId.Trim();
-        settings.UpiId = string.IsNullOrWhiteSpace(request.UpiId) ? null : request.UpiId.Trim();
-        settings.EnableLoyaltyPoints = request.EnableLoyaltyPoints;
-        settings.LoyaltyEarnPer100 = request.LoyaltyEarnPer100;
-        settings.LoyaltyPointValue = request.LoyaltyPointValue;
-        settings.MaxCashierDiscountPercent = request.MaxCashierDiscountPercent;
-        settings.ManagerOverridePin = string.IsNullOrWhiteSpace(request.ManagerOverridePin) ? null : request.ManagerOverridePin.Trim();
-        settings.AutoDueRemindersEnabled = request.AutoDueRemindersEnabled;
-        settings.EnableAutoRoundOff = request.EnableAutoRoundOff;
-        settings.MonthlySalesTarget = request.MonthlySalesTarget;
-
-        settings.Business.Name = settings.BusinessDisplayName;
-        settings.Business.City = request.City.Trim();
-        settings.Business.State = request.State.Trim();
-        settings.Business.Phone = settings.Phone;
+        ApplyUpdate(settings, request);
 
         await db.SaveChangesAsync(ct);
 
@@ -110,7 +77,58 @@ public sealed class BusinessSettingsService(
         return Map(settings);
     }
 
-    private static BusinessSettingsDto Map(BusinessSettings s) => new(
+    internal static void ValidateRequest(UpdateBusinessSettingsRequest request)
+    {
+        if (request.IsGstRegistered && string.IsNullOrWhiteSpace(request.Gstin))
+        {
+            throw new DomainException("GSTIN is required when GST registration is enabled.");
+        }
+
+        if (request.EnableLoyaltyPoints && request.LoyaltyPointValue <= 0m)
+        {
+            throw new DomainException("Value per point must be greater than ₹0 when loyalty points are enabled.");
+        }
+    }
+
+    internal static void ApplyUpdate(BusinessSettings settings, UpdateBusinessSettingsRequest request)
+    {
+        settings.BusinessDisplayName = request.BusinessDisplayName.Trim();
+        settings.Address = request.Address.Trim();
+        settings.Phone = request.Phone.Trim();
+        settings.Email = request.Email.Trim().ToLowerInvariant();
+        settings.LogoUrl = UrlValidationHelper.NormalizeAndValidateOptionalUrl(request.LogoUrl);
+        settings.IsGstRegistered = request.IsGstRegistered;
+        settings.IsTaxInclusive = request.IsTaxInclusive;
+        settings.Gstin = request.IsGstRegistered ? request.Gstin?.Trim().ToUpperInvariant() : null;
+        settings.TaxLabel = request.TaxLabel.Trim();
+        settings.DefaultTaxRate = request.DefaultTaxRate;
+        settings.InvoicePrefix = request.InvoicePrefix.Trim().ToUpperInvariant();
+        settings.InvoiceFooterNote = request.InvoiceFooterNote?.Trim() ?? string.Empty;
+        settings.TimeZoneId = string.IsNullOrWhiteSpace(request.TimeZoneId) ? "Asia/Kolkata" : request.TimeZoneId.Trim();
+        settings.UpiId = string.IsNullOrWhiteSpace(request.UpiId) ? null : request.UpiId.Trim();
+        settings.EnableLoyaltyPoints = request.EnableLoyaltyPoints;
+        settings.LoyaltyEarnPer100 = request.LoyaltyEarnPer100;
+        settings.LoyaltyPointValue = request.LoyaltyPointValue;
+        settings.MaxCashierDiscountPercent = request.MaxCashierDiscountPercent;
+        if (request.ClearManagerOverridePin)
+        {
+            settings.ManagerOverridePin = null;
+        }
+        else if (!string.IsNullOrWhiteSpace(request.ManagerOverridePin))
+        {
+            settings.ManagerOverridePin = SecretHashHelper.HashSecret(request.ManagerOverridePin.Trim());
+        }
+        settings.AutoDueRemindersEnabled = request.AutoDueRemindersEnabled;
+        settings.EnableAutoRoundOff = request.EnableAutoRoundOff;
+        settings.MonthlySalesTarget = request.MonthlySalesTarget;
+
+        settings.Business.Name = settings.BusinessDisplayName;
+        settings.Business.City = request.City.Trim();
+        settings.Business.State = request.State.Trim();
+        settings.Business.Phone = settings.Phone;
+    }
+
+    internal static BusinessSettingsDto Map(BusinessSettings s) => new(
         s.BusinessId,
         s.BusinessDisplayName,
         s.Address,
@@ -134,9 +152,10 @@ public sealed class BusinessSettingsService(
         s.LoyaltyEarnPer100,
         s.LoyaltyPointValue,
         s.MaxCashierDiscountPercent,
-        s.ManagerOverridePin,
+        ManagerOverridePin: null,
         s.AutoDueRemindersEnabled,
         s.EnableAutoRoundOff,
-        s.MonthlySalesTarget);
+        s.MonthlySalesTarget,
+        HasManagerOverridePin: !string.IsNullOrWhiteSpace(s.ManagerOverridePin));
 }
 

@@ -1,5 +1,18 @@
-import { Component, EventEmitter, HostListener, Input, Output } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  EventEmitter,
+  HostListener,
+  Input,
+  OnChanges,
+  OnDestroy,
+  Output,
+  SimpleChanges,
+  ViewChild
+} from '@angular/core';
 import { LucideAngularModule, X } from 'lucide-angular';
+
+let modalIdCounter = 0;
 
 @Component({
   selector: 'app-modal',
@@ -7,11 +20,16 @@ import { LucideAngularModule, X } from 'lucide-angular';
   imports: [LucideAngularModule],
   template: `
     @if (open) {
-      <div class="modal-backdrop" (click)="onBackdropClick($event)" role="dialog" aria-modal="true">
-        <div class="modal-card" [style.maxWidth]="maxWidth">
+      <div
+        class="modal-backdrop"
+        (click)="onBackdropClick($event)"
+        role="dialog"
+        aria-modal="true"
+        [attr.aria-labelledby]="titleId">
+        <div #modalCard class="modal-card" [style.maxWidth]="maxWidth" tabindex="-1">
           <div class="modal-header no-print">
             <div class="modal-titles">
-              <h3>{{ title }}</h3>
+              <h3 [id]="titleId">{{ title }}</h3>
               @if (subtitle) {
                 <p>{{ subtitle }}</p>
               }
@@ -69,6 +87,7 @@ import { LucideAngularModule, X } from 'lucide-angular';
       display: flex;
       flex-direction: column;
       animation: modalIn 0.16s ease-out;
+      outline: none;
 
       @media (max-width: 600px) {
         max-height: calc(94 * var(--app-vh));
@@ -154,19 +173,46 @@ import { LucideAngularModule, X } from 'lucide-angular';
     }
   `]
 })
-export class ModalComponent {
+export class ModalComponent implements OnChanges, OnDestroy {
+  private static readonly openStack: ModalComponent[] = [];
+
   @Input() open = false;
   @Input() title = '';
   @Input() subtitle = '';
   @Input() maxWidth = '540px';
   @Output() closed = new EventEmitter<void>();
 
+  @ViewChild('modalCard') modalCardRef?: ElementRef<HTMLElement>;
+
+  readonly titleId = `aknova-modal-title-${++modalIdCounter}`;
   readonly X = X;
 
-  @HostListener('document:keydown.escape')
-  onEscapeKey(): void {
-    if (this.open) {
+  private previouslyFocused: HTMLElement | null = null;
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['open']) {
+      if (this.open) {
+        this.registerOpen();
+      } else {
+        this.unregisterOpen();
+      }
+    }
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  onKeyDown(event: KeyboardEvent): void {
+    if (!this.open || ModalComponent.openStack[ModalComponent.openStack.length - 1] !== this) {
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
       this.closed.emit();
+      return;
+    }
+
+    if (event.key === 'Tab') {
+      this.trapFocus(event);
     }
   }
 
@@ -174,5 +220,76 @@ export class ModalComponent {
     if (event.target === event.currentTarget) {
       this.closed.emit();
     }
+  }
+
+  ngOnDestroy(): void {
+    this.unregisterOpen();
+  }
+
+  private registerOpen(): void {
+    if (!ModalComponent.openStack.includes(this)) {
+      this.previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      ModalComponent.openStack.push(this);
+      document.body.style.overflow = 'hidden';
+      setTimeout(() => this.focusFirstElement(), 0);
+    }
+  }
+
+  private unregisterOpen(): void {
+    const idx = ModalComponent.openStack.indexOf(this);
+    if (idx !== -1) {
+      ModalComponent.openStack.splice(idx, 1);
+    }
+    if (ModalComponent.openStack.length === 0) {
+      document.body.style.overflow = '';
+    }
+    if (this.previouslyFocused && document.contains(this.previouslyFocused)) {
+      this.previouslyFocused.focus();
+      this.previouslyFocused = null;
+    }
+  }
+
+  private focusFirstElement(): void {
+    const card = this.modalCardRef?.nativeElement;
+    if (!card) return;
+    const focusables = this.getFocusableElements(card);
+    if (focusables.length > 0) {
+      focusables[0].focus();
+    } else {
+      card.focus();
+    }
+  }
+
+  private trapFocus(event: KeyboardEvent): void {
+    const card = this.modalCardRef?.nativeElement;
+    if (!card) return;
+    const focusables = this.getFocusableElements(card);
+    if (focusables.length === 0) {
+      event.preventDefault();
+      card.focus();
+      return;
+    }
+
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+
+    if (event.shiftKey) {
+      if (!active || active === first || !card.contains(active)) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !card.contains(active)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  private getFocusableElements(container: HTMLElement): HTMLElement[] {
+    const selector =
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+      (el) => el.offsetParent !== null || el === document.activeElement
+    );
   }
 }

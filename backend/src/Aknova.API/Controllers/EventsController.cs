@@ -10,7 +10,7 @@ namespace Aknova.API.Controllers;
 [Route("api/events")]
 [Authorize]
 public sealed class EventsController(
-    InMemoryRealtimeEventBus eventBus,
+    IRealtimeEventStream eventBus,
     ITenantContext tenantContext) : ControllerBase
 {
     [HttpGet("stream")]

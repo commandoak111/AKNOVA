@@ -7,7 +7,7 @@ namespace Aknova.Application.Services;
 /// <summary>
 /// Thread-safe per-tenant SSE event bus pushing live stock, billing, and storefront updates across open counters.
 /// </summary>
-public sealed class InMemoryRealtimeEventBus : IRealtimeEventBus
+public sealed class InMemoryRealtimeEventBus : IRealtimeEventStream
 {
     private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<Guid, Channel<RealtimeStoreEvent>>> _channels = new();
 

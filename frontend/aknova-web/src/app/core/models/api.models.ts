@@ -75,6 +75,7 @@ export interface BusinessSettings {
   loyaltyPointValue?: number;
   maxCashierDiscountPercent?: number;
   managerOverridePin?: string | null;
+  hasManagerOverridePin?: boolean;
   autoDueRemindersEnabled?: boolean;
   enableAutoRoundOff?: boolean;
   monthlySalesTarget?: number | null;

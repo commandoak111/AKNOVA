@@ -1,7 +1,8 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { LucideAngularModule, CirclePlus, CreditCard, Pencil, SlidersHorizontal } from 'lucide-angular';
+import { forkJoin } from 'rxjs';
 import { AdminApiService } from '../../../core/services/admin-api.service';
 import { SiteConfigService } from '../../../core/services/site-config.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -16,6 +17,7 @@ const CORE_POS_MODULES = new Set(['pos', 'invoices', 'customers', 'products', 'i
 @Component({
   selector: 'app-admin-plans',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe, FormsModule, ReactiveFormsModule, LucideAngularModule, InrCurrencyPipe, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
@@ -27,6 +29,16 @@ const CORE_POS_MODULES = new Set(['pos', 'invoices', 'customers', 'products', 'i
         <lucide-icon [img]="CirclePlus" [size]="18" />
       </button>
     </div>
+
+    @if (loadError()) {
+      <div class="card load-error-card" style="margin-bottom: 1rem;">
+        <div>
+          <strong>Could not load plans and subscriptions</strong>
+          <small>The server took too long or returned an error. Please retry.</small>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" (click)="load()">Retry</button>
+      </div>
+    }
 
     <div class="plans-grid">
       @for (plan of plans(); track plan.id) {
@@ -240,6 +252,8 @@ export class AdminPlansComponent implements OnInit {
   readonly plans = signal<SubscriptionPlan[]>([]);
   readonly subscriptions = signal<AdminSubscription[]>([]);
   readonly featureModules = signal<AdminFeatureModule[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
 
   readonly modalOpen = signal(false);
   readonly editingId = signal<string | null>(null);
@@ -275,9 +289,24 @@ export class AdminPlansComponent implements OnInit {
   }
 
   load(): void {
-    this.api.getPlans().subscribe((res) => this.plans.set(res));
-    this.api.getSubscriptions().subscribe((res) => this.subscriptions.set(res));
-    this.api.getFeatureModules().subscribe((res) => this.featureModules.set(res));
+    this.loading.set(true);
+    this.loadError.set(false);
+    forkJoin({
+      plans: this.api.getPlans(),
+      subscriptions: this.api.getSubscriptions(),
+      modules: this.api.getFeatureModules()
+    }).subscribe({
+      next: ({ plans, subscriptions, modules }) => {
+        this.plans.set(plans);
+        this.subscriptions.set(subscriptions);
+        this.featureModules.set(modules);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
   }
 
   isPlanModuleDisabled(key: string): boolean {

@@ -34,7 +34,6 @@ internal static class BranchStockSync
             .FirstOrDefaultAsync(ct);
         if (existing is not null)
         {
-            await EnsureBranchStocksInitializedAsync(db, businessId, existing.Id, existing.IsDefault, ct);
             return existing;
         }
 
@@ -178,21 +177,30 @@ internal static class BranchStockSync
         return await ResolveTargetBranchAsync(db, businessId, enforced, ct);
     }
 
-    public static async Task AdjustBranchStockAsync(
+    public static async Task<Dictionary<Guid, BranchProductStock>> LoadBranchStocksAsync(
+        IAppDbContext db,
+        Guid branchId,
+        IReadOnlyCollection<Guid> productIds,
+        CancellationToken ct)
+    {
+        if (productIds.Count == 0) return new Dictionary<Guid, BranchProductStock>();
+        return await db.BranchProductStocks
+            .Where(s => s.BranchId == branchId && productIds.Contains(s.ProductId))
+            .ToDictionaryAsync(s => s.ProductId, ct);
+    }
+
+    public static void AdjustBranchStock(
         IAppDbContext db,
         Guid businessId,
         Branch branch,
+        IDictionary<Guid, BranchProductStock> stockMap,
         Guid productId,
         string productName,
         decimal delta,
         decimal priorGlobalStock,
-        bool enforceBranchStockCheck,
-        CancellationToken ct)
+        bool enforceBranchStockCheck)
     {
-        var stockRow = await db.BranchProductStocks
-            .FirstOrDefaultAsync(s => s.BranchId == branch.Id && s.ProductId == productId, ct);
-
-        if (stockRow is null)
+        if (!stockMap.TryGetValue(productId, out var stockRow))
         {
             stockRow = new BranchProductStock
             {
@@ -202,6 +210,7 @@ internal static class BranchStockSync
                 Quantity = branch.IsDefault ? Math.Max(0m, priorGlobalStock) : 0m
             };
             db.BranchProductStocks.Add(stockRow);
+            stockMap[productId] = stockRow;
         }
 
         var nextQty = stockRow.Quantity + delta;
@@ -216,6 +225,29 @@ internal static class BranchStockSync
         }
 
         stockRow.Quantity = Math.Max(0m, nextQty);
+    }
+
+    public static async Task AdjustBranchStockAsync(
+        IAppDbContext db,
+        Guid businessId,
+        Branch branch,
+        Guid productId,
+        string productName,
+        decimal delta,
+        decimal priorGlobalStock,
+        bool enforceBranchStockCheck,
+        CancellationToken ct)
+    {
+        var stockRow = await db.BranchProductStocks
+            .FirstOrDefaultAsync(s => s.BranchId == branch.Id && s.ProductId == productId, ct);
+
+        var map = new Dictionary<Guid, BranchProductStock>();
+        if (stockRow is not null)
+        {
+            map[productId] = stockRow;
+        }
+
+        AdjustBranchStock(db, businessId, branch, map, productId, productName, delta, priorGlobalStock, enforceBranchStockCheck);
     }
 }
 
@@ -234,15 +266,7 @@ public sealed class BranchService(
         var businessId = tenantContext.RequireBusinessId();
         await BranchStockSync.EnsureDefaultBranchAsync(db, businessId, ct);
 
-        Guid? assignedBranchId = null;
-        if (tenantContext.UserId.HasValue)
-        {
-            assignedBranchId = await db.Users
-                .AsNoTracking()
-                .Where(u => u.Id == tenantContext.UserId.Value && u.BusinessId == businessId)
-                .Select(u => u.AssignedBranchId)
-                .FirstOrDefaultAsync(ct);
-        }
+        var assignedBranchId = await BranchStockSync.GetAssignedBranchIdAsync(db, tenantContext, businessId, ct);
 
         return await db.Branches
             .AsNoTracking()

@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideAngularModule, Layers, LogIn, AlertTriangle, ArrowLeft, Sparkles, KeyRound } from 'lucide-angular';
 import { AuthService } from '../../../core/services/auth.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -32,7 +32,7 @@ import { environment } from '../../../../environments/environment';
             <form [formGroup]="form" (ngSubmit)="onSubmit()" novalidate>
               <div class="form-group">
                 <label for="login-email">Email Address</label>
-                <input id="login-email" type="email" class="form-control" formControlName="email" placeholder="owner@yourshop.in" />
+                <input id="login-email" type="email" autocomplete="email" class="form-control" formControlName="email" placeholder="owner@yourshop.in" />
               </div>
 
               <div class="form-group">
@@ -40,7 +40,7 @@ import { environment } from '../../../../environments/environment';
                   <label for="login-password">Password</label>
                   <button type="button" class="forgot-link" (click)="openForgot()">Forgot password?</button>
                 </div>
-                <input id="login-password" type="password" class="form-control" formControlName="password" placeholder="Enter your password" />
+                <input id="login-password" type="password" autocomplete="current-password" class="form-control" formControlName="password" placeholder="Enter your password" />
               </div>
 
               @if (errorMsg()) {
@@ -67,47 +67,47 @@ import { environment } from '../../../../environments/environment';
               </button>
             </div>
           } @else {
-            @if (resetStep() === 'request') {
-              <div class="form-group">
-                <label for="reset-email">Account Email Address</label>
-                <input id="reset-email" type="email" class="form-control" [(ngModel)]="resetEmail" placeholder="owner@yourshop.in" />
-              </div>
-            } @else {
-              @if (devResetCode()) {
-                <div class="dev-code-box">
-                  <span>Development Reset Code:</span>
-                  <strong>{{ devResetCode() }}</strong>
+            <form (ngSubmit)="resetStep() === 'request' ? sendResetCode() : confirmReset()" novalidate>
+              @if (resetStep() === 'request') {
+                <div class="form-group">
+                  <label for="reset-email">Account Email Address</label>
+                  <input id="reset-email" name="resetEmail" type="email" autocomplete="email" class="form-control" [(ngModel)]="resetEmail" placeholder="owner@yourshop.in" />
+                </div>
+              } @else {
+                @if (devResetCode()) {
+                  <div class="dev-code-box">
+                    <span>Development Reset Code:</span>
+                    <strong>{{ devResetCode() }}</strong>
+                  </div>
+                }
+                <div class="form-group">
+                  <label for="reset-code">Reset Code *</label>
+                  <input id="reset-code" name="resetCode" type="text" autocomplete="one-time-code" class="form-control" [(ngModel)]="resetCode" placeholder="8-character code" />
+                </div>
+                <div class="form-group">
+                  <label for="reset-new-pw">New Password *</label>
+                  <input id="reset-new-pw" name="resetNewPassword" type="password" autocomplete="new-password" class="form-control" [(ngModel)]="resetNewPassword" placeholder="Minimum 8 characters" />
                 </div>
               }
-              <div class="form-group">
-                <label for="reset-code">Reset Code *</label>
-                <input id="reset-code" type="text" class="form-control" [(ngModel)]="resetCode" placeholder="8-character code" />
-              </div>
-              <div class="form-group">
-                <label for="reset-new-pw">New Password *</label>
-                <input id="reset-new-pw" type="password" class="form-control" [(ngModel)]="resetNewPassword" placeholder="Minimum 8 characters" />
-              </div>
-            }
 
-            @if (errorMsg()) {
-              <div class="error-box">
-                <lucide-icon [img]="AlertTriangle" [size]="16" />
-                <span>{{ errorMsg() }}</span>
-              </div>
-            }
-
-            <div class="reset-actions">
-              @if (resetStep() === 'request') {
-                <button type="button" class="btn btn-primary btn-lg submit-btn" [disabled]="resetBusy()" (click)="sendResetCode()">
-                  {{ resetBusy() ? 'Sending...' : 'Send Reset Code' }}
-                </button>
-              } @else {
-                <button type="button" class="btn btn-primary btn-lg submit-btn" [disabled]="resetBusy()" (click)="confirmReset()">
-                  {{ resetBusy() ? 'Updating...' : 'Reset Password & Sign In' }}
-                </button>
+              @if (errorMsg()) {
+                <div class="error-box" role="alert">
+                  <lucide-icon [img]="AlertTriangle" [size]="16" />
+                  <span>{{ errorMsg() }}</span>
+                </div>
               }
-              <button type="button" class="btn btn-outline submit-btn" (click)="closeForgot()">Back to Sign In</button>
-            </div>
+
+              <div class="reset-actions">
+                <button type="submit" class="btn btn-primary btn-lg submit-btn" [disabled]="resetBusy()">
+                  @if (resetStep() === 'request') {
+                    {{ resetBusy() ? 'Sending...' : 'Send Reset Code' }}
+                  } @else {
+                    {{ resetBusy() ? 'Updating...' : 'Reset Password & Sign In' }}
+                  }
+                </button>
+                <button type="button" class="btn btn-outline submit-btn" (click)="closeForgot()">Back to Sign In</button>
+              </div>
+            </form>
           }
 
           <div class="auth-footer">
@@ -239,6 +239,7 @@ export class LoginComponent {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly toast = inject(ToastService);
 
   readonly brand = environment.brand;
@@ -359,6 +360,11 @@ export class LoginComponent {
       next: (res) => {
         this.loading.set(false);
         this.toast.success(`Welcome back, ${res.user.fullName}`);
+        const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+        if (returnUrl && returnUrl.startsWith('/') && !returnUrl.startsWith('//')) {
+          this.router.navigateByUrl(returnUrl);
+          return;
+        }
         if (res.user.roles.includes('SuperAdmin')) {
           this.router.navigate(['/admin']);
         } else {

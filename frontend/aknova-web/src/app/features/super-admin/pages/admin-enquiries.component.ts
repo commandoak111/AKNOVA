@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Pencil } from 'lucide-angular';
@@ -12,12 +12,23 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
 @Component({
   selector: 'app-admin-enquiries',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe, FormsModule, LucideAngularModule, ModalComponent, TooltipDirective],
   template: `
     <div class="page-head">
       <h1>Website, Demo &amp; Support Enquiries</h1>
       <p>Track incoming customer enquiries and update resolution notes.</p>
     </div>
+
+    @if (loadError()) {
+      <div class="card load-error-card" style="margin-bottom: 1rem;">
+        <div>
+          <strong>Could not load enquiries</strong>
+          <small>The server took too long or returned an error. Please retry.</small>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" (click)="load()">Retry</button>
+      </div>
+    }
 
     <div class="table-wrapper">
       <table class="data-table">
@@ -33,36 +44,42 @@ import { TooltipDirective } from '../../../shared/directives/tooltip.directive';
           </tr>
         </thead>
         <tbody>
-          @for (e of enquiries(); track e.id) {
-            <tr>
-              <td>{{ e.createdAt | date:'dd MMM yyyy' }}</td>
-              <td><span class="badge badge-navy">{{ e.enquiryType }}</span></td>
-              <td>
-                <strong>{{ e.name }}</strong>
-                <div class="sub">{{ e.phone }} • {{ e.email }}</div>
-              </td>
-              <td>
-                <div>{{ e.selectedPackage || '—' }}</div>
-                <div class="sub">{{ e.companyName || '' }}</div>
-              </td>
-              <td class="msg-col">{{ e.message }}</td>
-              <td>
-                <span
-                  class="badge"
-                  [class.badge-warning]="e.status === 'New'"
-                  [class.badge-purple]="e.status === 'InProgress'"
-                  [class.badge-success]="e.status === 'Resolved'">
-                  {{ e.status }}
-                </span>
-              </td>
-              <td>
-                <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Update Enquiry Status & Notes" (click)="openEdit(e)">
-                  <lucide-icon [img]="Pencil" [size]="15" />
-                </button>
-              </td>
-            </tr>
-          } @empty {
-            <tr><td colspan="7" class="empty-row">No enquiries submitted yet.</td></tr>
+          @if (loading()) {
+            @for (i of [1, 2, 3, 4]; track i) {
+              <tr><td colspan="7"><span class="skeleton skeleton-line"></span></td></tr>
+            }
+          } @else {
+            @for (e of enquiries(); track e.id) {
+              <tr>
+                <td>{{ e.createdAt | date:'dd MMM yyyy' }}</td>
+                <td><span class="badge badge-navy">{{ e.enquiryType }}</span></td>
+                <td>
+                  <strong>{{ e.name }}</strong>
+                  <div class="sub">{{ e.phone }} • {{ e.email }}</div>
+                </td>
+                <td>
+                  <div>{{ e.selectedPackage || '—' }}</div>
+                  <div class="sub">{{ e.companyName || '' }}</div>
+                </td>
+                <td class="msg-col">{{ e.message }}</td>
+                <td>
+                  <span
+                    class="badge"
+                    [class.badge-warning]="e.status === 'New'"
+                    [class.badge-purple]="e.status === 'InProgress'"
+                    [class.badge-success]="e.status === 'Resolved'">
+                    {{ e.status }}
+                  </span>
+                </td>
+                <td>
+                  <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Update Enquiry Status & Notes" (click)="openEdit(e)">
+                    <lucide-icon [img]="Pencil" [size]="15" />
+                  </button>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="7" class="empty-row">No enquiries submitted yet.</td></tr>
+            }
           }
         </tbody>
       </table>
@@ -105,6 +122,8 @@ export class AdminEnquiriesComponent implements OnInit {
   private readonly toast = inject(ToastService);
 
   readonly enquiries = signal<AdminEnquiry[]>([]);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
   readonly modalOpen = signal(false);
   readonly editing = signal<AdminEnquiry | null>(null);
   readonly statusInput = signal('New');
@@ -116,7 +135,18 @@ export class AdminEnquiriesComponent implements OnInit {
   }
 
   load(): void {
-    this.api.getEnquiries().subscribe((res) => this.enquiries.set(res));
+    this.loading.set(true);
+    this.loadError.set(false);
+    this.api.getEnquiries().subscribe({
+      next: (res) => {
+        this.enquiries.set(res);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
   }
 
   openEdit(e: AdminEnquiry): void {

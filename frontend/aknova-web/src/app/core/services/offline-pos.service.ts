@@ -1,4 +1,5 @@
 import { Injectable, effect, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { BusinessSettings, Customer, InvoiceDetail, PaymentMethod, Product } from '../models/api.models';
 import { AuthService } from './auth.service';
@@ -9,13 +10,13 @@ export interface OfflineQueuedInvoice {
   localId: string;
   businessId?: string | null;
   createdAt: string;
+  syncError?: string | null;
   payload: {
     customerId?: string | null;
     branchId?: string | null;
     invoiceDiscountAmount: number;
     notes?: string;
     redeemLoyaltyPoints?: number;
-    managerPin?: string;
     couponCode?: string | null;
     items: {
       productId?: string | null;
@@ -47,6 +48,23 @@ const DB_VERSION = 1;
 const STORE_CACHE = 'cache';
 const STORE_QUEUE = 'invoice_queue';
 
+function generateLocalBillId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `OFF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  }
+  return `OFF-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+}
+
+function isPermanentClientError(err: unknown): boolean {
+  return (
+    err instanceof HttpErrorResponse &&
+    err.status >= 400 &&
+    err.status < 500 &&
+    err.status !== 408 &&
+    err.status !== 429
+  );
+}
+
 /**
  * Provides IndexedDB catalog persistence and an offline invoice queue scoped per business
  * so POS billing stays uninterrupted during network outages and auto-syncs safely.
@@ -62,10 +80,16 @@ export class OfflinePosService {
   readonly syncing = signal(false);
 
   private dbPromise: Promise<IDBDatabase> | null = null;
+  private lastKnownBizId: string | null = null;
 
   constructor() {
     effect(() => {
-      this.auth.user()?.businessId;
+      const bizId = this.auth.user()?.businessId ?? null;
+      if (this.lastKnownBizId && !bizId) {
+        // Clear cached customer/product PII on logout
+        void this.clearCatalogSnapshots();
+      }
+      this.lastKnownBizId = bizId;
       void this.refreshQueueSignal();
     });
 
@@ -112,6 +136,7 @@ export class OfflinePosService {
   }
 
   async saveCatalogSnapshot(products: Product[], customers: Customer[], settings: BusinessSettings | null): Promise<void> {
+    if (!this.auth.user()?.businessId) return;
     try {
       const db = await this.openDb();
       const tx = db.transaction(STORE_CACHE, 'readwrite');
@@ -129,6 +154,7 @@ export class OfflinePosService {
   }
 
   async loadCatalogSnapshot(): Promise<Omit<PosCatalogSnapshot, 'key'> | null> {
+    if (!this.auth.user()?.businessId) return null;
     try {
       const db = await this.openDb();
       const key = this.cacheKey();
@@ -143,6 +169,20 @@ export class OfflinePosService {
     }
   }
 
+  async clearCatalogSnapshots(): Promise<void> {
+    try {
+      const db = await this.openDb();
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(STORE_CACHE, 'readwrite');
+        tx.objectStore(STORE_CACHE).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch {
+      // Ignore IndexedDB unavailability
+    }
+  }
+
   async enqueueInvoice(
     entry: Omit<OfflineQueuedInvoice, 'localId' | 'createdAt' | 'businessId'>,
     receiptPreview: InvoiceDetail
@@ -151,8 +191,9 @@ export class OfflinePosService {
     const record: OfflineQueuedInvoice = {
       ...entry,
       businessId,
-      localId: `OFF-${Date.now().toString().slice(-6)}`,
-      createdAt: new Date().toISOString()
+      localId: generateLocalBillId(),
+      createdAt: new Date().toISOString(),
+      syncError: null
     };
 
     try {
@@ -192,7 +233,7 @@ export class OfflinePosService {
       });
       this.queuedInvoices.set(
         all
-          .filter((x) => !x.businessId || x.businessId === activeBizId)
+          .filter((x) => x.businessId === activeBizId)
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       );
     } catch {
@@ -203,19 +244,27 @@ export class OfflinePosService {
   async syncQueuedInvoices(): Promise<number> {
     const activeBizId = this.auth.user()?.businessId ?? null;
     if (!activeBizId || !this.isOnline() || this.syncing()) return 0;
-    const queue = this.queuedInvoices().filter((x) => !x.businessId || x.businessId === activeBizId);
+    const queue = this.queuedInvoices().filter((x) => x.businessId === activeBizId && !x.syncError);
     if (queue.length === 0) return 0;
 
     this.syncing.set(true);
     let syncedCount = 0;
+    let failedCount = 0;
 
     for (const item of queue) {
       try {
-        await firstValueFrom(this.api.createInvoice(item.payload));
+        await firstValueFrom(this.api.createInvoice(item.payload, item.localId));
         await this.removeQueuedInvoice(item.localId);
         syncedCount++;
-      } catch {
-        // Stop on network/auth failure so order is preserved
+      } catch (err) {
+        if (isPermanentClientError(err)) {
+          failedCount++;
+          const detail = (err as HttpErrorResponse).error?.detail || 'Rejected by server validation.';
+          await this.markQueuedInvoiceFailed(item.localId, detail);
+          // Continue syncing remaining valid bills instead of blocking the entire queue
+          continue;
+        }
+        // Stop on transient network/auth/5xx failure so ordering is preserved for retry
         break;
       }
     }
@@ -226,7 +275,39 @@ export class OfflinePosService {
     if (syncedCount > 0) {
       this.toast.success('Offline Bills Synced', `Uploaded ${syncedCount} offline POS bill(s) to cloud.`);
     }
+    if (failedCount > 0) {
+      this.toast.error('Offline Sync Attention', `${failedCount} queued bill(s) could not be synced automatically.`);
+    }
     return syncedCount;
+  }
+
+  async dismissQueuedInvoice(localId: string): Promise<void> {
+    await this.removeQueuedInvoice(localId);
+    await this.refreshQueueSignal();
+  }
+
+  private async markQueuedInvoiceFailed(localId: string, reason: string): Promise<void> {
+    try {
+      const db = await this.openDb();
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(STORE_QUEUE, 'readwrite');
+        const store = tx.objectStore(STORE_QUEUE);
+        const req = store.get(localId);
+        req.onsuccess = () => {
+          const rec = req.result as OfflineQueuedInvoice | undefined;
+          if (rec) {
+            rec.syncError = reason;
+            store.put(rec);
+          }
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch {
+      this.queuedInvoices.update((list) =>
+        list.map((x) => (x.localId === localId ? { ...x, syncError: reason } : x))
+      );
+    }
   }
 
   private async removeQueuedInvoice(localId: string): Promise<void> {

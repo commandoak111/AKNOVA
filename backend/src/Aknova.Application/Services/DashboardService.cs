@@ -12,12 +12,19 @@ public interface IDashboardService
     Task<IReadOnlyList<DashboardAlertDto>> GetAlertsAsync(Guid? branchId = null, CancellationToken ct = default);
 }
 
-public sealed class DashboardService(IAppDbContext db, ITenantContext tenantContext) : IDashboardService
+public sealed class DashboardService(
+    IAppDbContext db,
+    ITenantContext tenantContext,
+    IRolePermissionService? permissionService = null) : IDashboardService
 {
     public async Task<DashboardSummaryDto> GetSummaryAsync(Guid? branchId = null, CancellationToken ct = default)
     {
         var businessId = tenantContext.RequireBusinessId();
         var effectiveBranchId = await BranchStockSync.ResolveAssignedBranchFilterAsync(db, tenantContext, businessId, branchId, ct);
+
+        var canViewFinancials = permissionService is null ||
+            await permissionService.HasPermissionAsync(businessId, tenantContext.Roles, RolePermissionCatalog.InvoicesView, ct) ||
+            await permissionService.HasPermissionAsync(businessId, tenantContext.Roles, RolePermissionCatalog.ReportsView, ct);
 
         var settingsMeta = await db.BusinessSettings
             .AsNoTracking()
@@ -167,38 +174,40 @@ public sealed class DashboardService(IAppDbContext db, ITenantContext tenantCont
             2);
 
         return new DashboardSummaryDto(
-            todayList.Sum(x => x.NetTotal),
-            todayList.Count,
-            paidMonthInvoices.Sum(x => x.NetTotal),
-            paidMonthInvoices.Count,
+            canViewFinancials ? todayList.Sum(x => x.NetTotal) : 0m,
+            canViewFinancials ? todayList.Count : 0,
+            canViewFinancials ? paidMonthInvoices.Sum(x => x.NetTotal) : 0m,
+            canViewFinancials ? paidMonthInvoices.Count : 0,
             totalProducts,
             lowStockCount,
             totalCustomers,
             lowStockDtos,
-            recent.Select(i => new InvoiceSummaryDto(
-                i.Id,
-                i.InvoiceNumber,
-                i.InvoiceDate,
-                i.Status,
-                i.CustomerName,
-                i.CustomerPhone,
-                i.Subtotal,
-                i.DiscountAmount,
-                i.TaxAmount,
-                i.GrandTotal,
-                string.Join(", ", i.PaymentMethods.Select(m => m.ToString()).Distinct()),
-                i.PaidAmount,
-                i.DueAmount,
-                i.CustomerId,
-                i.ReturnedAmount,
-                i.BranchId,
-                i.BranchName)).ToList(),
-            totalPendingDues,
-            pendingDueCustomers,
+            canViewFinancials
+                ? recent.Select(i => new InvoiceSummaryDto(
+                    i.Id,
+                    i.InvoiceNumber,
+                    i.InvoiceDate,
+                    i.Status,
+                    i.CustomerName,
+                    i.CustomerPhone,
+                    i.Subtotal,
+                    i.DiscountAmount,
+                    i.TaxAmount,
+                    i.GrandTotal,
+                    string.Join(", ", i.PaymentMethods.Select(m => m.ToString()).Distinct()),
+                    i.PaidAmount,
+                    i.DueAmount,
+                    i.CustomerId,
+                    i.ReturnedAmount,
+                    i.BranchId,
+                    i.BranchName)).ToList()
+                : [],
+            canViewFinancials ? totalPendingDues : 0m,
+            canViewFinancials ? pendingDueCustomers : 0,
             expiringCount,
             expiringEntities.Select(ProductService.Map).ToList(),
-            settingsMeta?.MonthlySalesTarget,
-            currentMonthExpenses);
+            canViewFinancials ? settingsMeta?.MonthlySalesTarget : null,
+            canViewFinancials ? currentMonthExpenses : 0m);
     }
 
     public async Task<IReadOnlyList<DashboardAlertDto>> GetAlertsAsync(Guid? branchId = null, CancellationToken ct = default)

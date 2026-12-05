@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { of, throwError } from 'rxjs';
 import { InvoiceDetail } from '../models/api.models';
 import { AuthService } from './auth.service';
@@ -99,5 +100,51 @@ describe('OfflinePosService', () => {
     const synced = await service.syncQueuedInvoices();
     expect(synced).toBe(0);
     expect(service.queuedInvoices().length).toBe(countBefore);
+  });
+
+  it('isolates queued bills per businessId, sends Idempotency-Key, and skips permanent 4xx errors', async () => {
+    const samplePayload = {
+      invoiceDiscountAmount: 0,
+      items: [{ productId: 'p1', quantity: 1, discountAmount: 0 }],
+      payments: [{ paymentMethod: 'Cash' as const, amount: 100 }]
+    };
+
+    service.isOnline.set(true);
+    service.queuedInvoices.set([
+      {
+        localId: 'OFF-BAD-400',
+        businessId: 'biz-test-1',
+        createdAt: '2026-12-05T10:00:00Z',
+        payload: samplePayload,
+        previewSummary: { customerName: 'Bad Bill', grandTotal: 100, itemCount: 1 }
+      },
+      {
+        localId: 'OFF-GOOD-200',
+        businessId: 'biz-test-1',
+        createdAt: '2026-12-05T10:01:00Z',
+        payload: samplePayload,
+        previewSummary: { customerName: 'Good Bill', grandTotal: 100, itemCount: 1 }
+      },
+      {
+        localId: 'OFF-OTHER-BIZ',
+        businessId: 'biz-other-2',
+        createdAt: '2026-12-05T10:02:00Z',
+        payload: samplePayload,
+        previewSummary: { customerName: 'Other Tenant', grandTotal: 100, itemCount: 1 }
+      }
+    ]);
+
+    apiSpy.createInvoice.and.callFake((_payload, idempotencyKey) => {
+      if (idempotencyKey === 'OFF-BAD-400') {
+        return throwError(() => new HttpErrorResponse({ status: 400, error: { detail: 'Insufficient stock' } }));
+      }
+      return of(samplePreview);
+    });
+
+    const synced = await service.syncQueuedInvoices();
+    expect(synced).toBe(1);
+    expect(apiSpy.createInvoice).toHaveBeenCalledTimes(2);
+    expect(apiSpy.createInvoice).toHaveBeenCalledWith(samplePayload, 'OFF-GOOD-200');
+    expect(toastSpy.error).toHaveBeenCalled();
   });
 });

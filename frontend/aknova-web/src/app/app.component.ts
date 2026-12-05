@@ -4,6 +4,7 @@ import { ToastContainerComponent } from './shared/components/toast-container/toa
 import { ServerWakeBannerComponent } from './shared/components/server-wake-banner/server-wake-banner.component';
 import { ConfirmModalComponent } from './shared/components/confirm-modal/confirm-modal.component';
 import { PwaInstallService } from './core/services/pwa-install.service';
+import { SeoService } from './core/services/seo.service';
 
 @Component({
   selector: 'app-root',
@@ -17,6 +18,11 @@ import { PwaInstallService } from './core/services/pwa-install.service';
   `
 })
 export class AppComponent {
-  // Eagerly attach the beforeinstallprompt listener at bootstrap before lazy routes load.
+  // Eagerly attach the beforeinstallprompt listener and dynamic SEO meta sync at bootstrap.
   private readonly _pwa = inject(PwaInstallService);
+  private readonly seo = inject(SeoService);
+
+  constructor() {
+    this.seo.init();
+  }
 }

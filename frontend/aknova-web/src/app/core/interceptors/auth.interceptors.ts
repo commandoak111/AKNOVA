@@ -1,6 +1,7 @@
 import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { catchError, finalize, retry, switchMap, tap, throwError, timer } from 'rxjs';
+import { environment } from '../../../environments/environment';
 import { AuthService } from '../services/auth.service';
 import { ToastService } from '../services/toast.service';
 import { ServerStatusService } from '../services/server-status.service';
@@ -12,11 +13,15 @@ function isTransientColdStartError(err: unknown): boolean {
   );
 }
 
+function isApiRequest(url: string): boolean {
+  return url.startsWith(environment.apiUrl);
+}
+
 export const jwtInterceptor: HttpInterceptorFn = (req, next) => {
   const auth = inject(AuthService);
   const token = auth.token();
 
-  if (token && req.url.includes('/api/')) {
+  if (token && isApiRequest(req.url)) {
     req = req.clone({
       setHeaders: { Authorization: `Bearer ${token}` }
     });
@@ -30,7 +35,7 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
   const toast = inject(ToastService);
   const serverStatus = inject(ServerStatusService);
 
-  if (!req.url.includes('/api/')) {
+  if (!isApiRequest(req.url)) {
     return next(req);
   }
 
@@ -73,7 +78,9 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
       if (
         err.status === 401 &&
         !req.url.includes('/auth/login') &&
+        !req.url.includes('/auth/register-business') &&
         !req.url.includes('/auth/refresh') &&
+        !req.url.includes('/auth/logout') &&
         !req.url.includes('/auth/demo-login') &&
         !req.url.includes('/auth/reset-password') &&
         !req.url.includes('/auth/quick-switch') &&
@@ -85,8 +92,11 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
             return next(retried);
           }),
           catchError(() => {
+            const hadSession = auth.hasSessionHint();
             auth.logout(true);
-            toast.error('Session expired', 'Please sign in again.');
+            if (hadSession) {
+              toast.error('Session expired', 'Please sign in again.');
+            }
             return throwError(() => err);
           })
         );
@@ -96,4 +106,3 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
     finalize(() => serverStatus.trackFinalize())
   );
 };
-

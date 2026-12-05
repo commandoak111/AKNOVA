@@ -14,7 +14,10 @@ public sealed class GeminiAiLlmClient(
     IConfiguration configuration,
     ILogger<GeminiAiLlmClient> logger) : IAiLlmClient
 {
-    private static readonly HttpClient SharedHttpClient = new()
+    private static readonly HttpClient SharedHttpClient = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+    })
     {
         Timeout = TimeSpan.FromSeconds(12)
     };

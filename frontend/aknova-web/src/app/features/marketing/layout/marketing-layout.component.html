@@ -1,3 +1,4 @@
+<a href="#marketing-main" class="skip-link">Skip to main content</a>
 <div class="scroll-progress-track no-print">
   <div class="scroll-progress-bar" [style.width.%]="scrollProgress()"></div>
 </div>
@@ -45,7 +46,12 @@
         <span>Start Free Trial</span>
         <lucide-icon [img]="ArrowRight" [size]="15" />
       </a>
-      <button type="button" class="mobile-toggle" (click)="toggleMobileMenu()" aria-label="Toggle navigation menu">
+      <button
+        type="button"
+        class="mobile-toggle"
+        (click)="toggleMobileMenu()"
+        [attr.aria-expanded]="mobileMenuOpen()"
+        aria-label="Toggle navigation menu">
         <lucide-icon [img]="mobileMenuOpen() ? X : Menu" [size]="22" />
       </button>
     </div>
@@ -72,7 +78,7 @@
   }
 </header>
 
-<main class="marketing-main">
+<main id="marketing-main" tabindex="-1" class="marketing-main">
   <router-outlet />
 </main>
 

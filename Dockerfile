@@ -14,7 +14,10 @@ RUN dotnet publish backend/src/Aknova.API/Aknova.API.csproj -c Release -o /app/p
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
+RUN chown -R $APP_UID:$APP_UID /app
+USER $APP_UID
 ENV ASPNETCORE_ENVIRONMENT=Production
 EXPOSE 8080
-ENTRYPOINT ["sh", "-c", "dotnet Aknova.API.dll --urls http://0.0.0.0:${PORT:-8080}"]
-
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD curl -fsS http://localhost:${PORT:-8080}/api/health || exit 1
+ENTRYPOINT ["sh", "-c", "exec dotnet Aknova.API.dll --urls http://0.0.0.0:${PORT:-8080}"]

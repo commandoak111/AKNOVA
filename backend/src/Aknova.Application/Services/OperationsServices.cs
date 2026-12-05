@@ -175,9 +175,11 @@ public sealed class PurchaseService(
         if (products.Count != productIds.Count)
             throw new DomainException("One or more purchase products were not found.");
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var ownsTx = db.Database.CurrentTransaction is null;
+        await using var tx = ownsTx ? await db.Database.BeginTransactionAsync(ct) : null;
 
         var branch = await BranchStockSync.ResolveTargetBranchAsync(db, tenantContext, businessId, request.BranchId, ct);
+        var branchStocks = await BranchStockSync.LoadBranchStocksAsync(db, branch.Id, productIds, ct);
 
         var billNumber = string.IsNullOrWhiteSpace(request.BillNumber)
             ? $"PUR-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}"
@@ -221,9 +223,9 @@ public sealed class PurchaseService(
             prod.CurrentStock += baseQty;
             if (baseUnitCost > 0)
                 prod.CostPrice = baseUnitCost;
-            await BranchStockSync.AdjustBranchStockAsync(
-                db, businessId, branch, prod.Id, prod.Name, baseQty, priorStock,
-                enforceBranchStockCheck: false, ct);
+            BranchStockSync.AdjustBranchStock(
+                db, businessId, branch, branchStocks, prod.Id, prod.Name, baseQty, priorStock,
+                enforceBranchStockCheck: false);
 
             var batchNo = string.IsNullOrWhiteSpace(reqItem.BatchNumber) ? $"LOT-{DateTime.UtcNow:yyMMdd}" : reqItem.BatchNumber.Trim();
 
@@ -293,7 +295,7 @@ public sealed class PurchaseService(
         await auditService.LogAsync("PurchaseBillCreated", nameof(PurchaseBill), bill.Id.ToString(), null,
             new { bill.BillNumber, Supplier = supplier.Name, bill.GrandTotal, bill.DueAmount }, businessId, ct);
 
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
 
         bill.Supplier = supplier;
         bill.Branch = branch;
@@ -442,6 +444,8 @@ public sealed class PurchaseService(
             ? request.Notes.Trim()
             : string.IsNullOrWhiteSpace(order.Notes) ? $"Received from {order.OrderNumber}" : $"{order.Notes} ({order.OrderNumber})";
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
         var bill = await CreatePurchaseBillAsync(new CreatePurchaseBillRequest(
             order.SupplierId,
             request?.BillNumber,
@@ -455,6 +459,7 @@ public sealed class PurchaseService(
         await auditService.LogAsync("PurchaseOrderReceived", nameof(PurchaseOrder), order.Id.ToString(), null,
             new { order.OrderNumber, bill.BillNumber }, businessId, ct);
 
+        await tx.CommitAsync(ct);
         return bill;
     }
 
@@ -529,6 +534,7 @@ public sealed class PurchaseService(
             .ToListAsync(ct);
 
         var branch = await BranchStockSync.ResolveTargetBranchAsync(db, businessId, bill.BranchId, ct);
+        var branchStocks = await BranchStockSync.LoadBranchStocksAsync(db, branch.Id, prodIds, ct);
 
         decimal totalAmount = 0m;
         foreach (var reqLine in request.Items)
@@ -548,9 +554,9 @@ public sealed class PurchaseService(
             prod.CurrentStock -= reqLine.Quantity;
             billLine.ReturnedQuantity = Math.Min(billLine.Quantity, Math.Round(billLine.ReturnedQuantity + reqLine.Quantity, 3));
 
-            await BranchStockSync.AdjustBranchStockAsync(
-                db, businessId, branch, prod.Id, prod.Name, -reqLine.Quantity, priorStock,
-                enforceBranchStockCheck: true, ct);
+            BranchStockSync.AdjustBranchStock(
+                db, businessId, branch, branchStocks, prod.Id, prod.Name, -reqLine.Quantity, priorStock,
+                enforceBranchStockCheck: true);
 
             var rem = reqLine.Quantity;
             foreach (var batch in batches.Where(b => b.ProductId == prod.Id && b.RemainingQuantity > 0m))
@@ -604,7 +610,7 @@ public sealed class PurchaseService(
         await db.SaveChangesAsync(ct);
         await auditService.LogAsync("PurchaseReturned", nameof(PurchaseReturn), ret.Id.ToString(), null,
             new { returnNo, bill.BillNumber, ret.TotalAmount }, businessId, ct);
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
 
         return new PurchaseReturnDto(ret.Id, bill.Id, bill.BillNumber, bill.Supplier?.Name ?? "Supplier",
             ret.ReturnNumber, ret.ReturnDate, ret.Reason, ret.TotalAmount);
@@ -905,6 +911,8 @@ public sealed class QuotationService(
             ? request.Payments
             : new[] { new CreateInvoicePaymentRequest(PaymentMethod.Cash, quote.GrandTotal, $"From {quote.QuotationNumber}") };
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
         var createdInvoice = await billingService.CreateInvoiceAsync(new CreateInvoiceRequest(
             quote.CustomerId,
             invoiceDiscount,
@@ -919,6 +927,7 @@ public sealed class QuotationService(
         await auditService.LogAsync("QuotationConverted", nameof(Quotation), quote.Id.ToString(), null,
             new { quote.QuotationNumber, createdInvoice.InvoiceNumber }, businessId, ct);
 
+        await tx.CommitAsync(ct);
         return createdInvoice;
     }
 

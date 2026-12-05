@@ -7,7 +7,7 @@ import {
   SubscriptionPlan,
   WebsitePackageConfig
 } from '../models/api.models';
-import { BILLING_PLANS, WEBSITE_PACKAGES } from '../../features/marketing/data/marketing.data';
+import { DEFAULT_BILLING_PLANS, DEFAULT_WEBSITE_PACKAGES } from '../constants/marketing-defaults';
 import { ServerStatusService } from './server-status.service';
 
 @Injectable({ providedIn: 'root' })
@@ -29,7 +29,7 @@ export class SiteConfigService {
   });
 
   private readonly _websitePackages = signal<WebsitePackageConfig[]>(
-    WEBSITE_PACKAGES.map((p, idx) => ({
+    DEFAULT_WEBSITE_PACKAGES.map((p, idx) => ({
       id: p.id,
       code: p.id.toUpperCase(),
       name: p.name,
@@ -51,7 +51,7 @@ export class SiteConfigService {
   );
 
   private readonly _billingPlans = signal<SubscriptionPlan[]>(
-    BILLING_PLANS.map((p) => ({
+    DEFAULT_BILLING_PLANS.map((p) => ({
       id: p.id,
       code: p.code,
       name: p.name,

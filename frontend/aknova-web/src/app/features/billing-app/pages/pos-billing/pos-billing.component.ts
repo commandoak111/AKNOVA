@@ -1879,12 +1879,24 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     const inclusive = Boolean(cfg?.isTaxInclusive);
 
     let subtotal = 0;
+    let catalogBaseSubtotal = 0;
+    let priceOverrideDiscount = 0;
     let itemDisc = 0;
     const pre = lines.map((l) => {
-      const gross = l.quantity * this.effectiveUnitPrice(l);
+      const unitPrice = this.effectiveUnitPrice(l);
+      const gross = l.quantity * unitPrice;
       const net = Math.max(0, gross - l.discountAmount);
       const rate = applyTax ? (l.product.taxRate > 0 ? l.product.taxRate : (l.isCustom ? 0 : cfg?.defaultTaxRate ?? 0)) : 0;
       subtotal += gross;
+      if (!l.isCustom) {
+        const catalogPrice = ((l.product.wholesalePrice ?? 0) > 0 && (l.product.wholesaleMinQty ?? 0) > 0 && l.quantity >= l.product.wholesaleMinQty!)
+          ? l.product.wholesalePrice!
+          : l.product.sellingPrice;
+        catalogBaseSubtotal += l.quantity * catalogPrice;
+        if (unitPrice < catalogPrice) {
+          priceOverrideDiscount += (catalogPrice - unitPrice) * l.quantity;
+        }
+      }
       itemDisc += l.discountAmount;
       return { net, rate };
     });
@@ -1921,6 +1933,8 @@ export class PosBillingComponent implements OnInit, OnDestroy {
 
     return {
       subtotal: Number(subtotal.toFixed(2)),
+      catalogBaseSubtotal: Number(catalogBaseSubtotal.toFixed(2)),
+      priceOverrideDiscount: Number(priceOverrideDiscount.toFixed(2)),
       netBeforeInv: Number(netBeforeInv.toFixed(2)),
       manualDiscount: Number(manualDiscount.toFixed(2)),
       loyaltyDiscount: Number(loyaltyDiscount.toFixed(2)),
@@ -1936,10 +1950,16 @@ export class PosBillingComponent implements OnInit, OnDestroy {
     const isCashierOnly = !this.auth.hasAnyRole(['BusinessOwner', 'Manager', 'SuperAdmin']);
     if (!isCashierOnly) return false;
     const t = this.totals();
-    if (t.subtotal <= 0) return false;
-    const pct = (t.manualDiscount / t.subtotal) * 100;
+    const base = Math.max(t.subtotal, t.catalogBaseSubtotal);
+    if (base <= 0) return false;
+    const effectiveManualDiscount = t.manualDiscount + t.priceOverrideDiscount;
+    const pct = (effectiveManualDiscount / base) * 100;
     return pct > (this.settings()?.maxCashierDiscountPercent ?? 100);
   });
+
+  hasUnsavedChanges(): boolean {
+    return this.cart().length > 0;
+  }
 
   readonly paymentBalance = computed(() => {
     const allocated = this.payments().reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
@@ -2686,9 +2706,10 @@ export class PosBillingComponent implements OnInit, OnDestroy {
       businessUpiId: cfg?.upiId
     };
 
+    const { managerPin: _ignoredPin, ...offlineSafePayload } = payload;
     const offlineReceipt = await this.offline.enqueueInvoice(
       {
-        payload,
+        payload: offlineSafePayload,
         previewSummary: {
           customerName: preview.customerName,
           grandTotal: t.grandTotal,

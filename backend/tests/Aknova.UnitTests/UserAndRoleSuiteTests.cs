@@ -338,7 +338,7 @@ public sealed class UserAndRoleSuiteTests : IDisposable
         Assert.True(verifiedProfile.EmailVerified);
 
         // 3. Subscription Checkout + Sandbox Verify + Payment History
-        var subService = new TenantSubscriptionService(_db, _tenantContext, audit);
+        var subService = new TenantSubscriptionService(_db, _tenantContext, audit, new SandboxGatewaySettings());
         var checkout = await subService.CreateCheckoutAsync(new CreateCheckoutRequest("BASIC"));
         Assert.Equal("SandboxCheckout", checkout.Provider);
         var activeSub = await subService.VerifyPaymentAsync(new VerifySubscriptionPaymentRequest(checkout.OrderId, null, null));
@@ -906,6 +906,13 @@ public sealed class UserAndRoleSuiteTests : IDisposable
         public bool ExposeDevResetCode => true;
         public Task SendAsync(string toEmail, string subject, string textBody, CancellationToken ct = default)
             => Task.CompletedTask;
+    }
+
+    private sealed class SandboxGatewaySettings : IPaymentGatewaySettings
+    {
+        public string? RazorpayKeyId => null;
+        public string? RazorpayKeySecret => null;
+        public bool AllowSandboxCheckout => true;
     }
 
     private sealed class DummyJwtService : IJwtTokenService

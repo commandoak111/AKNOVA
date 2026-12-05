@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
@@ -28,7 +29,7 @@ builder.Services.AddSingleton<ISessionValidationCache, MemorySessionValidationCa
 builder.Services.AddScoped<ITenantContext, HttpTenantContext>();
 builder.Services.AddResponseCompression(options =>
 {
-    options.EnableForHttps = true;
+    options.EnableForHttps = false;
     options.Providers.Add<BrotliCompressionProvider>();
     options.Providers.Add<GzipCompressionProvider>();
     options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(["application/json"]);
@@ -38,8 +39,24 @@ builder.Services.Configure<GzipCompressionProviderOptions>(o => o.Level = Compre
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
+    options.ForwardLimit = 1;
+    var trustAll = builder.Configuration.GetValue("ForwardedHeaders:TrustAllProxies", false);
+    if (trustAll)
+    {
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    }
+    else
+    {
+        var configuredProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+        foreach (var rawIp in configuredProxies)
+        {
+            if (IPAddress.TryParse(rawIp, out var ip))
+            {
+                options.KnownProxies.Add(ip);
+            }
+        }
+    }
 });
 builder.Services.AddRateLimiter(options =>
 {
@@ -196,7 +213,7 @@ app.UseAuthorization();
 app.UseMiddleware<SubscriptionGuardMiddleware>();
 
 app.MapMethods("/api/health", ["GET", "HEAD"], () => Results.Ok(new { status = "healthy", service = "Aknova.API", utc = DateTime.UtcNow }));
-app.MapMethods("/api/health/ready", ["GET", "HEAD"], async (AppDbContext db, CancellationToken ct) =>
+app.MapMethods("/api/health/ready", ["GET", "HEAD"], async (IAppDbContext db, ILogger<Program> logger, CancellationToken ct) =>
 {
     try
     {
@@ -205,8 +222,9 @@ app.MapMethods("/api/health/ready", ["GET", "HEAD"], async (AppDbContext db, Can
             ? Results.Ok(new { status = "ready", database = "connected", service = "Aknova.API", utc = DateTime.UtcNow })
             : Results.Json(new { status = "degraded", database = "disconnected", service = "Aknova.API", utc = DateTime.UtcNow }, statusCode: StatusCodes.Status503ServiceUnavailable);
     }
-    catch
+    catch (Exception ex) when (ex is not OperationCanceledException)
     {
+        logger.LogWarning(ex, "Readiness check failed to connect to database.");
         return Results.Json(new { status = "degraded", database = "error", service = "Aknova.API", utc = DateTime.UtcNow }, statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 });

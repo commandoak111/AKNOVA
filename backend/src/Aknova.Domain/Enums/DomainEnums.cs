@@ -9,12 +9,6 @@ public static class RoleNames
     public const string Accountant = "Accountant";
     public const string InventoryClerk = "InventoryClerk";
 
-    public const string OwnerOrManager = BusinessOwner + "," + Manager;
-    public const string BillingStaff = BusinessOwner + "," + Manager + "," + Cashier;
-    public const string CatalogStaff = BusinessOwner + "," + Manager + "," + InventoryClerk;
-    public const string FinanceReadStaff = BusinessOwner + "," + Manager + "," + Accountant;
-    public const string AllStoreStaff = BusinessOwner + "," + Manager + "," + Cashier + "," + InventoryClerk + "," + Accountant;
-
     public static readonly string[] All = [SuperAdmin, BusinessOwner, Manager, Cashier, Accountant, InventoryClerk];
     public static readonly string[] AssignableStaff = [Manager, Cashier, Accountant, InventoryClerk];
 }

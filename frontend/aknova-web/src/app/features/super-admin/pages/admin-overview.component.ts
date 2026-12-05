@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, Building2, CreditCard, Receipt, Inbox } from 'lucide-angular';
 import { AdminApiService } from '../../../core/services/admin-api.service';
@@ -8,6 +8,7 @@ import { InrCurrencyPipe } from '../../../shared/pipes/inr-currency.pipe';
 @Component({
   selector: 'app-admin-overview',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, LucideAngularModule, InrCurrencyPipe],
   template: `
     <div class="page-head">
@@ -15,7 +16,25 @@ import { InrCurrencyPipe } from '../../../shared/pipes/inr-currency.pipe';
       <p>Cross-tenant operational metrics across all AKNOVA SaaS workspaces.</p>
     </div>
 
-    @if (stats()) {
+    @if (loadError()) {
+      <div class="card load-error-card" style="margin-bottom: 1.25rem;">
+        <div>
+          <strong>Could not load platform statistics</strong>
+          <small>The server took too long or returned an error. Please retry.</small>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" (click)="load()">Retry</button>
+      </div>
+    } @else if (loading()) {
+      <div class="stats-grid">
+        @for (i of [1, 2, 3, 4]; track i) {
+          <div class="card stat-card">
+            <span class="skeleton skeleton-line" style="width: 60%; margin-bottom: 0.7rem;"></span>
+            <span class="skeleton skeleton-title" style="margin-bottom: 0.5rem;"></span>
+            <span class="skeleton skeleton-line" style="width: 75%;"></span>
+          </div>
+        }
+      </div>
+    } @else if (stats()) {
       <div class="stats-grid">
         <div class="card stat-card">
           <div class="stat-top"><span>Registered Businesses</span><lucide-icon [img]="Building2" [size]="18" /></div>
@@ -82,6 +101,8 @@ import { InrCurrencyPipe } from '../../../shared/pipes/inr-currency.pipe';
 export class AdminOverviewComponent implements OnInit {
   private readonly api = inject(AdminApiService);
   readonly stats = signal<PlatformStats | null>(null);
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
 
   readonly Building2 = Building2;
   readonly CreditCard = CreditCard;
@@ -89,7 +110,21 @@ export class AdminOverviewComponent implements OnInit {
   readonly Inbox = Inbox;
 
   ngOnInit(): void {
-    this.api.getStats().subscribe((res) => this.stats.set(res));
+    this.load();
+  }
+
+  load(): void {
+    this.loading.set(true);
+    this.loadError.set(false);
+    this.api.getStats().subscribe({
+      next: (res) => {
+        this.stats.set(res);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.loadError.set(true);
+      }
+    });
   }
 }
-

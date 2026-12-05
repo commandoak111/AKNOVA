@@ -3,6 +3,7 @@ import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angu
 import { AlertCircle, Building2, Gift, LucideAngularModule, MailCheck, Percent, Receipt, Save } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
+import { ShopProfileService, ShopType } from '../../../../core/services/shop-profile.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { extractApiError } from '../../../../core/utils/api-error';
 
@@ -152,6 +153,36 @@ type SettingsTab = 'profile' | 'tax' | 'invoicing' | 'pos';
               <div class="grid-2">
                 <div class="form-group"><label>City *</label><input type="text" class="form-control" formControlName="city" /></div>
                 <div class="form-group"><label>State *</label><input type="text" class="form-control" formControlName="state" /></div>
+              </div>
+
+              <div class="preset-section">
+                <label class="preset-heading">Shop Type Workspace Preset (Synced Across All Devices &amp; Cashiers)</label>
+                <p class="preset-sub">Tailors POS controls, Add Product defaults, barcode tag layout, and dashboard alerts for your store.</p>
+                <div class="preset-cards">
+                  @for (opt of shopProfile.options; track opt.value) {
+                    <button
+                      type="button"
+                      class="preset-card"
+                      [class.active]="form.controls.shopType.value === opt.value"
+                      [disabled]="!canEdit"
+                      (click)="selectShopType(opt.value)">
+                      <div class="preset-card-top">
+                        <strong>{{ opt.label }}</strong>
+                        <span class="badge" [class.badge-indigo]="form.controls.shopType.value === opt.value" [class.badge-neutral]="form.controls.shopType.value !== opt.value">
+                          {{ opt.badge }}
+                        </span>
+                      </div>
+                      <small>{{ opt.hint }}</small>
+                      <div class="preset-tags">
+                        @for (tag of opt.featureTags; track tag.label) {
+                          <span [class.on]="tag.enabled" [class.off]="!tag.enabled">
+                            {{ tag.enabled ? '✓' : '✕' }} {{ tag.label }}
+                          </span>
+                        }
+                      </div>
+                    </button>
+                  }
+                </div>
               </div>
             }
 
@@ -323,11 +354,60 @@ type SettingsTab = 'profile' | 'tax' | 'invoicing' | 'pos';
     .dev-verify-hint { margin-top: 0.55rem; font-size: 0.8rem; color: #1e3a8a; strong { font-family: monospace; } }
     .verify-inputs { display: flex; gap: 0.5rem; margin-top: 0.65rem; input { max-width: 220px; } }
     .skeleton-stack { display: flex; flex-direction: column; gap: 0.9rem; }
+    .preset-section { margin-top: 0.5rem; padding-top: 1rem; border-top: 1px solid #e2e8f0; }
+    .preset-heading { display: block; font-size: 0.9rem; font-weight: 700; color: #0f172a; margin-bottom: 0.2rem; }
+    .preset-sub { margin: 0 0 0.75rem; font-size: 0.8rem; color: #64748b; }
+    .preset-cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.75rem;
+      @media (max-width: 900px) { grid-template-columns: repeat(2, 1fr); }
+      @media (max-width: 560px) { grid-template-columns: 1fr; }
+    }
+    .preset-card {
+      text-align: left;
+      padding: 0.75rem 0.85rem;
+      border-radius: 12px;
+      border: 1.5px solid #e2e8f0;
+      background: #ffffff;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+      transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+
+      &:hover:not(:disabled) { border-color: #6366f1; box-shadow: 0 4px 12px rgba(79, 70, 229, 0.08); }
+      &.active { border-color: #4f46e5; background: linear-gradient(180deg, #ffffff 0%, #eef2ff 100%); box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.14); }
+      &:disabled { opacity: 0.65; cursor: not-allowed; }
+      small { font-size: 0.76rem; color: #475569; line-height: 1.35; }
+    }
+    .preset-card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.4rem;
+      strong { font-size: 0.85rem; color: #0f172a; }
+    }
+    .preset-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+      margin-top: 0.15rem;
+      span {
+        font-size: 0.68rem;
+        font-weight: 700;
+        padding: 0.1rem 0.42rem;
+        border-radius: 999px;
+        &.on { background: #ecfdf5; color: #047857; }
+        &.off { background: #f1f5f9; color: #64748b; }
+      }
+    }
   `]
 })
 export class BusinessSettingsComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   private readonly auth = inject(AuthService);
+  readonly shopProfile = inject(ShopProfileService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
 
@@ -391,7 +471,8 @@ export class BusinessSettingsComponent implements OnInit {
     managerOverridePin: ['', [Validators.maxLength(20)]],
     autoDueRemindersEnabled: [false],
     enableAutoRoundOff: [false],
-    monthlySalesTarget: [null as number | null, [Validators.min(0)]]
+    monthlySalesTarget: [null as number | null, [Validators.min(0)]],
+    shopType: ['general' as ShopType]
   });
 
   ngOnInit(): void {
@@ -423,8 +504,10 @@ export class BusinessSettingsComponent implements OnInit {
           managerOverridePin: '',
           autoDueRemindersEnabled: s.autoDueRemindersEnabled ?? false,
           enableAutoRoundOff: s.enableAutoRoundOff ?? false,
-          monthlySalesTarget: s.monthlySalesTarget ?? null
+          monthlySalesTarget: s.monthlySalesTarget ?? null,
+          shopType: (s.shopType as ShopType) || this.shopProfile.shopType()
         });
+        this.shopProfile.applyFromServer(s.shopType);
         if (!this.canEdit) {
           this.form.disable({ emitEvent: false });
         }
@@ -522,8 +605,13 @@ export class BusinessSettingsComponent implements OnInit {
         this.saving.set(false);
         this.saveError.set(null);
         this.hasManagerPin.set(Boolean(saved.hasManagerOverridePin));
+        this.shopProfile.applyFromServer(saved.shopType);
         this.form.controls.managerOverridePin.setValue('', { emitEvent: false });
         this.form.markAsPristine();
+        try {
+          const bizId = this.auth.user()?.businessId ?? 'default';
+          localStorage.setItem(`aknova_settings_done:${bizId}`, '1');
+        } catch { /* ignore */ }
         this.toast.success('Business settings updated');
       },
       error: (err) => {
@@ -540,5 +628,11 @@ export class BusinessSettingsComponent implements OnInit {
         this.toast.error('Update failed', msg);
       }
     });
+  }
+
+  selectShopType(type: ShopType): void {
+    this.form.controls.shopType.setValue(type);
+    this.form.controls.shopType.markAsDirty();
+    this.shopProfile.setShopType(type);
   }
 }

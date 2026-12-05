@@ -188,14 +188,15 @@ public sealed class SecurityHardeningTests : IDisposable
         var audit = new AuditService(_db, _tenantContext);
         var auth = new AuthService(_db, _passwordService, new StubJwt(), _tenantContext, audit);
         var reg = await auth.RegisterBusinessAsync(new RegisterBusinessRequest(
-            "Kaveri Silks", "Owner", "silks@store.in", "9876543211", "Chennai", "TN", "Pass@1234", true, "33ABCDE1234F1Z5", "STARTER"));
+            "Kaveri Silks", "Owner", "silks@store.in", "9876543211", "Chennai", "TN", "Pass@1234", true, "33ABCDE1234F1Z5", "STARTER", "TEXTILE"));
         _tenantContext.Set(reg.User.BusinessId!.Value, reg.User.Id, [RoleNames.BusinessOwner]);
 
-        var productService = new ProductService(_db, _tenantContext, audit);
+        var settingsService = new BusinessSettingsService(_db, _tenantContext, audit);
+        var loadedSettings = await settingsService.GetSettingsAsync();
+        Assert.Equal("textile", loadedSettings.ShopType);
 
-        var packRes = await productService.ApplyStarterPackAsync("TEXTILE");
-        Assert.Equal(10, packRes.ImportedCount);
-        Assert.Equal(0, packRes.SkippedCount);
+        var productService = new ProductService(_db, _tenantContext, audit);
+        Assert.Equal(10, await _db.Products.CountAsync());
 
         var fabric = await _db.Products.FirstOrDefaultAsync(p => p.Sku == "STR-T06");
         Assert.NotNull(fabric);

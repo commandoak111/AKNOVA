@@ -4,6 +4,7 @@ import { LucideAngularModule, PackagePlus, Pencil, Search, X, FileUp, FileDown, 
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
+import { ShopProfileService } from '../../../../core/services/shop-profile.service';
 import { ConfirmDialogService } from '../../../../core/services/confirm-dialog.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { BulkProductImportItem, BulkProductImportResult, Category, Product, ProductBatch, StarterPack } from '../../../../core/models/api.models';
@@ -28,9 +29,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       </div>
       @if (canEdit) {
         <div class="head-actions">
-          <button type="button" class="btn btn-outline btn-icon" appTooltip="Create Size × Color Variant Matrix" (click)="openMatrixModal()">
-            <lucide-icon [img]="Layers" [size]="17" />
-          </button>
+          @if (shopProfile.showVariantMatrix()) {
+            <button type="button" class="btn btn-outline btn-icon" appTooltip="Create Size × Color Variant Matrix" (click)="openMatrixModal()">
+              <lucide-icon [img]="Layers" [size]="17" />
+            </button>
+          }
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Print Barcode Stickers & Garment Tags" (click)="openStickerModal()">
             <lucide-icon [img]="Barcode" [size]="17" />
           </button>
@@ -90,10 +93,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         <input type="checkbox" [ngModel]="lowStockOnly()" (ngModelChange)="lowStockOnly.set($event)" />
         <span>Low Stock Only</span>
       </label>
-      <label class="check-row">
-        <input type="checkbox" [ngModel]="expiringOnly()" (ngModelChange)="expiringOnly.set($event)" />
-        <span>Expiring / Expired</span>
-      </label>
+      @if (shopProfile.showExpiryControls()) {
+        <label class="check-row">
+          <input type="checkbox" [ngModel]="expiringOnly()" (ngModelChange)="expiringOnly.set($event)" />
+          <span>Expiring / Expired</span>
+        </label>
+      }
       @if (search() || categoryId() || lowStockOnly() || expiringOnly()) {
         <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Reset Filters" (click)="resetFilters()">
           <lucide-icon [img]="RotateCcw" [size]="14" />
@@ -247,12 +252,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         </div>
 
         <div class="grid-3">
-          <div class="form-group"><label>Variant / Size Label</label><input type="text" class="form-control" formControlName="variantLabel" placeholder="e.g. 500g / Red / XL" /></div>
-          <div class="form-group"><label>Bulk Pack Unit</label><input type="text" class="form-control" formControlName="bulkUnitName" placeholder="e.g. BOX / CASE" /></div>
+          <div class="form-group"><label>Variant / Size Label</label><input type="text" class="form-control" formControlName="variantLabel" [placeholder]="shopProfile.activeOption().variantPlaceholder" /></div>
+          <div class="form-group"><label>Bulk Pack Unit</label><input type="text" class="form-control" formControlName="bulkUnitName" [placeholder]="shopProfile.activeOption().bulkUnitPlaceholder" /></div>
           <div class="form-group"><label>Units per Bulk Pack</label><input type="number" step="0.001" min="0.001" class="form-control" formControlName="unitsPerBulk" placeholder="e.g. 12" /></div>
         </div>
 
-        @if (!editingId() && (form.controls.initialStock.value || 0) > 0) {
+        @if (shopProfile.showExpiryControls() && !editingId() && (form.controls.initialStock.value || 0) > 0) {
           <div class="grid-2">
             <div class="form-group"><label>Opening Lot Batch # (Optional)</label><input type="text" class="form-control" formControlName="batchNumber" placeholder="e.g. B-2026A" /></div>
             <div class="form-group"><label>Opening Lot Expiry (Optional)</label><input type="date" class="form-control" formControlName="expiryDate" /></div>
@@ -689,6 +694,7 @@ export class ProductsComponent implements OnInit {
   private readonly api = inject(BillingApiService);
   readonly auth = inject(AuthService);
   readonly branchCtx = inject(BranchContextService);
+  readonly shopProfile = inject(ShopProfileService);
   private readonly confirmDlg = inject(ConfirmDialogService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
@@ -896,6 +902,7 @@ export class ProductsComponent implements OnInit {
   }
 
   openStickerModal(): void {
+    this.stickerStyle.set(this.shopProfile.preferHangTags() ? 'hangtag' : 'standard');
     const prefill: Record<string, number> = {};
     for (const p of this.visibleProducts().slice(0, 6)) {
       prefill[p.id] = 3;
@@ -994,6 +1001,7 @@ export class ProductsComponent implements OnInit {
   }
 
   openCreate(): void {
+    const preset = this.shopProfile.activeOption();
     this.editingId.set(null);
     this.form.reset({
       categoryId: this.categories()[0]?.id || '',
@@ -1001,7 +1009,7 @@ export class ProductsComponent implements OnInit {
       sku: '',
       barcode: '',
       hsnSacCode: '',
-      unit: 'PCS',
+      unit: preset.defaultUnit,
       costPrice: 0,
       sellingPrice: 0,
       wholesalePrice: null,
@@ -1009,7 +1017,7 @@ export class ProductsComponent implements OnInit {
       variantLabel: '',
       bulkUnitName: '',
       unitsPerBulk: null,
-      taxRate: 0,
+      taxRate: preset.defaultTaxRate,
       initialStock: 0,
       reorderLevel: 5,
       batchNumber: '',

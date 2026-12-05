@@ -36,6 +36,7 @@ internal static class EntityConfigurations
             b.Property(x => x.CurrencyCode).HasMaxLength(10).IsRequired();
             b.Property(x => x.TimeZoneId).HasMaxLength(64).IsRequired();
             b.Property(x => x.UpiId).HasMaxLength(100);
+            b.Property(x => x.ShopType).HasMaxLength(32).HasDefaultValue("general").IsRequired();
             b.Property(x => x.LoyaltyEarnPer100).HasPrecision(10, 2);
             b.Property(x => x.LoyaltyPointValue).HasPrecision(10, 2);
             b.Property(x => x.MaxCashierDiscountPercent).HasPrecision(5, 2);

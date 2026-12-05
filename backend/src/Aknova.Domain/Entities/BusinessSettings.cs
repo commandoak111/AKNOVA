@@ -29,6 +29,7 @@ public class BusinessSettings : BaseEntity, ITenantEntity
     public bool AutoDueRemindersEnabled { get; set; }
     public bool EnableAutoRoundOff { get; set; }
     public decimal? MonthlySalesTarget { get; set; }
+    public string ShopType { get; set; } = "general";
 
     public Business Business { get; set; } = null!;
 }

@@ -79,6 +79,7 @@ export interface BusinessSettings {
   autoDueRemindersEnabled?: boolean;
   enableAutoRoundOff?: boolean;
   monthlySalesTarget?: number | null;
+  shopType?: string;
 }
 
 export interface Category {

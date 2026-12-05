@@ -88,7 +88,8 @@ public sealed class AuthService(
             TaxLabel = request.IsGstRegistered ? "GST" : "Tax",
             DefaultTaxRate = request.IsGstRegistered ? 18m : 0m,
             InvoicePrefix = "INV",
-            NextInvoiceSequence = 1
+            NextInvoiceSequence = 1,
+            ShopType = BusinessSettingsService.NormalizeShopType(request.StarterPackCode)
         };
 
         var subscription = new Subscription

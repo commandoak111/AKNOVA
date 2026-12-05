@@ -42,6 +42,24 @@ export const MARKETING_ROUTES: Routes = [
         path: 'contact',
         loadComponent: () => import('./pages/contact/contact.component').then((m) => m.ContactComponent),
         title: 'Contact Us — AKNOVA'
+      },
+      {
+        path: 'privacy',
+        loadComponent: () => import('./pages/legal/legal-page.component').then((m) => m.LegalPageComponent),
+        data: { docKind: 'privacy' },
+        title: 'Privacy Policy — AKNOVA'
+      },
+      {
+        path: 'terms',
+        loadComponent: () => import('./pages/legal/legal-page.component').then((m) => m.LegalPageComponent),
+        data: { docKind: 'terms' },
+        title: 'Terms of Service — AKNOVA'
+      },
+      {
+        path: 'refund-policy',
+        loadComponent: () => import('./pages/legal/legal-page.component').then((m) => m.LegalPageComponent),
+        data: { docKind: 'refund' },
+        title: 'Refund & Cancellation Policy — AKNOVA'
       }
     ]
   }

@@ -121,6 +121,10 @@ public sealed class BusinessSettingsService(
         settings.AutoDueRemindersEnabled = request.AutoDueRemindersEnabled;
         settings.EnableAutoRoundOff = request.EnableAutoRoundOff;
         settings.MonthlySalesTarget = request.MonthlySalesTarget;
+        if (!string.IsNullOrWhiteSpace(request.ShopType))
+        {
+            settings.ShopType = NormalizeShopType(request.ShopType);
+        }
 
         settings.Business.Name = settings.BusinessDisplayName;
         settings.Business.City = request.City.Trim();
@@ -156,6 +160,17 @@ public sealed class BusinessSettingsService(
         s.AutoDueRemindersEnabled,
         s.EnableAutoRoundOff,
         s.MonthlySalesTarget,
-        HasManagerOverridePin: !string.IsNullOrWhiteSpace(s.ManagerOverridePin));
+        HasManagerOverridePin: !string.IsNullOrWhiteSpace(s.ManagerOverridePin),
+        ShopType: NormalizeShopType(s.ShopType));
+
+    internal static string NormalizeShopType(string? raw)
+    {
+        var key = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        return key switch
+        {
+            "kirana" or "textile" or "pharmacy" or "electronics" or "bakery" => key,
+            _ => "general"
+        };
+    }
 }
 

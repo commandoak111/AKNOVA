@@ -38,6 +38,7 @@ import {
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
+import { ShopProfileService } from '../../../../core/services/shop-profile.service';
 import { ToastService } from '../../../../core/services/toast.service';
 import { OfflinePosService } from '../../../../core/services/offline-pos.service';
 import { buildWhatsAppInvoiceUrl } from '../../../../core/utils/whatsapp-share';
@@ -328,7 +329,7 @@ interface HeldBill {
                   <button type="button" appTooltip="Increase Quantity" (click)="changeQty(line.product.id, 1)">
                     <lucide-icon [img]="Plus" [size]="14" />
                   </button>
-                  @if (!line.isCustom) {
+                  @if (!line.isCustom && shopProfile.showWeighingScale()) {
                     <button type="button" appTooltip="Read Weight from Serial Scale" (click)="readScaleQty(line.product.id)">
                       <lucide-icon [img]="Scale" [size]="14" />
                     </button>
@@ -410,7 +411,7 @@ interface HeldBill {
           </div>
         </div>
 
-        <details class="showroom-notes">
+        <details class="showroom-notes" [attr.open]="shopProfile.expandShowroomTools() ? '' : null">
           <summary>Showroom Tools: Salesperson &amp; Alteration Note (Optional)</summary>
           <div class="showroom-grid">
             <input
@@ -933,6 +934,18 @@ interface HeldBill {
       maxWidth="440px"
       (closed)="customChargeModalOpen.set(false)">
       <form id="customChargeForm" (ngSubmit)="addCustomChargeLine()">
+        @if (shopProfile.servicePresets().length > 0) {
+          <div class="service-preset-row">
+            <small>Quick Presets ({{ shopProfile.activeOption().badge }}):</small>
+            <div class="cut-chips">
+              @for (sp of shopProfile.servicePresets(); track sp.name) {
+                <button type="button" (click)="applyServicePreset(sp.name, sp.rate, sp.taxRate)">
+                  {{ sp.name }} (₹{{ sp.rate }})
+                </button>
+              }
+            </div>
+          </div>
+        }
         <div class="form-group">
           <label>Service / Charge Description *</label>
           <input
@@ -1666,6 +1679,11 @@ interface HeldBill {
       }
     }
 
+    .service-preset-row {
+      margin-bottom: 0.75rem;
+      small { display: block; font-size: 0.75rem; font-weight: 600; color: #64748b; margin-bottom: 0.2rem; }
+    }
+
     .showroom-notes {
       margin-bottom: 0.55rem;
       padding: 0.4rem 0.65rem;
@@ -1748,6 +1766,7 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   private readonly api = inject(BillingApiService);
   readonly auth = inject(AuthService);
   readonly branchCtx = inject(BranchContextService);
+  readonly shopProfile = inject(ShopProfileService);
   private readonly route = inject(ActivatedRoute);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
@@ -1846,6 +1865,13 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   isLengthUnit(unit?: string | null): boolean {
     const u = (unit ?? '').trim().toUpperCase();
     return u === 'MTR' || u === 'M' || u === 'METER' || u === 'METERS' || u === 'YD' || u === 'YDS';
+  }
+
+  applyServicePreset(name: string, rate: number, taxRate: number): void {
+    this.customName.set(name);
+    this.customQty.set(1);
+    this.customRate.set(rate);
+    this.customTaxRate.set(taxRate);
   }
 
   applyShowroomNotes(): void {

@@ -333,6 +333,13 @@ namespace Aknova.Infrastructure.Persistence.Migrations
                         .HasMaxLength(25)
                         .HasColumnType("character varying(25)");
 
+                    b.Property<string>("ShopType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("general");
+
                     b.Property<string>("TaxLabel")
                         .IsRequired()
                         .HasMaxLength(30)

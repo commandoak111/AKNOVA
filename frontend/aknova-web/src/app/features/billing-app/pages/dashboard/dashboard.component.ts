@@ -15,11 +15,15 @@ import {
   Sparkles,
   Target,
   Activity,
-  PieChart
+  PieChart,
+  CheckCircle2,
+  Circle,
+  X
 } from 'lucide-angular';
 import { AuthService } from '../../../../core/services/auth.service';
 import { BillingApiService } from '../../../../core/services/billing-api.service';
 import { BranchContextService } from '../../../../core/services/branch-context.service';
+import { ShopProfileService } from '../../../../core/services/shop-profile.service';
 import { RealtimeSyncService } from '../../../../core/services/realtime-sync.service';
 import { AiInsights, DashboardSummary, SalesReport } from '../../../../core/models/api.models';
 import { InrCurrencyPipe } from '../../../../shared/pipes/inr-currency.pipe';
@@ -78,6 +82,35 @@ import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS }
     </div>
 
     @if (loading()) {
+      @if (showOnboardingCard()) {
+        <div class="card onboarding-card">
+          <div class="onb-head">
+            <div>
+              <span class="onb-pill">Quick Start Setup • {{ onboardingDoneCount() }} / {{ onboardingSteps().length }}</span>
+              <h2>Get your counter billing in 5 minutes</h2>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" (click)="dismissOnboarding()">
+              <lucide-icon [img]="X" [size]="14" />
+              <span>Dismiss</span>
+            </button>
+          </div>
+          <div class="onb-track">
+            <div class="onb-fill" [style.width.%]="(onboardingDoneCount() / onboardingSteps().length) * 100"></div>
+          </div>
+          <div class="onb-grid">
+            @for (step of onboardingSteps(); track step.title) {
+              <a [routerLink]="step.route" class="onb-step" [class.done]="step.done">
+                <lucide-icon [img]="step.done ? CheckCircle2 : Circle" [size]="18" />
+                <div>
+                  <strong>{{ step.title }}</strong>
+                  <small>{{ step.subtitle }}</small>
+                </div>
+              </a>
+            }
+          </div>
+        </div>
+      }
+
       <div class="kpi-grid">
         @for (n of [1, 2, 3, 4]; track n) {
           <div class="card kpi-card">
@@ -135,6 +168,35 @@ import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS }
           </a>
         }
       </div>
+
+      @if (showOnboardingCard()) {
+        <div class="card onboarding-card">
+          <div class="onb-head">
+            <div>
+              <span class="onb-pill">Quick Start Setup • {{ onboardingDoneCount() }} / {{ onboardingSteps().length }}</span>
+              <h2>Get your counter billing in 5 minutes</h2>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" (click)="dismissOnboarding()">
+              <lucide-icon [img]="X" [size]="14" />
+              <span>Dismiss</span>
+            </button>
+          </div>
+          <div class="onb-track">
+            <div class="onb-fill" [style.width.%]="(onboardingDoneCount() / onboardingSteps().length) * 100"></div>
+          </div>
+          <div class="onb-grid">
+            @for (step of onboardingSteps(); track step.title) {
+              <a [routerLink]="step.route" class="onb-step" [class.done]="step.done">
+                <lucide-icon [img]="step.done ? CheckCircle2 : Circle" [size]="18" />
+                <div>
+                  <strong>{{ step.title }}</strong>
+                  <small>{{ step.subtitle }}</small>
+                </div>
+              </a>
+            }
+          </div>
+        </div>
+      }
 
       <div class="kpi-grid">
         <div class="card kpi-card" [class.kpi-indigo]="summary()!.todaySales >= 0" [class.kpi-danger]="summary()!.todaySales < 0">
@@ -423,10 +485,10 @@ import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS }
 
         <div class="card">
           <div class="card-head">
-            <h2>Low-Stock &amp; Expiry Alerts</h2>
+            <h2>{{ shopProfile.showExpiryControls() ? 'Low-Stock & Expiry Alerts' : 'Low-Stock Alerts' }}</h2>
             <a routerLink="/app/products" class="link-btn">Manage catalog</a>
           </div>
-          @if ((summary()!.expiringProducts ?? []).length > 0) {
+          @if (shopProfile.showExpiryControls() && (summary()!.expiringProducts ?? []).length > 0) {
             <div class="low-list" style="margin-bottom:0.85rem">
               @for (p of summary()!.expiringProducts!; track p.id) {
                 <div class="low-item exp-item">
@@ -482,6 +544,72 @@ import { getGoalColors, getPaymentMethodColor, pickChartColor, SEMANTIC_COLORS }
       flex-wrap: wrap;
       gap: 0.6rem;
       margin-bottom: 1.15rem;
+    }
+
+    .onboarding-card {
+      margin-bottom: 1.25rem;
+      background: linear-gradient(135deg, #ffffff 0%, #eef2ff 60%, #f0fdf4 100%);
+      border-color: #c7d2fe;
+    }
+    .onb-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.75rem;
+      margin-bottom: 0.6rem;
+      h2 { margin: 0.3rem 0 0; font-size: 1.05rem; color: #0f172a; }
+    }
+    .onb-pill {
+      display: inline-block;
+      padding: 0.16rem 0.6rem;
+      border-radius: 999px;
+      background: #4f46e5;
+      color: #ffffff;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+    .onb-track {
+      height: 7px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      overflow: hidden;
+      margin-bottom: 0.9rem;
+    }
+    .onb-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #4f46e5, #059669);
+      transition: width 0.35s ease;
+    }
+    .onb-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.7rem;
+      @media (max-width: 1024px) { grid-template-columns: repeat(2, 1fr); }
+      @media (max-width: 560px) { grid-template-columns: 1fr; }
+    }
+    .onb-step {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.55rem;
+      padding: 0.65rem 0.75rem;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #334155;
+      transition: border-color 0.14s ease, transform 0.14s ease;
+
+      lucide-icon { color: #94a3b8; flex-shrink: 0; margin-top: 2px; }
+      strong { display: block; font-size: 0.84rem; color: #0f172a; }
+      small { display: block; font-size: 0.74rem; color: #64748b; }
+
+      &:hover { border-color: #4f46e5; transform: translateY(-1px); }
+      &.done {
+        border-color: #a7f3d0;
+        background: #ecfdf5;
+        lucide-icon { color: #059669; }
+        strong { color: #065f46; }
+      }
     }
 
     .quick-pill {
@@ -859,6 +987,7 @@ export class DashboardComponent implements OnInit {
   readonly auth = inject(AuthService);
   private readonly api = inject(BillingApiService);
   readonly branchCtx = inject(BranchContextService);
+  readonly shopProfile = inject(ShopProfileService);
   private readonly realtime = inject(RealtimeSyncService);
 
   readonly loading = signal(true);
@@ -882,7 +1011,53 @@ export class DashboardComponent implements OnInit {
   readonly Target = Target;
   readonly Activity = Activity;
   readonly PieChart = PieChart;
+  readonly CheckCircle2 = CheckCircle2;
+  readonly Circle = Circle;
+  readonly X = X;
   readonly Math = Math;
+
+  readonly onboardingDismissed = signal(false);
+
+  readonly onboardingSteps = computed(() => {
+    const s = this.summary();
+    if (!s) return [];
+    const bizId = this.auth.user()?.businessId ?? 'default';
+    let settingsDone = (s.monthlySalesTarget ?? 0) > 0;
+    try {
+      if (localStorage.getItem(`aknova_settings_done:${bizId}`) === '1') settingsDone = true;
+    } catch { /* ignore */ }
+    return [
+      {
+        title: 'Add Products / Starter Pack',
+        subtitle: s.totalProducts > 0 ? `${s.totalProducts} SKU(s) ready` : 'Load Kirana, Textile, or Pharmacy pack',
+        route: '/app/products',
+        done: s.totalProducts > 0
+      },
+      {
+        title: 'Create First POS Bill',
+        subtitle: s.monthInvoices > 0 || s.recentInvoices.length > 0 ? 'Billing active!' : 'Generate & print your first receipt',
+        route: '/app/pos',
+        done: s.monthInvoices > 0 || s.recentInvoices.length > 0
+      },
+      {
+        title: 'Add a Customer Profile',
+        subtitle: s.totalCustomers > 0 ? `${s.totalCustomers} customer(s) saved` : 'Track repeat buyers & WhatsApp bills',
+        route: '/app/customers',
+        done: s.totalCustomers > 0
+      },
+      {
+        title: 'Configure Store & UPI QR',
+        subtitle: settingsDone ? 'Store profile configured' : 'Set shop type, logo, GST & UPI ID',
+        route: '/app/settings',
+        done: settingsDone
+      }
+    ];
+  });
+
+  readonly onboardingDoneCount = computed(() => this.onboardingSteps().filter((st) => st.done).length);
+  readonly showOnboardingCard = computed(() =>
+    !this.onboardingDismissed() && this.onboardingSteps().length > 0 && this.onboardingDoneCount() < this.onboardingSteps().length
+  );
 
   private readonly shortDateFmt = new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short' });
 
@@ -924,7 +1099,7 @@ export class DashboardComponent implements OnInit {
     const s = this.summary();
     if (!s || s.totalProducts <= 0) return [];
     const low = Math.max(0, s.lowStockCount);
-    const exp = Math.max(0, s.expiringSoonCount ?? 0);
+    const exp = this.shopProfile.showExpiryControls() ? Math.max(0, s.expiringSoonCount ?? 0) : 0;
     const healthy = Math.max(0, s.totalProducts - low - exp);
     return [
       { label: 'Healthy Stock', value: healthy, subtitle: 'Above reorder level', color: SEMANTIC_COLORS.positive },
@@ -955,9 +1130,21 @@ export class DashboardComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    const bizId = this.auth.user()?.businessId ?? 'default';
+    try {
+      this.onboardingDismissed.set(localStorage.getItem(`aknova_onboarding_dismissed:${bizId}`) === '1');
+    } catch { /* ignore */ }
     const lockedId = this.branchCtx.isBranchLocked() ? this.branchCtx.selectedBranchId() : null;
     if (lockedId) this.branchFilter.set(lockedId);
     this.loadDashboard();
+  }
+
+  dismissOnboarding(): void {
+    this.onboardingDismissed.set(true);
+    const bizId = this.auth.user()?.businessId ?? 'default';
+    try {
+      localStorage.setItem(`aknova_onboarding_dismissed:${bizId}`, '1');
+    } catch { /* ignore */ }
   }
 
   paymentBadgeClass(methodSummary: string): string {

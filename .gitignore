@@ -19,3 +19,6 @@ appsettings.*.local.json
 !appsettings.json
 !appsettings.Development.json
 
+#local assets
+marketing-assets/
+

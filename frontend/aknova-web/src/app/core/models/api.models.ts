@@ -664,6 +664,11 @@ export interface BulkProductImportItem {
   taxRate: number;
   initialStock: number;
   reorderLevel: number;
+  variantLabel?: string | null;
+  wholesalePrice?: number | null;
+  wholesaleMinQty?: number | null;
+  bulkUnitName?: string | null;
+  unitsPerBulk?: number | null;
 }
 
 export interface BulkImportRowError {

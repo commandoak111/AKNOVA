@@ -143,6 +143,18 @@ import { TooltipDirective } from '../../../../../shared/directives/tooltip.direc
     </div>
   `,
   styles: [`
+    :host {
+      display: block;
+      min-width: 0;
+      width: 100%;
+    }
+
+    .catalog-panel {
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+    }
+
     .catalog-toolbar {
       display: flex;
       align-items: center;

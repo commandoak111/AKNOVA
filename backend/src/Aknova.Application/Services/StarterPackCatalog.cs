@@ -68,6 +68,21 @@ public static class StarterPackCatalog
                 new("MagSafe Clear Shockproof Case", "Protection", "STR-E06", "89040106", "3926", "PCS", 95m, 349m, 18m, 25m, 6m),
                 new("64GB MicroSD Class-10 Card", "Storage", "STR-E07", "89040107", "8523", "PCS", 260m, 499m, 18m, 20m, 5m),
                 new("Magnetic Car Vent Phone Mount", "Accessories", "STR-E08", "89040108", "8708", "PCS", 190m, 449m, 18m, 15m, 4m)
+            ]),
+        new(
+            new StarterPackDto("TEXTILE", "Textile & Garment Showroom", "Textile / Apparel",
+                "Sarees, readymade garments, cut-meter cotton/suiting fabrics, and bedsheets with HSN, variants, and wholesale rates.", 10),
+            [
+                new("Kanchipuram Silk Blend Saree", "Sarees", "STR-T01", "89050101", "5407", "PCS", 1450m, 2499m, 5m, 12m, 3m, "6.3m / Maroon Gold", 1950m, 5m, "BOX", 5m),
+                new("Pure Cotton Printed Kurti", "Women's Ethnic", "STR-T02", "89050102", "6204", "PCS", 360m, 699m, 5m, 20m, 5m, "M / Indigo", 520m, 6m),
+                new("Pure Cotton Printed Kurti", "Women's Ethnic", "STR-T03", "89050103", "6204", "PCS", 360m, 699m, 5m, 18m, 5m, "L / Indigo", 520m, 6m),
+                new("Men's Formal Twill Shirt", "Men's Wear", "STR-T04", "89050104", "6205", "PCS", 480m, 899m, 5m, 24m, 6m, "40 / White", 680m, 6m, "BOX", 6m),
+                new("Men's Slim Stretch Denim Jeans", "Men's Wear", "STR-T05", "89050105", "6203", "PCS", 740m, 1399m, 12m, 16m, 4m, "32 / Dark Blue", 1050m, 5m),
+                new("Combed Cotton Shirting Fabric", "Cut Fabrics", "STR-T06", "89050106", "5208", "MTR", 135m, 240m, 5m, 80m, 15m, "58\" Width / Sky", 195m, 10m, "THAAN", 25m),
+                new("Raymond-Style Poly-Wool Suiting", "Cut Fabrics", "STR-T07", "89050107", "5515", "MTR", 290m, 520m, 5m, 60m, 12m, "58\" Width / Charcoal", 430m, 10m, "THAAN", 20m),
+                new("Kids Festive Kurta Pyjama Set", "Kids Wear", "STR-T08", "89050108", "6209", "SET", 390m, 749m, 5m, 15m, 4m, "6-7Y / Mustard", 560m, 6m),
+                new("Jaipur King Cotton Bedsheet Set", "Home Linen", "STR-T09", "89050109", "6304", "SET", 520m, 999m, 5m, 14m, 4m, "King / Floral", 780m, 5m),
+                new("Cotton Petticoat / Lining Cloth", "Cut Fabrics", "STR-T10", "89050110", "5208", "MTR", 55m, 95m, 5m, 100m, 20m, "36\" Width / Assorted", 75m, 20m, "THAAN", 20m)
             ])
     ];
 
@@ -191,6 +206,11 @@ public static class StarterPackCatalog
                 TaxRate = Math.Clamp(row.TaxRate, 0m, 100m),
                 CurrentStock = Math.Max(0m, row.InitialStock),
                 ReorderLevel = Math.Max(0m, row.ReorderLevel),
+                VariantLabel = string.IsNullOrWhiteSpace(row.VariantLabel) ? null : row.VariantLabel.Trim(),
+                WholesalePrice = row.WholesalePrice is > 0m ? row.WholesalePrice : null,
+                WholesaleMinQty = row.WholesaleMinQty is > 0m ? row.WholesaleMinQty : null,
+                BulkUnitName = string.IsNullOrWhiteSpace(row.BulkUnitName) ? null : row.BulkUnitName.Trim().ToUpperInvariant(),
+                UnitsPerBulk = row.UnitsPerBulk is > 0m ? row.UnitsPerBulk : null,
                 IsActive = true
             };
 

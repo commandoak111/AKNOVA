@@ -28,7 +28,10 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       </div>
       @if (canEdit) {
         <div class="head-actions">
-          <button type="button" class="btn btn-outline btn-icon" appTooltip="Print Barcode Stickers Sheet" (click)="openStickerModal()">
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Create Size × Color Variant Matrix" (click)="openMatrixModal()">
+            <lucide-icon [img]="Layers" [size]="17" />
+          </button>
+          <button type="button" class="btn btn-outline btn-icon" appTooltip="Print Barcode Stickers & Garment Tags" (click)="openStickerModal()">
             <lucide-icon [img]="Barcode" [size]="17" />
           </button>
           <button type="button" class="btn btn-outline btn-icon" appTooltip="Load Industry Starter Catalog Pack" (click)="openStarterModal()">
@@ -367,10 +370,21 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     <app-modal
       [open]="stickerModalOpen()"
       title="Barcode Sticker Sheet Printer"
-      subtitle="Pick sticker counts per item to print a clean Code-39 barcode label sheet."
+      subtitle="Pick sticker counts per item to print Code-39 barcode labels or garment hang-tags."
       maxWidth="780px"
       (closed)="stickerModalOpen.set(false)">
       <div class="sticker-config no-print">
+        <div class="sticker-toolbar">
+          <div class="mode-seg" role="group" aria-label="Label layout">
+            <button type="button" [class.active]="stickerStyle() === 'standard'" (click)="stickerStyle.set('standard')">Standard Sticker</button>
+            <button type="button" [class.active]="stickerStyle() === 'hangtag'" (click)="stickerStyle.set('hangtag')">Garment Hang-Tag</button>
+          </div>
+          <div class="sticker-quick-btns">
+            <button type="button" class="btn btn-outline btn-sm" (click)="fillStickerCounts('one')">1 Each</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="fillStickerCounts('stock')">Match Stock</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="fillStickerCounts('clear')">Clear</button>
+          </div>
+        </div>
         <div class="table-wrapper" style="max-height:220px;overflow:auto">
           <table class="data-table">
             <thead>
@@ -379,7 +393,12 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
             <tbody>
               @for (p of visibleProducts().slice(0, 20); track p.id) {
                 <tr>
-                  <td><strong>{{ p.name }}</strong></td>
+                  <td>
+                    <strong>{{ p.name }}</strong>
+                    @if (p.variantLabel) {
+                      <span class="badge badge-neutral" style="margin-left:0.3rem;font-size:0.68rem">{{ p.variantLabel }}</span>
+                    }
+                  </td>
                   <td>{{ p.barcode || p.sku || 'GEN-' + p.id.slice(0, 6).toUpperCase() }}</td>
                   <td class="num">{{ p.sellingPrice | inr:true }}</td>
                   <td class="num" style="width:92px">
@@ -400,10 +419,17 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       </div>
 
       @if (stickerLabels().length > 0) {
-        <div class="sticker-sheet">
+        <div class="sticker-sheet" [class.hangtag-sheet]="stickerStyle() === 'hangtag'">
           @for (lbl of stickerLabels(); track $index) {
-            <div class="sticker-cell">
+            <div class="sticker-cell" [class.hangtag-cell]="stickerStyle() === 'hangtag'">
+              @if (stickerStyle() === 'hangtag') {
+                <span class="tag-hole" aria-hidden="true"></span>
+                <small class="tag-biz">{{ auth.user()?.businessName || 'Store Tag' }}</small>
+              }
               <strong class="lbl-name">{{ lbl.name }}</strong>
+              @if (lbl.variant) {
+                <span class="lbl-var">{{ lbl.variant }}</span>
+              }
               <svg [attr.viewBox]="'0 0 ' + lbl.bars.totalWidth + ' 42'" class="barcode-svg" preserveAspectRatio="none">
                 @for (b of lbl.bars.bars; track $index) {
                   <rect [attr.x]="b.x" y="2" [attr.width]="b.width" height="38" fill="#0f172a" />
@@ -411,7 +437,7 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
               </svg>
               <div class="lbl-meta">
                 <span>{{ lbl.code }}</span>
-                <b>{{ lbl.price | inr:true }}</b>
+                <b>{{ stickerStyle() === 'hangtag' ? 'MRP ' : '' }}{{ lbl.price | inr:true }}</b>
               </div>
               @if (lbl.expiry) {
                 <small class="lbl-exp">Exp: {{ lbl.expiry }}</small>
@@ -469,6 +495,127 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
         </table>
       </div>
     </app-modal>
+
+    <app-modal
+      [open]="matrixModalOpen()"
+      title="Size × Color Variant Matrix"
+      subtitle="Generate multiple size/color garment or fabric SKUs in one step. Works seamlessly with existing POS & inventory."
+      maxWidth="760px"
+      (closed)="matrixModalOpen.set(false)">
+      <div class="matrix-box">
+        <div class="grid-2">
+          <div class="form-group">
+            <label>Base Product Name *</label>
+            <input type="text" class="form-control" placeholder="e.g. Men's Cotton Formal Shirt" [ngModel]="matrixName()" (ngModelChange)="matrixName.set($event)" />
+          </div>
+          <div class="form-group">
+            <label>Category *</label>
+            <input type="text" class="form-control" list="matrixCatList" placeholder="e.g. Men's Wear / Sarees" [ngModel]="matrixCategory()" (ngModelChange)="matrixCategory.set($event)" />
+            <datalist id="matrixCatList">
+              @for (c of categories(); track c.id) {
+                <option [value]="c.name"></option>
+              }
+            </datalist>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="form-group">
+            <label>SKU Prefix *</label>
+            <input type="text" class="form-control" placeholder="e.g. SHRT" [ngModel]="matrixSkuPrefix()" (ngModelChange)="matrixSkuPrefix.set($event)" />
+          </div>
+          <div class="form-group">
+            <label>HSN / SAC</label>
+            <input type="text" class="form-control" placeholder="e.g. 6205 / 5208" [ngModel]="matrixHsn()" (ngModelChange)="matrixHsn.set($event)" />
+          </div>
+          <div class="form-group">
+            <label>Unit</label>
+            <select class="form-control" [ngModel]="matrixUnit()" (ngModelChange)="matrixUnit.set($event)">
+              <option value="PCS">PCS (Pieces)</option>
+              <option value="MTR">MTR (Meters)</option>
+              <option value="SET">SET (Sets)</option>
+              <option value="BOX">BOX (Boxes)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="form-group">
+            <label>Cost Price (₹)</label>
+            <input type="number" min="0" step="0.01" class="form-control" [ngModel]="matrixCost()" (ngModelChange)="matrixCost.set(+$event || 0)" />
+          </div>
+          <div class="form-group">
+            <label>Selling Price (₹) *</label>
+            <input type="number" min="0.01" step="0.01" class="form-control" [ngModel]="matrixPrice()" (ngModelChange)="matrixPrice.set(+$event || 0)" />
+          </div>
+          <div class="form-group">
+            <label>GST Tax %</label>
+            <input type="number" min="0" max="100" step="0.5" class="form-control" [ngModel]="matrixTaxRate()" (ngModelChange)="matrixTaxRate.set(+$event || 0)" />
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="form-group">
+            <label>Wholesale Price (₹, Optional)</label>
+            <input type="number" min="0" step="0.01" class="form-control" [ngModel]="matrixWholesalePrice()" (ngModelChange)="matrixWholesalePrice.set($event ? +$event : null)" />
+          </div>
+          <div class="form-group">
+            <label>Stock per Variant</label>
+            <input type="number" min="0" step="0.5" class="form-control" [ngModel]="matrixStock()" (ngModelChange)="matrixStock.set(+$event || 0)" />
+          </div>
+          <div class="form-group">
+            <label>Reorder Level</label>
+            <input type="number" min="0" step="1" class="form-control" [ngModel]="matrixReorder()" (ngModelChange)="matrixReorder.set(+$event || 0)" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="form-group">
+            <label>Sizes (comma-separated)</label>
+            <input type="text" class="form-control" placeholder="S, M, L, XL, XXL" [ngModel]="matrixSizes()" (ngModelChange)="matrixSizes.set($event)" />
+            <div class="preset-chips">
+              <button type="button" (click)="matrixSizes.set('S, M, L, XL, XXL')">S–XXL</button>
+              <button type="button" (click)="matrixSizes.set('38, 40, 42, 44')">38–44</button>
+              <button type="button" (click)="matrixSizes.set('28, 30, 32, 34, 36')">28–36</button>
+              <button type="button" (click)="matrixSizes.set('Free Size')">Free Size</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Colors / Designs (comma-separated)</label>
+            <input type="text" class="form-control" placeholder="White, Navy, Maroon" [ngModel]="matrixColors()" (ngModelChange)="matrixColors.set($event)" />
+          </div>
+        </div>
+
+        @if (matrixPreviewRows().length > 0) {
+          <div class="table-wrapper" style="max-height:190px;overflow:auto">
+            <table class="data-table">
+              <thead>
+                <tr><th>SKU</th><th>Product</th><th>Variant</th><th class="num">Price</th><th class="num">Stock</th></tr>
+              </thead>
+              <tbody>
+                @for (row of matrixPreviewRows(); track row.sku) {
+                  <tr>
+                    <td><code>{{ row.sku }}</code></td>
+                    <td><strong>{{ row.name }}</strong></td>
+                    <td><span class="badge badge-indigo">{{ row.variantLabel }}</span></td>
+                    <td class="num">{{ row.sellingPrice | inr:true }}</td>
+                    <td class="num">{{ row.initialStock }} {{ row.unit }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="empty-row" style="padding:0.75rem">Enter a product name, selling price, and at least one size or color to preview generated variants.</p>
+        }
+      </div>
+      <ng-container modal-footer>
+        <button type="button" class="btn btn-outline" (click)="matrixModalOpen.set(false)">Cancel</button>
+        <button type="button" class="btn btn-primary" [disabled]="matrixSaving() || matrixPreviewRows().length === 0" (click)="saveMatrixVariants()">
+          {{ matrixSaving() ? 'Creating...' : 'Create ' + matrixPreviewRows().length + ' Variant(s)' }}
+        </button>
+      </ng-container>
+    </app-modal>
   `,
   styles: [`
     .page-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; h1 { margin: 0 0 0.2rem; font-size: 1.5rem; } p { margin: 0; color: #64748b; } }
@@ -481,7 +628,25 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       p { margin: 0 0 0.35rem; font-size: 0.82rem; color: #475569; }
       small { font-size: 0.75rem; color: #6d28d9; font-weight: 600; }
     }
-    .import-box, .sticker-config { display: flex; flex-direction: column; gap: 0.9rem; }
+    .import-box, .sticker-config, .matrix-box { display: flex; flex-direction: column; gap: 0.9rem; }
+    .sticker-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
+    .sticker-quick-btns { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+    .mode-seg {
+      display: inline-flex; padding: 0.2rem; border-radius: 8px; background: #f1f5f9; gap: 0.15rem;
+      button {
+        border: none; background: transparent; padding: 0.28rem 0.65rem; border-radius: 6px;
+        font-size: 0.76rem; font-weight: 600; color: #64748b; cursor: pointer;
+        &.active { background: #fff; color: #4338ca; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
+      }
+    }
+    .preset-chips {
+      display: flex; gap: 0.35rem; flex-wrap: wrap; margin-top: 0.35rem;
+      button {
+        border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; border-radius: 999px;
+        padding: 0.14rem 0.55rem; font-size: 0.72rem; font-weight: 600; cursor: pointer;
+        &:hover { border-color: #4f46e5; color: #4338ca; background: #eef2ff; }
+      }
+    }
     .sticker-sheet {
       margin-top: 1rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem;
       padding: 0.5rem; border: 1px dashed #cbd5e1; border-radius: 10px; background: #fff;
@@ -490,7 +655,11 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     .sticker-cell {
       border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.45rem 0.55rem; text-align: center;
       display: flex; flex-direction: column; align-items: center; gap: 0.2rem; break-inside: avoid;
+      &.hangtag-cell { padding: 0.75rem 0.65rem 0.6rem; border-radius: 10px; border: 1.5px solid #94a3b8; }
+      .tag-hole { width: 10px; height: 10px; border-radius: 999px; border: 1.5px solid #64748b; margin-bottom: 0.15rem; }
+      .tag-biz { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #475569; }
       .lbl-name { font-size: 0.74rem; color: #0f172a; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .lbl-var { font-size: 0.66rem; font-weight: 700; padding: 0.06rem 0.42rem; border-radius: 999px; background: #eef2ff; color: #3730a3; }
       .barcode-svg { width: 100%; height: 34px; }
       .lbl-meta { width: 100%; display: flex; justify-content: space-between; font-size: 0.68rem; color: #334155; }
       .lbl-exp { font-size: 0.64rem; color: #64748b; }
@@ -557,7 +726,66 @@ export class ProductsComponent implements OnInit {
   readonly applyingPack = signal<string | null>(null);
 
   readonly stickerModalOpen = signal(false);
+  readonly stickerStyle = signal<'standard' | 'hangtag'>('standard');
   readonly stickerCounts = signal<Record<string, number>>({});
+
+  readonly matrixModalOpen = signal(false);
+  readonly matrixSaving = signal(false);
+  readonly matrixName = signal('');
+  readonly matrixCategory = signal("Men's Wear");
+  readonly matrixSkuPrefix = signal('GAR');
+  readonly matrixHsn = signal('6205');
+  readonly matrixUnit = signal('PCS');
+  readonly matrixCost = signal(400);
+  readonly matrixPrice = signal(799);
+  readonly matrixWholesalePrice = signal<number | null>(null);
+  readonly matrixTaxRate = signal(5);
+  readonly matrixStock = signal(10);
+  readonly matrixReorder = signal(3);
+  readonly matrixSizes = signal('S, M, L, XL');
+  readonly matrixColors = signal('White, Navy');
+
+  readonly matrixPreviewRows = computed<BulkProductImportItem[]>(() => {
+    const baseName = this.matrixName().trim();
+    const price = this.matrixPrice();
+    if (!baseName || price <= 0) return [];
+    const sizes = this.matrixSizes().split(',').map((s) => s.trim()).filter(Boolean);
+    const colors = this.matrixColors().split(',').map((c) => c.trim()).filter(Boolean);
+    if (sizes.length === 0 && colors.length === 0) return [];
+
+    const sizeList = sizes.length > 0 ? sizes : [''];
+    const colorList = colors.length > 0 ? colors : [''];
+    const prefix = (this.matrixSkuPrefix().trim() || baseName.slice(0, 4)).replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'SKU';
+    const cat = this.matrixCategory().trim() || 'Apparel';
+    const rows: BulkProductImportItem[] = [];
+
+    for (const size of sizeList) {
+      for (const color of colorList) {
+        const variantParts = [size, color].filter(Boolean);
+        const variantLabel = variantParts.join(' / ');
+        const sizeCode = size.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
+        const colorCode = color.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4);
+        const sku = [prefix, sizeCode, colorCode].filter(Boolean).join('-');
+        rows.push({
+          name: baseName,
+          categoryName: cat,
+          sku,
+          barcode: sku,
+          hsnSacCode: this.matrixHsn().trim() || null,
+          unit: this.matrixUnit(),
+          costPrice: Math.max(0, this.matrixCost()),
+          sellingPrice: price,
+          taxRate: Math.max(0, Math.min(100, this.matrixTaxRate())),
+          initialStock: Math.max(0, this.matrixStock()),
+          reorderLevel: Math.max(0, this.matrixReorder()),
+          variantLabel: variantLabel || null,
+          wholesalePrice: this.matrixWholesalePrice() && this.matrixWholesalePrice()! > 0 ? this.matrixWholesalePrice() : null,
+          wholesaleMinQty: this.matrixWholesalePrice() && this.matrixWholesalePrice()! > 0 ? 5 : null
+        });
+      }
+    }
+    return rows.slice(0, 60);
+  });
 
   readonly batchesModalOpen = signal(false);
   readonly selectedBatchProduct = signal<Product | null>(null);
@@ -565,14 +793,14 @@ export class ProductsComponent implements OnInit {
 
   readonly stickerLabels = computed(() => {
     const counts = this.stickerCounts();
-    const labels: { name: string; code: string; price: number; expiry?: string | null; bars: ReturnType<typeof encodeCode39Bars> }[] = [];
+    const labels: { name: string; variant?: string | null; code: string; price: number; expiry?: string | null; bars: ReturnType<typeof encodeCode39Bars> }[] = [];
     for (const p of this.visibleProducts()) {
       const count = Math.min(40, Math.max(0, counts[p.id] || 0));
       if (count === 0) continue;
       const code = (p.barcode || p.sku || `AKN-${p.id.slice(0, 6)}`).toUpperCase();
       const bars = encodeCode39Bars(code);
       for (let i = 0; i < count; i++) {
-        labels.push({ name: p.name, code, price: p.sellingPrice, expiry: p.expiryDate, bars });
+        labels.push({ name: p.name, variant: p.variantLabel, code, price: p.sellingPrice, expiry: p.expiryDate, bars });
       }
     }
     return labels;
@@ -824,6 +1052,45 @@ export class ProductsComponent implements OnInit {
     this.api.getProductBatches(p.id).subscribe({
       next: (list) => this.productBatches.set(list),
       error: () => this.toast.error('Batch load failed', 'Could not load FEFO batch lots.')
+    });
+  }
+
+  fillStickerCounts(mode: 'one' | 'stock' | 'clear'): void {
+    const next: Record<string, number> = {};
+    if (mode !== 'clear') {
+      for (const p of this.visibleProducts().slice(0, 20)) {
+        next[p.id] = mode === 'one' ? 1 : Math.min(40, Math.max(0, Math.round(p.currentStock)));
+      }
+    }
+    this.stickerCounts.set(next);
+  }
+
+  openMatrixModal(): void {
+    if (this.categories().length > 0 && !this.matrixCategory()) {
+      this.matrixCategory.set(this.categories()[0].name);
+    }
+    this.matrixModalOpen.set(true);
+  }
+
+  saveMatrixVariants(): void {
+    const rows = this.matrixPreviewRows();
+    if (rows.length === 0) return;
+    this.matrixSaving.set(true);
+    this.api.bulkImportProducts(rows).subscribe({
+      next: (res) => {
+        this.matrixSaving.set(false);
+        this.matrixModalOpen.set(false);
+        this.toast.success(
+          'Variants created',
+          `${res.importedCount} variant(s) added${res.skippedCount > 0 ? ` (${res.skippedCount} duplicate SKU skipped)` : ''}.`
+        );
+        this.api.getCategories().subscribe((cats) => this.categories.set(cats));
+        this.loadProducts();
+      },
+      error: (err) => {
+        this.matrixSaving.set(false);
+        this.toast.error('Matrix creation failed', extractApiError(err, 'Could not create product variants.'));
+      }
     });
   }
 

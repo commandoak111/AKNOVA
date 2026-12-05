@@ -179,6 +179,43 @@ public sealed class SecurityHardeningTests : IDisposable
         Assert.Equal("******1234", receipt.CustomerPhone);
     }
 
+    [Fact]
+    public async Task TextileStarterPack_And_VariantMatrixBulkImport_PreserveVariantsUnitsAndWholesaleRates()
+    {
+        var packs = StarterPackCatalog.GetAllPacks();
+        Assert.Contains(packs, p => p.Code == "TEXTILE");
+
+        var audit = new AuditService(_db, _tenantContext);
+        var auth = new AuthService(_db, _passwordService, new StubJwt(), _tenantContext, audit);
+        var reg = await auth.RegisterBusinessAsync(new RegisterBusinessRequest(
+            "Kaveri Silks", "Owner", "silks@store.in", "9876543211", "Chennai", "TN", "Pass@1234", true, "33ABCDE1234F1Z5", "STARTER"));
+        _tenantContext.Set(reg.User.BusinessId!.Value, reg.User.Id, [RoleNames.BusinessOwner]);
+
+        var productService = new ProductService(_db, _tenantContext, audit);
+
+        var packRes = await productService.ApplyStarterPackAsync("TEXTILE");
+        Assert.Equal(10, packRes.ImportedCount);
+        Assert.Equal(0, packRes.SkippedCount);
+
+        var fabric = await _db.Products.FirstOrDefaultAsync(p => p.Sku == "STR-T06");
+        Assert.NotNull(fabric);
+        Assert.Equal("MTR", fabric!.Unit);
+        Assert.Equal("THAAN", fabric.BulkUnitName);
+        Assert.Equal(25m, fabric.UnitsPerBulk);
+        Assert.Equal(195m, fabric.WholesalePrice);
+        Assert.Equal("58\" Width / Sky", fabric.VariantLabel);
+
+        var matrixRes = await productService.BulkImportAsync([
+            new BulkProductImportItem("Linen Shirt", "Men's Wear", "LIN-M-WHT", "LINMWHT", "6205", "PCS", 500m, 999m, 5m, 10m, 2m, "M / White", 750m, 6m),
+            new BulkProductImportItem("Linen Shirt", "Men's Wear", "LIN-L-WHT", "LINLWHT", "6205", "PCS", 500m, 999m, 5m, 8m, 2m, "L / White", 750m, 6m)
+        ]);
+        Assert.Equal(2, matrixRes.ImportedCount);
+        var importedL = await _db.Products.FirstOrDefaultAsync(p => p.Sku == "LIN-L-WHT");
+        Assert.NotNull(importedL);
+        Assert.Equal("L / White", importedL!.VariantLabel);
+        Assert.Equal(750m, importedL.WholesalePrice);
+    }
+
     public void Dispose()
     {
         _db.Dispose();

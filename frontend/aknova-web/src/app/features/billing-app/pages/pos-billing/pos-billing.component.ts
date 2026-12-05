@@ -288,65 +288,80 @@ interface HeldBill {
             @let unitPrice = effectiveUnitPrice(line);
             @let lineNet = Math.max(0, line.quantity * unitPrice - line.discountAmount);
             <div class="cart-item">
-              <div class="cart-item-info">
-                <strong>
-                  {{ line.product.name }}
-                  @if (line.isCustom) {
-                    <span class="badge badge-purple" style="margin-left:0.3rem;font-size:0.65rem">Service</span>
-                  } @else if (line.overrideUnitPrice !== null && line.overrideUnitPrice !== undefined) {
-                    <span class="badge badge-warning" style="margin-left:0.3rem;font-size:0.65rem">Custom Rate</span>
-                  } @else if (line.product.variantLabel) {
-                    <span class="badge badge-neutral" style="margin-left:0.3rem;font-size:0.65rem">{{ line.product.variantLabel }}</span>
-                  }
-                  @if (!line.isCustom && line.overrideUnitPrice == null && unitPrice < line.product.sellingPrice) {
-                    <span class="badge badge-navy" style="margin-left:0.35rem;font-size:0.65rem">Wholesale</span>
-                  }
-                </strong>
-                <small>{{ unitPrice | inr:true }} / {{ line.product.unit }} • Line: <b class="line-total">{{ lineNet | inr:true }}</b></small>
-              </div>
-              <div class="qty-controls">
-                <button type="button" appTooltip="Decrease Quantity" (click)="changeQty(line.product.id, -1)">
-                  <lucide-icon [img]="Minus" [size]="14" />
-                </button>
-                <input
-                  type="number"
-                  min="0.01"
-                  [max]="line.isCustom ? 100000 : line.product.currentStock"
-                  [ngModel]="line.quantity"
-                  (focus)="selectInputText($event)"
-                  (ngModelChange)="setQty(line.product.id, $event)" />
-                <button type="button" appTooltip="Increase Quantity" (click)="changeQty(line.product.id, 1)">
-                  <lucide-icon [img]="Plus" [size]="14" />
-                </button>
-                @if (!line.isCustom) {
-                  <button type="button" appTooltip="Read Weight from Serial Scale" (click)="readScaleQty(line.product.id)">
-                    <lucide-icon [img]="Scale" [size]="14" />
+              <div class="cart-item-top">
+                <div class="cart-item-info">
+                  <strong>
+                    {{ line.product.name }}
+                    @if (line.isCustom) {
+                      <span class="badge badge-purple" style="margin-left:0.3rem;font-size:0.65rem">Service</span>
+                    } @else if (line.overrideUnitPrice !== null && line.overrideUnitPrice !== undefined) {
+                      <span class="badge badge-warning" style="margin-left:0.3rem;font-size:0.65rem">Custom Rate</span>
+                    } @else if (line.product.variantLabel) {
+                      <span class="badge badge-neutral" style="margin-left:0.3rem;font-size:0.65rem">{{ line.product.variantLabel }}</span>
+                    }
+                    @if (!line.isCustom && line.overrideUnitPrice == null && unitPrice < line.product.sellingPrice) {
+                      <span class="badge badge-navy" style="margin-left:0.35rem;font-size:0.65rem">Wholesale</span>
+                    }
+                  </strong>
+                  <small>{{ unitPrice | inr:true }} / {{ line.product.unit }}</small>
+                </div>
+                <div class="cart-item-end">
+                  <b class="line-total">{{ lineNet | inr:true }}</b>
+                  <button type="button" class="remove-btn" appTooltip="Remove Item from Cart" (click)="removeLine(line.product.id)">
+                    <lucide-icon [img]="Trash2" [size]="14" />
                   </button>
-                }
+                </div>
               </div>
-              <div class="disc-col" title="Custom unit rate override">
-                <small>Rate ₹</small>
-                <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  style="width:48px"
-                  [ngModel]="unitPrice"
-                  (focus)="selectInputText($event)"
-                  (ngModelChange)="setLineUnitPrice(line.product.id, $event)" />
+              <div class="cart-item-controls">
+                <div class="qty-controls">
+                  <button type="button" appTooltip="Decrease Quantity" (click)="changeQty(line.product.id, -1)">
+                    <lucide-icon [img]="Minus" [size]="14" />
+                  </button>
+                  <input
+                    type="number"
+                    min="0.01"
+                    [step]="isLengthUnit(line.product.unit) ? 0.25 : 1"
+                    [max]="line.isCustom ? 100000 : line.product.currentStock"
+                    [ngModel]="line.quantity"
+                    (focus)="selectInputText($event)"
+                    (ngModelChange)="setQty(line.product.id, $event)" />
+                  <button type="button" appTooltip="Increase Quantity" (click)="changeQty(line.product.id, 1)">
+                    <lucide-icon [img]="Plus" [size]="14" />
+                  </button>
+                  @if (!line.isCustom) {
+                    <button type="button" appTooltip="Read Weight from Serial Scale" (click)="readScaleQty(line.product.id)">
+                      <lucide-icon [img]="Scale" [size]="14" />
+                    </button>
+                  }
+                </div>
+                <div class="disc-col" title="Custom unit rate override">
+                  <small>Rate ₹</small>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    style="width:52px"
+                    [ngModel]="unitPrice"
+                    (focus)="selectInputText($event)"
+                    (ngModelChange)="setLineUnitPrice(line.product.id, $event)" />
+                </div>
+                <div class="disc-col">
+                  <small>Disc ₹</small>
+                  <input
+                    type="number"
+                    min="0"
+                    [ngModel]="line.discountAmount"
+                    (focus)="selectInputText($event)"
+                    (ngModelChange)="setItemDiscount(line.product.id, $event)" />
+                </div>
               </div>
-              <div class="disc-col">
-                <small>Disc ₹</small>
-                <input
-                  type="number"
-                  min="0"
-                  [ngModel]="line.discountAmount"
-                  (focus)="selectInputText($event)"
-                  (ngModelChange)="setItemDiscount(line.product.id, $event)" />
-              </div>
-              <button type="button" class="remove-btn" appTooltip="Remove Item from Cart" (click)="removeLine(line.product.id)">
-                <lucide-icon [img]="Trash2" [size]="15" />
-              </button>
+              @if (isLengthUnit(line.product.unit)) {
+                <div class="cut-chips">
+                  @for (cut of [1.25, 1.5, 2, 2.5]; track cut) {
+                    <button type="button" (click)="setQty(line.product.id, cut)">{{ cut }}{{ line.product.unit.toLowerCase() }}</button>
+                  }
+                </div>
+              }
             </div>
           } @empty {
             <div class="empty-cart">Click products on the left, scan barcode (<kbd>F2</kbd>), or add a Custom Charge.</div>
@@ -394,6 +409,27 @@ interface HeldBill {
               (ngModelChange)="invoiceNotes.set($event)" />
           </div>
         </div>
+
+        <details class="showroom-notes">
+          <summary>Showroom Tools: Salesperson &amp; Alteration Note (Optional)</summary>
+          <div class="showroom-grid">
+            <input
+              type="text"
+              class="form-control"
+              placeholder="Salesperson name (e.g. Ravi)"
+              [ngModel]="salespersonName()"
+              (ngModelChange)="salespersonName.set($event)" />
+            <input
+              type="text"
+              class="form-control"
+              placeholder="Alteration / Delivery (e.g. Sleeve -1 in, 08 Dec)"
+              [ngModel]="alterationNote()"
+              (ngModelChange)="alterationNote.set($event)" />
+            <button type="button" class="btn btn-outline btn-sm" (click)="applyShowroomNotes()">
+              Add to Bill Notes
+            </button>
+          </div>
+        </details>
 
         <div class="coupon-bar">
           @if (appliedCoupon()) {
@@ -992,17 +1028,23 @@ interface HeldBill {
 
     .pos-layout {
       display: grid;
-      grid-template-columns: 1.18fr 0.82fr;
-      gap: 1.25rem;
+      grid-template-columns: minmax(0, 1.08fr) minmax(370px, 0.92fr);
+      gap: 1.15rem;
       align-items: start;
+      width: 100%;
+      min-width: 0;
 
-      @media (max-width: 1024px) { grid-template-columns: 1fr; }
+      @media (max-width: 980px) { grid-template-columns: minmax(0, 1fr); }
     }
 
     .checkout-panel {
-      @media (min-width: 1025px) {
+      min-width: 0;
+      width: 100%;
+      @media (min-width: 981px) {
         position: sticky;
-        top: 54px;
+        top: 56px;
+        max-height: calc(100 * var(--app-vh) - 72px);
+        overflow-y: auto;
       }
     }
 
@@ -1098,42 +1140,40 @@ interface HeldBill {
     .cart-item {
       width: 100%;
       box-sizing: border-box;
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto auto auto;
-      align-items: center;
+      display: flex;
+      flex-direction: column;
       gap: 0.45rem;
-      padding: 0.5rem 0.6rem;
+      padding: 0.55rem 0.65rem;
       background: #f8fafc;
       border: 1px solid #e2e8f0;
       border-radius: 10px;
 
-      &-info {
-        min-width: 0;
-        strong { display: block; font-size: 0.85rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        small { font-size: 0.74rem; color: #64748b; white-space: nowrap; display: block; overflow: hidden; text-overflow: ellipsis; }
+      &-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 0.5rem;
       }
 
-      @media (max-width: 520px) {
+      &-info {
+        flex: 1;
+        min-width: 0;
+        strong { display: block; font-size: 0.86rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        small { font-size: 0.74rem; color: #64748b; display: block; }
+      }
+
+      &-end {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        flex-shrink: 0;
+      }
+
+      &-controls {
         display: flex;
+        align-items: center;
+        gap: 0.45rem;
         flex-wrap: wrap;
-        justify-content: space-between;
-
-        &-info {
-          flex: 1 1 calc(100% - 34px);
-          order: 1;
-        }
-
-        .remove-btn {
-          order: 2;
-        }
-
-        .qty-controls {
-          order: 3;
-        }
-
-        .disc-col {
-          order: 4;
-        }
       }
     }
 
@@ -1608,6 +1648,47 @@ interface HeldBill {
       gap: 0.9rem;
     }
 
+    .cut-chips {
+      display: flex;
+      gap: 0.28rem;
+      flex-wrap: wrap;
+      margin-top: 0.25rem;
+      button {
+        border: 1px solid #c7d2fe;
+        background: #eef2ff;
+        color: #3730a3;
+        border-radius: 999px;
+        padding: 0.08rem 0.42rem;
+        font-size: 0.68rem;
+        font-weight: 700;
+        cursor: pointer;
+        &:hover { background: #4f46e5; color: #ffffff; border-color: #4f46e5; }
+      }
+    }
+
+    .showroom-notes {
+      margin-bottom: 0.55rem;
+      padding: 0.4rem 0.65rem;
+      border-radius: 9px;
+      border: 1px dashed #cbd5e1;
+      background: #f8fafc;
+      summary {
+        cursor: pointer;
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: #475569;
+        user-select: none;
+      }
+      .showroom-grid {
+        display: grid;
+        grid-template-columns: 1fr 1.3fr auto;
+        gap: 0.45rem;
+        margin-top: 0.5rem;
+        align-items: center;
+        @media (max-width: 640px) { grid-template-columns: 1fr; }
+      }
+    }
+
     .confirm-items-list {
       max-height: 185px;
       overflow-y: auto;
@@ -1758,6 +1839,28 @@ export class PosBillingComponent implements OnInit, OnDestroy {
   readonly posDueMethod = signal<PaymentMethod>('Cash');
   readonly posDueRef = signal('');
   readonly posDueSaving = signal(false);
+
+  readonly salespersonName = signal('');
+  readonly alterationNote = signal('');
+
+  isLengthUnit(unit?: string | null): boolean {
+    const u = (unit ?? '').trim().toUpperCase();
+    return u === 'MTR' || u === 'M' || u === 'METER' || u === 'METERS' || u === 'YD' || u === 'YDS';
+  }
+
+  applyShowroomNotes(): void {
+    const parts: string[] = [];
+    const sp = this.salespersonName().trim();
+    const alt = this.alterationNote().trim();
+    if (sp) parts.push(`Salesperson: ${sp}`);
+    if (alt) parts.push(`Alteration: ${alt}`);
+    if (parts.length === 0) return;
+    const existing = this.invoiceNotes().trim();
+    const combined = parts.join(' | ');
+    this.invoiceNotes.set(existing ? `${existing} | ${combined}` : combined);
+    this.salespersonName.set('');
+    this.alterationNote.set('');
+  }
 
   readonly Plus = Plus;
   readonly Minus = Minus;

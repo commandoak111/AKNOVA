@@ -352,7 +352,12 @@ public sealed record BulkProductImportItem(
     [Range(0.01, 10000000)] decimal SellingPrice,
     [Range(0, 100)] decimal TaxRate,
     [Range(0, 10000000)] decimal InitialStock,
-    [Range(0, 10000000)] decimal ReorderLevel
+    [Range(0, 10000000)] decimal ReorderLevel,
+    [MaxLength(60)] string? VariantLabel = null,
+    [Range(0, 10000000)] decimal? WholesalePrice = null,
+    [Range(0, 10000000)] decimal? WholesaleMinQty = null,
+    [MaxLength(20)] string? BulkUnitName = null,
+    [Range(0, 10000000)] decimal? UnitsPerBulk = null
 );
 
 public sealed record BulkImportRowError(int RowNumber, string Name, string Reason);

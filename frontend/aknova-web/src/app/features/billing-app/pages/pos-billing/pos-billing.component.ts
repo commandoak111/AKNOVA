@@ -210,37 +210,47 @@ interface HeldBill {
         (retryLoad)="loadData()"
         (resetFilters)="resetCatalogFilters()" />
 
-      <!-- Cart & Checkout -->
+      <!-- Cart & Checkout (3-Zone Retail Terminal) -->
       <div class="card checkout-panel">
-        <div class="cart-head">
-          <div class="cart-title">
-            <strong>Current Bill</strong>
-            <span>{{ cart().length }} item(s) • {{ totalUnits() }} unit(s)</span>
-          </div>
-          @if (cart().length > 0) {
-            <button type="button" class="clear-cart-btn btn-icon-sm" appTooltip="Clear Current Cart" (click)="clearCart()">
-              <lucide-icon [img]="RotateCcw" [size]="14" />
-            </button>
-          }
-        </div>
-
-        <div class="customer-row">
-          <div class="form-group cust-select-group">
-            <label>Customer (Optional Walk-in)</label>
-            <select class="form-control" [ngModel]="selectedCustomerId()" (ngModelChange)="onCustomerChange($event)">
-              <option value="">Walk-in Customer</option>
-              @for (c of customers(); track c.id) {
-                <option [value]="c.id">{{ c.name }} ({{ c.phone }})</option>
+        <!-- Zone 1: Sticky Header & Customer -->
+        <div class="cart-zone-top">
+          <div class="cart-head">
+            <div class="cart-title">
+              <strong>Current Bill</strong>
+              <span class="cart-count-pill">{{ cart().length }} item(s) • {{ totalUnits() }} qty</span>
+            </div>
+            <div class="cart-head-actions">
+              <button type="button" class="btn btn-outline btn-sm" (click)="openCustomChargeModal()">
+                <lucide-icon [img]="Plus" [size]="13" />
+                <span>Service</span>
+              </button>
+              @if (cart().length > 0) {
+                <button type="button" class="clear-cart-btn btn-icon-sm" appTooltip="Clear Current Cart" (click)="clearCart()">
+                  <lucide-icon [img]="RotateCcw" [size]="14" />
+                </button>
               }
-            </select>
+            </div>
           </div>
-          @if (auth.hasPermission('customers.edit')) {
-            <button type="button" class="btn btn-outline btn-icon add-cust-btn" appTooltip="Add New Customer" (click)="openQuickCustomer()">
-              <lucide-icon [img]="UserPlus" [size]="17" />
-            </button>
-          }
+
+          <div class="customer-row">
+            <div class="form-group cust-select-group">
+              <select class="form-control" aria-label="Customer" [ngModel]="selectedCustomerId()" (ngModelChange)="onCustomerChange($event)">
+                <option value="">Walk-in Customer</option>
+                @for (c of customers(); track c.id) {
+                  <option [value]="c.id">{{ c.name }} ({{ c.phone }})</option>
+                }
+              </select>
+            </div>
+            @if (auth.hasPermission('customers.edit')) {
+              <button type="button" class="btn btn-outline btn-icon add-cust-btn" appTooltip="Add New Customer" (click)="openQuickCustomer()">
+                <lucide-icon [img]="UserPlus" [size]="16" />
+              </button>
+            }
+          </div>
         </div>
 
+        <!-- Zone 2: Scrollable Cart Items, Extras & Payment -->
+        <div class="cart-zone-scroll">
         @if (selectedCustomer() && selectedCustomer()!.pendingDue > 0) {
           <div class="cust-due-banner">
             <div>
@@ -276,13 +286,6 @@ interface HeldBill {
             }
           </div>
         }
-
-        <div class="cart-toolbar" style="display:flex;justify-content:flex-end;margin-bottom:0.45rem">
-          <button type="button" class="btn btn-outline btn-sm" (click)="openCustomChargeModal()">
-            <lucide-icon [img]="Plus" [size]="14" />
-            <span>Custom Charge / Service</span>
-          </button>
-        </div>
 
         <div class="cart-lines">
           @for (line of cart(); track line.product.id) {
@@ -389,80 +392,89 @@ interface HeldBill {
           </div>
         }
 
-        <div class="bill-adjustments">
-          <div class="form-group">
-            <label>Extra Discount (₹)</label>
-            <input
-              type="number"
-              min="0"
-              class="form-control"
-              [ngModel]="invoiceDiscount()"
-              (focus)="selectInputText($event)"
-              (ngModelChange)="onInvoiceDiscountChange(+$event || 0)" />
-          </div>
-          <div class="form-group">
-            <label>Bill Notes (Optional)</label>
-            <input
-              type="text"
-              class="form-control"
-              placeholder="e.g. Home delivery"
-              [ngModel]="invoiceNotes()"
-              (ngModelChange)="invoiceNotes.set($event)" />
-          </div>
-        </div>
+        <details class="extras-drawer" [attr.open]="(invoiceDiscount() > 0 || !!appliedCoupon() || !!invoiceNotes() || shopProfile.expandShowroomTools()) ? '' : null">
+          <summary>
+            <span>Discounts, Coupon &amp; Bill Notes</span>
+            @if (invoiceDiscount() > 0 || appliedCoupon() || invoiceNotes()) {
+              <span class="badge badge-indigo">Active</span>
+            }
+          </summary>
+          <div class="extras-body">
+            <div class="bill-adjustments">
+              <div class="form-group">
+                <label>Extra Discount (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  class="form-control"
+                  [ngModel]="invoiceDiscount()"
+                  (focus)="selectInputText($event)"
+                  (ngModelChange)="onInvoiceDiscountChange(+$event || 0)" />
+              </div>
+              <div class="form-group">
+                <label>Bill Notes (Optional)</label>
+                <input
+                  type="text"
+                  class="form-control"
+                  placeholder="e.g. Home delivery"
+                  [ngModel]="invoiceNotes()"
+                  (ngModelChange)="invoiceNotes.set($event)" />
+              </div>
+            </div>
 
-        <details class="showroom-notes" [attr.open]="shopProfile.expandShowroomTools() ? '' : null">
-          <summary>Showroom Tools: Salesperson &amp; Alteration Note (Optional)</summary>
-          <div class="showroom-grid">
-            <input
-              type="text"
-              class="form-control"
-              placeholder="Salesperson name (e.g. Ravi)"
-              [ngModel]="salespersonName()"
-              (ngModelChange)="salespersonName.set($event)" />
-            <input
-              type="text"
-              class="form-control"
-              placeholder="Alteration / Delivery (e.g. Sleeve -1 in, 08 Dec)"
-              [ngModel]="alterationNote()"
-              (ngModelChange)="alterationNote.set($event)" />
-            <button type="button" class="btn btn-outline btn-sm" (click)="applyShowroomNotes()">
-              Add to Bill Notes
-            </button>
+            <div class="showroom-notes">
+              <div class="showroom-grid">
+                <input
+                  type="text"
+                  class="form-control"
+                  placeholder="Salesperson (e.g. Ravi)"
+                  [ngModel]="salespersonName()"
+                  (ngModelChange)="salespersonName.set($event)" />
+                <input
+                  type="text"
+                  class="form-control"
+                  placeholder="Alteration / Delivery note"
+                  [ngModel]="alterationNote()"
+                  (ngModelChange)="alterationNote.set($event)" />
+                <button type="button" class="btn btn-outline btn-sm" (click)="applyShowroomNotes()">
+                  + Note
+                </button>
+              </div>
+            </div>
+
+            <div class="coupon-bar" style="margin-bottom:0">
+              @if (appliedCoupon()) {
+                <div class="coupon-applied">
+                  <span>
+                    <lucide-icon [img]="TicketPercent" [size]="14" />
+                    <strong>{{ appliedCoupon()!.code }}</strong> — -{{ totals().couponDiscount | inr:true }} ({{ appliedCoupon()!.title }})
+                  </span>
+                  <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Remove Coupon" (click)="removeCoupon()">
+                    <lucide-icon [img]="X" [size]="13" />
+                  </button>
+                </div>
+              } @else {
+                <div class="coupon-entry">
+                  <input
+                    type="text"
+                    class="form-control"
+                    placeholder="Promo / Coupon code (e.g. FEST10)"
+                    style="text-transform:uppercase"
+                    [ngModel]="couponInput()"
+                    (ngModelChange)="couponInput.set($event)"
+                    (keydown.enter)="$event.preventDefault(); applyCouponCode()" />
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-sm"
+                    [disabled]="validatingCoupon() || cart().length === 0 || !couponInput().trim()"
+                    (click)="applyCouponCode()">
+                    {{ validatingCoupon() ? 'Checking...' : 'Apply' }}
+                  </button>
+                </div>
+              }
+            </div>
           </div>
         </details>
-
-        <div class="coupon-bar">
-          @if (appliedCoupon()) {
-            <div class="coupon-applied">
-              <span>
-                <lucide-icon [img]="TicketPercent" [size]="14" />
-                <strong>{{ appliedCoupon()!.code }}</strong> — -{{ totals().couponDiscount | inr:true }} ({{ appliedCoupon()!.title }})
-              </span>
-              <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Remove Coupon" (click)="removeCoupon()">
-                <lucide-icon [img]="X" [size]="13" />
-              </button>
-            </div>
-          } @else {
-            <div class="coupon-entry">
-              <input
-                type="text"
-                class="form-control"
-                placeholder="Promo / Coupon code (e.g. FEST10)"
-                style="text-transform:uppercase"
-                [ngModel]="couponInput()"
-                (ngModelChange)="couponInput.set($event)"
-                (keydown.enter)="$event.preventDefault(); applyCouponCode()" />
-              <button
-                type="button"
-                class="btn btn-outline btn-sm"
-                [disabled]="validatingCoupon() || cart().length === 0 || !couponInput().trim()"
-                (click)="applyCouponCode()">
-                {{ validatingCoupon() ? 'Checking...' : 'Apply' }}
-              </button>
-            </div>
-          }
-        </div>
 
         @if (cashierDiscountExceeded()) {
           <div class="pin-override-box">
@@ -494,27 +506,27 @@ interface HeldBill {
             <div class="quick-pay-tabs" role="group" aria-label="Quick payment method">
               <button
                 type="button"
-                class="pay-tab"
+                class="pay-tab pay-cash"
                 [class.active]="payments()[0].method === 'Cash'"
-                appTooltip="Pay by Cash"
                 (click)="updatePayment(0, 'method', 'Cash')">
-                <lucide-icon [img]="Banknote" [size]="18" />
+                <lucide-icon [img]="Banknote" [size]="16" />
+                <span>Cash</span>
               </button>
               <button
                 type="button"
-                class="pay-tab"
+                class="pay-tab pay-upi"
                 [class.active]="payments()[0].method === 'UPI'"
-                appTooltip="Pay by UPI / QR"
                 (click)="updatePayment(0, 'method', 'UPI')">
-                <lucide-icon [img]="QrCode" [size]="18" />
+                <lucide-icon [img]="QrCode" [size]="16" />
+                <span>UPI</span>
               </button>
               <button
                 type="button"
-                class="pay-tab"
+                class="pay-tab pay-card"
                 [class.active]="payments()[0].method === 'Card'"
-                appTooltip="Pay by Card"
                 (click)="updatePayment(0, 'method', 'Card')">
-                <lucide-icon [img]="CreditCard" [size]="18" />
+                <lucide-icon [img]="CreditCard" [size]="16" />
+                <span>Card</span>
               </button>
             </div>
           }
@@ -635,47 +647,58 @@ interface HeldBill {
             </div>
           }
         </div>
-
-        <div class="totals-summary">
-          <div><span>Subtotal</span><span>{{ totals().subtotal | inr:true }}</span></div>
-          <div><span>Discount</span><span>-{{ totals().manualDiscount | inr:true }}</span></div>
-          @if (totals().couponDiscount > 0) {
-            <div style="color:#047857"><span>Coupon ({{ appliedCoupon()?.code }})</span><span>-{{ totals().couponDiscount | inr:true }}</span></div>
-          }
-          @if (totals().loyaltyDiscount > 0) {
-            <div><span>Loyalty Redeemed ({{ redeemPoints() }} pts)</span><span>-{{ totals().loyaltyDiscount | inr:true }}</span></div>
-          }
-          <div>
-            <span>{{ settings()?.taxLabel || 'Tax' }} {{ settings()?.isTaxInclusive ? '(Included)' : '' }}</span>
-            <span>{{ totals().taxAmount | inr:true }}</span>
-          </div>
-          @if (totals().roundOffAmount !== 0) {
-            <div><span>Round Off</span><span>{{ totals().roundOffAmount > 0 ? '+' : '' }}{{ totals().roundOffAmount | inr:true }}</span></div>
-          }
-          <div class="grand"><span>Grand Total</span><span>{{ totals().grandTotal | inr:true }}</span></div>
         </div>
 
-        <div class="checkout-actions">
-          <button
-            type="button"
-            class="btn btn-outline btn-icon-lg"
-            appTooltip="Hold / Park Current Bill"
-            [disabled]="cart().length === 0"
-            (click)="holdCurrentBill()">
-            <lucide-icon [img]="PauseCircle" [size]="20" />
-          </button>
-          <button
-            type="button"
-            class="btn btn-accent btn-icon-lg complete-btn"
-            appTooltip="Complete Sale & Generate Bill (Ctrl+Enter)"
-            [disabled]="cart().length === 0 || submitting()"
-            (click)="requestCompleteSale()">
-            @if (submitting()) {
-              <lucide-icon [img]="Loader2" [size]="20" class="spin-icon" />
-            } @else {
-              <lucide-icon [img]="CheckCircle2" [size]="22" />
-            }
-          </button>
+        <!-- Zone 3: Pinned Totals & Pay CTA Footer -->
+        <div class="cart-zone-footer">
+          <div class="totals-summary">
+            <div class="totals-mini-row">
+              <span>Subtotal <b>{{ totals().subtotal | inr:true }}</b></span>
+              @if (totals().manualDiscount > 0) {
+                <span class="disc-val">Disc <b>-{{ totals().manualDiscount | inr:true }}</b></span>
+              }
+              @if (totals().couponDiscount > 0) {
+                <span class="coupon-val">{{ appliedCoupon()?.code }} <b>-{{ totals().couponDiscount | inr:true }}</b></span>
+              }
+              @if (totals().loyaltyDiscount > 0) {
+                <span class="coupon-val">Pts <b>-{{ totals().loyaltyDiscount | inr:true }}</b></span>
+              }
+              <span>{{ settings()?.taxLabel || 'Tax' }} <b>{{ totals().taxAmount | inr:true }}</b></span>
+              @if (totals().roundOffAmount !== 0) {
+                <span>Rnd <b>{{ totals().roundOffAmount > 0 ? '+' : '' }}{{ totals().roundOffAmount | inr:true }}</b></span>
+              }
+            </div>
+            <div class="grand">
+              <span>Grand Total</span>
+              <strong>{{ totals().grandTotal | inr:true }}</strong>
+            </div>
+          </div>
+
+          <div class="checkout-actions">
+            <button
+              type="button"
+              class="btn btn-outline hold-btn"
+              appTooltip="Hold / Park Current Bill (F8)"
+              [disabled]="cart().length === 0"
+              (click)="holdCurrentBill()">
+              <lucide-icon [img]="PauseCircle" [size]="17" />
+              <span>Hold</span>
+            </button>
+            <button
+              type="button"
+              class="btn complete-btn"
+              appTooltip="Complete Sale & Generate Bill (Ctrl+Enter)"
+              [disabled]="cart().length === 0 || submitting()"
+              (click)="requestCompleteSale()">
+              @if (submitting()) {
+                <lucide-icon [img]="Loader2" [size]="18" class="spin-icon" />
+                <span>Generating...</span>
+              } @else {
+                <lucide-icon [img]="CheckCircle2" [size]="18" />
+                <span>Complete Bill • {{ totals().grandTotal | inr:true }}</span>
+              }
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1021,12 +1044,12 @@ interface HeldBill {
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 1rem;
-      margin-bottom: 1.25rem;
+      gap: 0.75rem;
+      margin-bottom: 0.8rem;
 
-      h1 { margin: 0 0 0.25rem; font-size: 1.5rem; color: #0f172a; }
-      p { margin: 0; color: #64748b; font-size: 0.9rem; }
-      kbd { padding: 0.1rem 0.35rem; border: 1px solid #cbd5e1; border-radius: 4px; background: #f8fafc; font-size: 0.78rem; }
+      h1 { margin: 0 0 0.1rem; font-size: 1.38rem; color: #0f172a; }
+      p { margin: 0; color: #64748b; font-size: 0.8rem; }
+      kbd { padding: 0.08rem 0.32rem; border: 1px solid #cbd5e1; border-radius: 4px; background: #ffffff; font-size: 0.72rem; font-weight: 700; color: #334155; }
     }
 
     .head-badges { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
@@ -1041,8 +1064,8 @@ interface HeldBill {
 
     .pos-layout {
       display: grid;
-      grid-template-columns: minmax(0, 1.08fr) minmax(370px, 0.92fr);
-      gap: 1.15rem;
+      grid-template-columns: minmax(0, 1.15fr) minmax(390px, 0.85fr);
+      gap: 1rem;
       align-items: start;
       width: 100%;
       min-width: 0;
@@ -1053,11 +1076,79 @@ interface HeldBill {
     .checkout-panel {
       min-width: 0;
       width: 100%;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border: 1px solid #cbd5e1;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
       @media (min-width: 981px) {
-        position: sticky;
-        top: 56px;
-        max-height: calc(100 * var(--app-vh) - 72px);
-        overflow-y: auto;
+        height: calc(100 * var(--app-vh) - 122px);
+      }
+    }
+
+    .cart-zone-top {
+      flex-shrink: 0;
+      padding: 0.8rem 0.95rem 0.7rem;
+      background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .cart-zone-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 0.75rem 0.95rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+
+    .cart-zone-footer {
+      flex-shrink: 0;
+      padding: 0.75rem 0.95rem 0.85rem;
+      background: #f8fafc;
+      border-top: 1.5px solid #e2e8f0;
+    }
+
+    .cart-head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .cart-count-pill {
+      display: inline-block;
+      margin-top: 0.15rem;
+      padding: 0.08rem 0.5rem;
+      border-radius: 999px;
+      background: #eef2ff;
+      color: #4338ca;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .extras-drawer {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #f8fafc;
+      padding: 0.45rem 0.65rem;
+      summary {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        cursor: pointer;
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #334155;
+        user-select: none;
+      }
+      .extras-body {
+        margin-top: 0.6rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
       }
     }
 
@@ -1101,13 +1192,13 @@ interface HeldBill {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding-bottom: 0.75rem;
-      margin-bottom: 0.75rem;
-      border-bottom: 1px solid #e2e8f0;
+      margin-bottom: 0.55rem;
 
       .cart-title {
-        strong { display: block; font-size: 1rem; color: #0f172a; }
-        span { font-size: 0.78rem; color: #64748b; }
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        strong { font-size: 1rem; color: #0f172a; }
       }
     }
 
@@ -1143,11 +1234,6 @@ interface HeldBill {
       display: flex;
       flex-direction: column;
       gap: 0.45rem;
-      max-height: clamp(195px, calc(32 * var(--app-vh)), 360px);
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      padding-right: 0.1rem;
-      margin-bottom: 0.65rem;
     }
 
     .cart-item {
@@ -1371,18 +1457,22 @@ interface HeldBill {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 0.35rem;
-      padding: 0.32rem 0.5rem;
-      border-radius: 8px;
-      border: 1px solid #cbd5e1;
+      gap: 0.38rem;
+      padding: 0.42rem 0.6rem;
+      border-radius: 9px;
+      border: 1.5px solid #cbd5e1;
       background: #f8fafc;
       color: #334155;
-      font-size: 0.8rem;
-      font-weight: 600;
+      font-size: 0.82rem;
+      font-weight: 700;
       cursor: pointer;
+      transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 
-      &:hover { border-color: #1e3a8a; color: #1e3a8a; }
-      &.active { background: #1e3a8a; border-color: #1e3a8a; color: #ffffff; }
+      &:hover { border-color: #4f46e5; color: #4f46e5; }
+      &.active { background: #4f46e5; border-color: #4f46e5; color: #ffffff; }
+      &.pay-cash.active { background: #059669; border-color: #059669; color: #ffffff; }
+      &.pay-upi.active { background: #4f46e5; border-color: #4f46e5; color: #ffffff; }
+      &.pay-card.active { background: #0284c7; border-color: #0284c7; color: #ffffff; }
     }
 
     .cash-tender-box {
@@ -1511,24 +1601,57 @@ interface HeldBill {
     }
 
     .totals-summary {
-      padding: 0.65rem 0.75rem;
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
       display: flex;
       flex-direction: column;
-      gap: 0.25rem;
-      font-size: 0.86rem;
+      gap: 0.35rem;
       margin-bottom: 0.65rem;
 
-      div { display: flex; justify-content: space-between; color: #475569; }
-      .grand { padding-top: 0.35rem; border-top: 1px solid #cbd5e1; font-size: 1.05rem; font-weight: 800; color: #1e3a8a; }
+      .totals-mini-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.55rem 0.85rem;
+        font-size: 0.77rem;
+        color: #64748b;
+        b { color: #1e293b; font-weight: 700; }
+        .disc-val b { color: #dc2626; }
+        .coupon-val b { color: #059669; }
+      }
+
+      .grand {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        padding-top: 0.35rem;
+        border-top: 1px dashed #cbd5e1;
+        span { font-size: 0.88rem; font-weight: 700; color: #334155; }
+        strong { font-size: 1.38rem; font-weight: 800; color: #0f172a; letter-spacing: -0.02em; }
+      }
     }
 
     .checkout-actions {
       display: grid;
       grid-template-columns: auto 1fr;
-      gap: 0.65rem;
+      gap: 0.55rem;
+    }
+
+    .hold-btn {
+      height: 42px;
+      padding: 0 0.9rem;
+      border-radius: 10px;
+    }
+
+    .complete-btn {
+      height: 42px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #059669, #047857);
+      color: #ffffff;
+      font-size: 0.94rem;
+      font-weight: 700;
+      box-shadow: 0 6px 14px rgba(5, 150, 105, 0.25);
+
+      &:hover:not(:disabled) {
+        background: linear-gradient(135deg, #047857, #065f46);
+      }
     }
 
     .held-item {

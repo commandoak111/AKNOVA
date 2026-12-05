@@ -108,25 +108,24 @@ import { TooltipDirective } from '../../../../../shared/directives/tooltip.direc
                   </span>
                 }
               </div>
-              <strong>{{ p.name }}</strong>
+              <strong class="tile-name">{{ p.name }}</strong>
               @if (p.variantLabel) {
-                <small style="display:inline-block;padding:0.1rem 0.4rem;border-radius:5px;background:#f1f5f9;color:#475569;font-size:0.68rem;font-weight:700">{{ p.variantLabel }}</small>
+                <span class="tile-variant">{{ p.variantLabel }}</span>
               }
-              <div class="tile-meta">
-                <span>{{ p.sku || p.barcode || 'Standard' }}</span>
+              <div class="tile-bottom">
+                <div class="price-wrap">
+                  <span class="price">{{ p.sellingPrice | inr:true }}</span>
+                  @if (settings()?.isGstRegistered || p.taxRate > 0) {
+                    <small>{{ settings()?.isTaxInclusive ? 'incl.' : '+' }}{{ p.taxRate || settings()?.defaultTaxRate || 0 }}%</small>
+                  }
+                </div>
                 @if (inCartQty > 0) {
-                  <span class="in-cart-pill">{{ inCartQty }} in cart</span>
+                  <span class="in-cart-pill">×{{ inCartQty }}</span>
                 }
               </div>
               @if ((p.wholesalePrice ?? 0) > 0 && (p.wholesaleMinQty ?? 0) > 0) {
                 <small class="bulk-hint">Bulk {{ p.wholesaleMinQty }}+: {{ p.wholesalePrice | inr:true }}</small>
               }
-              <div class="tile-bottom">
-                <span class="price">{{ p.sellingPrice | inr:true }}</span>
-                @if (settings()?.isGstRegistered || p.taxRate > 0) {
-                  <small>{{ settings()?.isTaxInclusive ? 'incl.' : '+' }}{{ p.taxRate || settings()?.defaultTaxRate || 0 }}%</small>
-                }
-              </div>
             </button>
           } @empty {
             <div class="empty-catalog">
@@ -153,22 +152,38 @@ import { TooltipDirective } from '../../../../../shared/directives/tooltip.direc
       min-width: 0;
       max-width: 100%;
       overflow: hidden;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      @media (min-width: 981px) {
+        height: calc(100 * var(--app-vh) - 122px);
+      }
     }
 
     .catalog-toolbar {
       display: flex;
       align-items: center;
-      gap: 0.75rem;
-      margin-bottom: 0.75rem;
+      gap: 0.55rem;
+      margin-bottom: 0.65rem;
       flex-wrap: wrap;
     }
 
     .search-box {
       position: relative;
       flex: 1;
-      min-width: 210px;
+      min-width: 200px;
       .search-icon { position: absolute; left: 0.8rem; top: 50%; transform: translateY(-50%); color: #64748b; }
-      input { padding-left: 2.4rem; padding-right: 2.2rem; }
+      input {
+        padding-left: 2.35rem;
+        padding-right: 2.2rem;
+        height: 36px;
+        border-radius: 10px;
+        background: #f8fafc;
+        border-color: #cbd5e1;
+        &:focus { background: #ffffff; }
+      }
     }
 
     .clear-search-btn {
@@ -230,56 +245,91 @@ import { TooltipDirective } from '../../../../../shared/directives/tooltip.direc
 
     .product-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
-      gap: 0.55rem;
-      max-height: clamp(380px, calc(100 * var(--app-vh) - 245px), 780px);
+      grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+      gap: 0.65rem;
+      flex: 1;
+      min-height: 260px;
       overflow-y: auto;
       overscroll-behavior: contain;
-      padding-right: 0.35rem;
-      @media (max-width: 1024px) { max-height: 400px; }
-      @media (max-width: 520px) { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+      padding: 0.1rem 0.3rem 0.25rem 0.05rem;
+      align-content: start;
+      @media (max-width: 980px) { max-height: 400px; }
+      @media (max-width: 520px) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     .product-tile {
       text-align: left;
-      padding: 0.85rem;
+      padding: 0.75rem 0.8rem;
       border-radius: 12px;
-      border: 1px solid #e2e8f0;
+      border: 1.5px solid #e2e8f0;
       background: #ffffff;
       cursor: pointer;
       display: flex;
       flex-direction: column;
-      gap: 0.35rem;
+      gap: 0.3rem;
       min-width: 0;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
-      &:hover:not(:disabled) { border-color: #6d28d9; box-shadow: 0 4px 10px rgba(109, 40, 217, 0.08); }
-      &.in-cart { border-color: #6d28d9; background: #faf5ff; }
-      &:disabled { opacity: 0.55; cursor: not-allowed; }
-      .tile-top {
-        display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-size: 0.74rem;
-        .cat { color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .stock { color: #059669; font-weight: 600; flex-shrink: 0; }
-        .stock.low { color: #d97706; }
-        .stock.out { color: #dc2626; }
+      transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+      &:hover:not(:disabled) {
+        transform: translateY(-1px);
+        border-color: #4f46e5;
+        box-shadow: 0 6px 14px rgba(79, 70, 229, 0.1);
       }
-      strong { font-size: 0.9rem; color: #0f172a; line-height: 1.3; }
-      .tile-meta {
-        display: flex; justify-content: space-between; align-items: center; gap: 0.35rem; font-size: 0.72rem; color: #64748b;
-        .in-cart-pill {
-          padding: 0.1rem 0.45rem;
+      &.in-cart {
+        border-color: #4f46e5;
+        background: linear-gradient(180deg, #ffffff 0%, #eef2ff 100%);
+        box-shadow: 0 0 0 1px rgba(79, 70, 229, 0.15);
+      }
+      &:disabled { opacity: 0.5; cursor: not-allowed; background: #f8fafc; }
+      .tile-top {
+        display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-size: 0.7rem;
+        .cat { color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .stock {
+          padding: 0.08rem 0.4rem;
           border-radius: 999px;
-          background: #6d28d9;
-          color: #ffffff;
+          background: #ecfdf5;
+          color: #059669;
           font-weight: 700;
-          font-size: 0.68rem;
           flex-shrink: 0;
         }
+        .stock.low { background: #fffbeb; color: #d97706; }
+        .stock.out { background: #fef2f2; color: #dc2626; }
       }
-      .bulk-hint { font-size: 0.68rem; color: #6d28d9; font-weight: 600; }
+      .tile-name {
+        font-size: 0.88rem;
+        color: #0f172a;
+        line-height: 1.3;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .tile-variant {
+        align-self: flex-start;
+        padding: 0.08rem 0.42rem;
+        border-radius: 6px;
+        background: #f1f5f9;
+        color: #334155;
+        font-size: 0.68rem;
+        font-weight: 700;
+      }
+      .bulk-hint { font-size: 0.68rem; color: #4f46e5; font-weight: 600; }
       .tile-bottom {
-        display: flex; justify-content: space-between; align-items: baseline; margin-top: auto;
-        .price { font-weight: 700; color: #1e3a8a; }
-        small { font-size: 0.72rem; color: #64748b; }
+        display: flex; justify-content: space-between; align-items: center; gap: 0.4rem;
+        margin-top: auto;
+        padding-top: 0.35rem;
+        border-top: 1px dashed #e2e8f0;
+        .price-wrap { display: inline-flex; align-items: baseline; gap: 0.25rem; }
+        .price { font-size: 0.96rem; font-weight: 800; color: #0f172a; }
+        small { font-size: 0.68rem; color: #64748b; font-weight: 600; }
+        .in-cart-pill {
+          padding: 0.14rem 0.5rem;
+          border-radius: 999px;
+          background: #4f46e5;
+          color: #ffffff;
+          font-weight: 800;
+          font-size: 0.72rem;
+          flex-shrink: 0;
+        }
       }
     }
 

@@ -176,6 +176,9 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                 @if (canEdit) {
                   <td>
                     <div style="display:flex;gap:0.35rem">
+                      <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="Print Barcode / Hang-Tag" (click)="openStickerForProduct(p)">
+                        <lucide-icon [img]="Barcode" [size]="15" />
+                      </button>
                       <button type="button" class="btn btn-outline btn-icon-sm" appTooltip="View FEFO Batch Lots" (click)="openBatches(p)">
                         <lucide-icon [img]="Layers" [size]="15" />
                       </button>
@@ -374,49 +377,131 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
 
     <app-modal
       [open]="stickerModalOpen()"
-      title="Barcode Sticker Sheet Printer"
-      subtitle="Pick sticker counts per item to print Code-39 barcode labels or garment hang-tags."
-      maxWidth="780px"
+      title="Barcode Sticker &amp; Hang-Tag Printer"
+      subtitle="Select/unselect items, set copies, customize visible fields, and choose A4 sheet or thermal roll layout."
+      maxWidth="880px"
       (closed)="stickerModalOpen.set(false)">
       <div class="sticker-config no-print">
+        <!-- Row 1: Style + Columns + Selection Summary -->
         <div class="sticker-toolbar">
           <div class="mode-seg" role="group" aria-label="Label layout">
             <button type="button" [class.active]="stickerStyle() === 'standard'" (click)="stickerStyle.set('standard')">Standard Sticker</button>
             <button type="button" [class.active]="stickerStyle() === 'hangtag'" (click)="stickerStyle.set('hangtag')">Garment Hang-Tag</button>
+            <button type="button" [class.active]="stickerStyle() === 'thermal'" (click)="stickerStyle.set('thermal')">Thermal 50×25mm</button>
           </div>
+
+          @if (stickerStyle() !== 'thermal') {
+            <label class="inline-ctrl-sm">
+              <span>Columns</span>
+              <select class="form-control" style="width:auto;padding:0.25rem 0.5rem" [ngModel]="stickerCols()" (ngModelChange)="stickerCols.set(+$event)">
+                <option [ngValue]="2">2 / row</option>
+                <option [ngValue]="3">3 / row</option>
+                <option [ngValue]="4">4 / row</option>
+              </select>
+            </label>
+          }
+
+          <span class="badge badge-indigo">
+            {{ selectedStickerProductCount() }} selected • {{ stickerLabels().length }} label(s)
+          </span>
+        </div>
+
+        <!-- Row 2: Field Visibility Toggles -->
+        <div class="sticker-toggles">
+          <label class="check-row-sm"><input type="checkbox" [ngModel]="stickerShowStore()" (ngModelChange)="stickerShowStore.set($event)" /> Store Name</label>
+          <label class="check-row-sm"><input type="checkbox" [ngModel]="stickerShowPrice()" (ngModelChange)="stickerShowPrice.set($event)" /> Price / MRP</label>
+          <label class="check-row-sm"><input type="checkbox" [ngModel]="stickerShowVariant()" (ngModelChange)="stickerShowVariant.set($event)" /> Size / Variant</label>
+          <label class="check-row-sm"><input type="checkbox" [ngModel]="stickerShowCode()" (ngModelChange)="stickerShowCode.set($event)" /> SKU / Code Text</label>
+          @if (shopProfile.showExpiryControls()) {
+            <label class="check-row-sm"><input type="checkbox" [ngModel]="stickerShowExpiry()" (ngModelChange)="stickerShowExpiry.set($event)" /> Expiry Date</label>
+          }
+        </div>
+
+        <!-- Row 3: Search + Select/Unselect + Bulk Copies -->
+        <div class="sticker-filter-row">
+          <div class="search-wrap" style="min-width:190px">
+            <lucide-icon [img]="Search" [size]="14" class="search-icon" />
+            <input
+              type="text"
+              class="form-control"
+              placeholder="Search items for labels..."
+              [ngModel]="stickerSearch()"
+              (ngModelChange)="stickerSearch.set($event)" />
+          </div>
+          <label class="check-row-sm">
+            <input type="checkbox" [ngModel]="stickerSelectedOnly()" (ngModelChange)="stickerSelectedOnly.set($event)" />
+            Selected Only
+          </label>
           <div class="sticker-quick-btns">
-            <button type="button" class="btn btn-outline btn-sm" (click)="fillStickerCounts('one')">1 Each</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="selectAllStickers()">Select All</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="unselectAllStickers()">Unselect All</button>
             <button type="button" class="btn btn-outline btn-sm" (click)="fillStickerCounts('stock')">Match Stock</button>
-            <button type="button" class="btn btn-outline btn-sm" (click)="fillStickerCounts('clear')">Clear</button>
+            <div class="bulk-qty-grp">
+              <input
+                type="number"
+                min="1"
+                max="100"
+                class="form-control"
+                aria-label="Copies for selected items"
+                [ngModel]="stickerBulkQty()"
+                (ngModelChange)="stickerBulkQty.set(Math.max(1, Math.min(100, +$event || 1)))" />
+              <button type="button" class="btn btn-outline btn-sm" (click)="applyBulkCopiesToSelected()">Set Copies</button>
+            </div>
           </div>
         </div>
-        <div class="table-wrapper" style="max-height:220px;overflow:auto">
+
+        <!-- Product Selection Table -->
+        <div class="table-wrapper" style="max-height:230px;overflow:auto">
           <table class="data-table">
             <thead>
-              <tr><th>Product</th><th>Barcode / SKU</th><th class="num">Price</th><th class="num">Stickers</th></tr>
+              <tr>
+                <th style="width:36px">
+                  <input
+                    type="checkbox"
+                    aria-label="Select or unselect all shown products"
+                    [checked]="allStickerRowsSelected()"
+                    (change)="toggleAllStickerRows($any($event.target).checked)" />
+                </th>
+                <th>Product</th>
+                <th>Barcode / SKU</th>
+                <th class="num">Stock</th>
+                <th class="num">Price</th>
+                <th class="num">Copies</th>
+              </tr>
             </thead>
             <tbody>
-              @for (p of visibleProducts().slice(0, 20); track p.id) {
-                <tr>
+              @for (p of stickerFilteredProducts(); track p.id) {
+                @let isSel = (stickerCounts()[p.id] || 0) > 0;
+                <tr [class.sel-row]="isSel">
+                  <td>
+                    <input
+                      type="checkbox"
+                      [attr.aria-label]="'Select ' + p.name"
+                      [checked]="isSel"
+                      (change)="toggleStickerProduct(p, $any($event.target).checked)" />
+                  </td>
                   <td>
                     <strong>{{ p.name }}</strong>
                     @if (p.variantLabel) {
                       <span class="badge badge-neutral" style="margin-left:0.3rem;font-size:0.68rem">{{ p.variantLabel }}</span>
                     }
                   </td>
-                  <td>{{ p.barcode || p.sku || 'GEN-' + p.id.slice(0, 6).toUpperCase() }}</td>
+                  <td><code>{{ p.barcode || p.sku || 'AKN-' + p.id.slice(0, 6).toUpperCase() }}</code></td>
+                  <td class="num">{{ p.currentStock }} {{ p.unit }}</td>
                   <td class="num">{{ p.sellingPrice | inr:true }}</td>
-                  <td class="num" style="width:92px">
+                  <td class="num" style="width:88px">
                     <input
                       type="number"
                       min="0"
-                      max="40"
+                      max="100"
                       class="form-control"
-                      style="padding:0.3rem 0.5rem;text-align:right"
+                      style="padding:0.25rem 0.45rem;text-align:right"
                       [ngModel]="stickerCounts()[p.id] || 0"
                       (ngModelChange)="setStickerCount(p.id, +$event || 0)" />
                   </td>
                 </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty-row">No matching products found.</td></tr>
               }
             </tbody>
           </table>
@@ -424,15 +509,24 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
       </div>
 
       @if (stickerLabels().length > 0) {
-        <div class="sticker-sheet" [class.hangtag-sheet]="stickerStyle() === 'hangtag'">
-          @for (lbl of stickerLabels(); track $index) {
-            <div class="sticker-cell" [class.hangtag-cell]="stickerStyle() === 'hangtag'">
+        <div
+          class="sticker-sheet"
+          [class.hangtag-sheet]="stickerStyle() === 'hangtag'"
+          [class.thermal-sheet]="stickerStyle() === 'thermal'"
+          [style.grid-template-columns]="stickerStyle() === 'thermal' ? 'repeat(2, minmax(0, 210px))' : 'repeat(' + stickerCols() + ', minmax(0, 1fr))'">
+          @for (lbl of stickerLabels().slice(0, 48); track $index) {
+            <div
+              class="sticker-cell"
+              [class.hangtag-cell]="stickerStyle() === 'hangtag'"
+              [class.thermal-cell]="stickerStyle() === 'thermal'">
               @if (stickerStyle() === 'hangtag') {
                 <span class="tag-hole" aria-hidden="true"></span>
+              }
+              @if (stickerShowStore()) {
                 <small class="tag-biz">{{ auth.user()?.businessName || 'Store Tag' }}</small>
               }
               <strong class="lbl-name">{{ lbl.name }}</strong>
-              @if (lbl.variant) {
+              @if (stickerShowVariant() && lbl.variant) {
                 <span class="lbl-var">{{ lbl.variant }}</span>
               }
               <svg [attr.viewBox]="'0 0 ' + lbl.bars.totalWidth + ' 42'" class="barcode-svg" preserveAspectRatio="none">
@@ -440,16 +534,25 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
                   <rect [attr.x]="b.x" y="2" [attr.width]="b.width" height="38" fill="#0f172a" />
                 }
               </svg>
-              <div class="lbl-meta">
-                <span>{{ lbl.code }}</span>
-                <b>{{ stickerStyle() === 'hangtag' ? 'MRP ' : '' }}{{ lbl.price | inr:true }}</b>
-              </div>
-              @if (lbl.expiry) {
+              @if (stickerShowCode() || stickerShowPrice()) {
+                <div class="lbl-meta">
+                  <span>{{ stickerShowCode() ? lbl.code : '' }}</span>
+                  @if (stickerShowPrice()) {
+                    <b>{{ stickerStyle() === 'hangtag' ? 'MRP ' : '' }}{{ lbl.price | inr:true }}</b>
+                  }
+                </div>
+              }
+              @if (stickerShowExpiry() && lbl.expiry) {
                 <small class="lbl-exp">Exp: {{ lbl.expiry }}</small>
               }
             </div>
           }
         </div>
+        @if (stickerLabels().length > 48) {
+          <p class="sub" style="margin-top:0.45rem;text-align:center">Showing first 48 labels in preview. All {{ stickerLabels().length }} labels will print.</p>
+        }
+      } @else {
+        <p class="empty-row" style="padding:1rem">Select one or more products above to preview and print barcode labels.</p>
       }
       <ng-container modal-footer>
         <button type="button" class="btn btn-outline" (click)="stickerModalOpen.set(false)">Close</button>
@@ -635,7 +738,13 @@ import { TooltipDirective } from '../../../../shared/directives/tooltip.directiv
     }
     .import-box, .sticker-config, .matrix-box { display: flex; flex-direction: column; gap: 0.9rem; }
     .sticker-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
-    .sticker-quick-btns { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+    .sticker-toggles { display: flex; flex-wrap: wrap; gap: 0.75rem; padding: 0.45rem 0.65rem; border-radius: 9px; background: #f8fafc; border: 1px solid #e2e8f0; }
+    .sticker-filter-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.55rem; }
+    .check-row-sm { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; font-weight: 600; color: #334155; cursor: pointer; }
+    .inline-ctrl-sm { display: inline-flex; align-items: center; gap: 0.35rem; span { font-size: 0.76rem; font-weight: 600; color: #64748b; } }
+    .bulk-qty-grp { display: inline-flex; align-items: center; gap: 0.25rem; input { width: 58px; padding: 0.22rem 0.4rem; text-align: center; } }
+    .sel-row { background: #eef2ff !important; }
+    .sticker-quick-btns { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; margin-left: auto; }
     .mode-seg {
       display: inline-flex; padding: 0.2rem; border-radius: 8px; background: #f1f5f9; gap: 0.15rem;
       button {
@@ -732,8 +841,45 @@ export class ProductsComponent implements OnInit {
   readonly applyingPack = signal<string | null>(null);
 
   readonly stickerModalOpen = signal(false);
-  readonly stickerStyle = signal<'standard' | 'hangtag'>('standard');
+  readonly stickerStyle = signal<'standard' | 'hangtag' | 'thermal'>('standard');
+  readonly stickerCols = signal(3);
+  readonly stickerSearch = signal('');
+  readonly stickerSelectedOnly = signal(false);
+  readonly stickerBulkQty = signal(2);
+  readonly stickerShowStore = signal(true);
+  readonly stickerShowPrice = signal(true);
+  readonly stickerShowVariant = signal(true);
+  readonly stickerShowCode = signal(true);
+  readonly stickerShowExpiry = signal(false);
   readonly stickerCounts = signal<Record<string, number>>({});
+  readonly Math = Math;
+
+  readonly stickerFilteredProducts = computed(() => {
+    const q = this.stickerSearch().trim().toLowerCase();
+    const selOnly = this.stickerSelectedOnly();
+    const counts = this.stickerCounts();
+    return this.products().filter((p) => {
+      if (selOnly && !(counts[p.id] > 0)) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.sku?.toLowerCase().includes(q) ?? false) ||
+        (p.barcode?.toLowerCase().includes(q) ?? false) ||
+        (p.variantLabel?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  });
+
+  readonly selectedStickerProductCount = computed(() =>
+    Object.values(this.stickerCounts()).filter((c) => c > 0).length
+  );
+
+  readonly allStickerRowsSelected = computed(() => {
+    const rows = this.stickerFilteredProducts();
+    if (rows.length === 0) return false;
+    const counts = this.stickerCounts();
+    return rows.every((p) => (counts[p.id] || 0) > 0);
+  });
 
   readonly matrixModalOpen = signal(false);
   readonly matrixSaving = signal(false);
@@ -800,8 +946,8 @@ export class ProductsComponent implements OnInit {
   readonly stickerLabels = computed(() => {
     const counts = this.stickerCounts();
     const labels: { name: string; variant?: string | null; code: string; price: number; expiry?: string | null; bars: ReturnType<typeof encodeCode39Bars> }[] = [];
-    for (const p of this.visibleProducts()) {
-      const count = Math.min(40, Math.max(0, counts[p.id] || 0));
+    for (const p of this.products()) {
+      const count = Math.min(100, Math.max(0, counts[p.id] || 0));
       if (count === 0) continue;
       const code = (p.barcode || p.sku || `AKN-${p.id.slice(0, 6)}`).toUpperCase();
       const bars = encodeCode39Bars(code);
@@ -903,21 +1049,137 @@ export class ProductsComponent implements OnInit {
 
   openStickerModal(): void {
     this.stickerStyle.set(this.shopProfile.preferHangTags() ? 'hangtag' : 'standard');
+    this.stickerShowExpiry.set(this.shopProfile.showExpiryControls());
+    this.stickerSearch.set('');
+    this.stickerSelectedOnly.set(false);
     const prefill: Record<string, number> = {};
     for (const p of this.visibleProducts().slice(0, 6)) {
-      prefill[p.id] = 3;
+      prefill[p.id] = 2;
     }
     this.stickerCounts.set(prefill);
     this.stickerModalOpen.set(true);
   }
 
+  openStickerForProduct(p: Product): void {
+    this.stickerStyle.set(this.shopProfile.preferHangTags() ? 'hangtag' : 'standard');
+    this.stickerShowExpiry.set(this.shopProfile.showExpiryControls());
+    this.stickerSearch.set('');
+    this.stickerSelectedOnly.set(true);
+    const qty = Math.min(100, Math.max(1, Math.round(p.currentStock || 1)));
+    this.stickerCounts.set({ [p.id]: qty });
+    this.stickerModalOpen.set(true);
+  }
+
+  toggleStickerProduct(p: Product, checked: boolean): void {
+    this.stickerCounts.update((prev) => ({
+      ...prev,
+      [p.id]: checked ? Math.max(1, prev[p.id] || this.stickerBulkQty()) : 0
+    }));
+  }
+
+  toggleAllStickerRows(checked: boolean): void {
+    if (checked) {
+      this.selectAllStickers();
+    } else {
+      this.unselectAllStickers();
+    }
+  }
+
+  selectAllStickers(): void {
+    const qty = Math.max(1, this.stickerBulkQty());
+    this.stickerCounts.update((prev) => {
+      const next = { ...prev };
+      for (const p of this.stickerFilteredProducts()) {
+        next[p.id] = prev[p.id] > 0 ? prev[p.id] : qty;
+      }
+      return next;
+    });
+  }
+
+  unselectAllStickers(): void {
+    this.stickerCounts.update((prev) => {
+      const next = { ...prev };
+      for (const p of this.stickerFilteredProducts()) {
+        delete next[p.id];
+      }
+      return next;
+    });
+  }
+
+  applyBulkCopiesToSelected(): void {
+    const qty = Math.max(1, Math.min(100, this.stickerBulkQty()));
+    this.stickerCounts.update((prev) => {
+      const next: Record<string, number> = {};
+      for (const [id, count] of Object.entries(prev)) {
+        if (count > 0) next[id] = qty;
+      }
+      return next;
+    });
+  }
+
   setStickerCount(productId: string, count: number): void {
-    const clamped = Math.min(40, Math.max(0, Math.round(count)));
+    const clamped = Math.min(100, Math.max(0, Math.round(count)));
     this.stickerCounts.update((prev) => ({ ...prev, [productId]: clamped }));
   }
 
   printStickers(): void {
-    window.print();
+    const labels = this.stickerLabels();
+    if (labels.length === 0) return;
+
+    const style = this.stickerStyle();
+    const cols = style === 'thermal' ? 1 : this.stickerCols();
+    const bizName = this.escapeHtml(this.auth.user()?.businessName || 'Store Tag');
+    const showStore = this.stickerShowStore();
+    const showPrice = this.stickerShowPrice();
+    const showVariant = this.stickerShowVariant();
+    const showCode = this.stickerShowCode();
+    const showExpiry = this.stickerShowExpiry();
+
+    const cardsHtml = labels.map((lbl) => {
+      const rects = lbl.bars.bars
+        .map((b) => `<rect x="${b.x}" y="2" width="${b.width}" height="38" fill="#0f172a"/>`)
+        .join('');
+      const priceText = `₹${lbl.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      return `
+        <div class="cell ${style}">
+          ${style === 'hangtag' ? '<span class="hole"></span>' : ''}
+          ${showStore ? `<div class="biz">${bizName}</div>` : ''}
+          <div class="name">${this.escapeHtml(lbl.name)}</div>
+          ${showVariant && lbl.variant ? `<div class="var">${this.escapeHtml(lbl.variant)}</div>` : ''}
+          <svg viewBox="0 0 ${lbl.bars.totalWidth} 42" class="bars" preserveAspectRatio="none">${rects}</svg>
+          ${showCode || showPrice ? `<div class="meta"><span>${showCode ? this.escapeHtml(lbl.code) : ''}</span><b>${showPrice ? (style === 'hangtag' ? 'MRP ' : '') + priceText : ''}</b></div>` : ''}
+          ${showExpiry && lbl.expiry ? `<div class="exp">Exp: ${this.escapeHtml(lbl.expiry)}</div>` : ''}
+        </div>`;
+    }).join('');
+
+    const win = window.open('', '_blank', 'width=900,height=700');
+    if (!win) {
+      window.print();
+      return;
+    }
+
+    const pageCss = style === 'thermal'
+      ? `@page { size: 50mm 25mm; margin: 1mm; } .sheet { display: block; } .cell.thermal { width: 48mm; height: 23mm; page-break-after: always; border: none; padding: 1mm; box-sizing: border-box; }`
+      : `@page { size: A4; margin: 8mm; } .sheet { display: grid; grid-template-columns: repeat(${cols}, minmax(0, 1fr)); gap: 6px; }`;
+
+    win.document.write(`<!doctype html><html><head><title>Barcode Labels</title><style>
+      body { font-family: Inter, -apple-system, sans-serif; margin: 0; color: #0f172a; }
+      ${pageCss}
+      .cell { border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px 8px; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; break-inside: avoid; }
+      .cell.hangtag { border: 1.5px solid #64748b; border-radius: 10px; padding: 12px 10px 9px; }
+      .hole { width: 10px; height: 10px; border: 1.5px solid #64748b; border-radius: 50%; margin-bottom: 2px; }
+      .biz { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #475569; }
+      .name { font-size: 11px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .var { font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #eef2ff; color: #3730a3; }
+      .bars { width: 100%; height: 34px; }
+      .meta { width: 100%; display: flex; justify-content: space-between; font-size: 10px; }
+      .exp { font-size: 9px; color: #64748b; }
+    </style></head><body><div class="sheet">${cardsHtml}</div><script>window.onload=function(){window.print();};</script></body></html>`);
+    win.document.close();
+  }
+
+  private escapeHtml(text: string): string {
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   openImportModal(): void {
@@ -1066,8 +1328,8 @@ export class ProductsComponent implements OnInit {
   fillStickerCounts(mode: 'one' | 'stock' | 'clear'): void {
     const next: Record<string, number> = {};
     if (mode !== 'clear') {
-      for (const p of this.visibleProducts().slice(0, 20)) {
-        next[p.id] = mode === 'one' ? 1 : Math.min(40, Math.max(0, Math.round(p.currentStock)));
+      for (const p of this.stickerFilteredProducts()) {
+        next[p.id] = mode === 'one' ? 1 : Math.min(100, Math.max(0, Math.round(p.currentStock)));
       }
     }
     this.stickerCounts.set(next);

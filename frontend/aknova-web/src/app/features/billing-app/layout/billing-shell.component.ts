@@ -233,7 +233,7 @@ interface NavGroup {
               <lucide-icon [img]="ArrowLeftRight" [size]="16" />
             </button>
             @if (auth.hasFeature('ai') && auth.hasPermission('reports.view')) {
-              <button type="button" class="btn btn-accent btn-icon" appTooltip="AI Store Copilot" tooltipPosition="bottom" (click)="copilotOpen.set(true)">
+              <button type="button" class="btn btn-accent btn-icon" appTooltip="AI Voice & Action Copilot (Alt+A)" tooltipPosition="bottom" (click)="copilotOpen.set(true)">
                 <lucide-icon [img]="Sparkles" [size]="17" />
               </button>
             }
@@ -905,6 +905,13 @@ export class BillingShellComponent implements OnDestroy {
     this.branchCtx.reload(this.auth.user()?.businessId);
     this.openGroups.set(new Set(['sales']));
     void this.router.navigate(['/app/dashboard']);
+  }
+
+  @HostListener('document:keydown.alt.a', ['$event'])
+  onAltA(event: Event): void {
+    if (!this.auth.hasFeature('ai') || !this.auth.hasPermission('reports.view')) return;
+    event.preventDefault();
+    this.copilotOpen.update((v) => !v);
   }
 
   ngOnDestroy(): void {
